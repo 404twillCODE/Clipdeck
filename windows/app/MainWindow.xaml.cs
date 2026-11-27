@@ -56,8 +56,7 @@ public partial class MainWindow:Window {
         InitializeComponent();
         MinWidth=900;MinHeight=650;Width=Math.Min(1160,SystemParameters.WorkArea.Width);Height=Math.Min(840,SystemParameters.WorkArea.Height);
         SourceInitialized+=(_,_)=>{int dark=1;DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(this).Handle,20,ref dark,sizeof(int));};
-        string configFile=Path.Combine(App.DataFolder,"settings.json");
-        model=new SettingsModel(JsonNode.Parse(File.ReadAllText(configFile))!.AsObject());DataContext=model;
+        model=new SettingsModel(SettingsStore.Load(App.DataFolder));DataContext=model;
         try{Icon=BitmapFrame.Create(new Uri("pack://application:,,,/Assets/App.ico"));}catch{}
         model.PropertyChanged+=(_,e)=>{if(e.PropertyName!=nameof(SettingsModel.Pending))SavedText.Text="Unsaved changes";};
         Loaded+=(_,_)=>{if(App.Preview){StatusText.Text="Design preview · file operations are disabled";ready=true;}else StartBackend();};
@@ -98,7 +97,7 @@ public partial class MainWindow:Window {
                 case "notice":StatusText.Text=value["message"]!.ToString();AddActivity(value["message"]!.ToString());break;
                 case "busy":busy=value["value"]!.GetValue<bool>();SortButton.IsEnabled=!busy;Progress.Visibility=busy?Visibility.Visible:Visibility.Collapsed;if(!busy){delayUntil=0;StatusText.Text="Ready · F9 or F14 to sort";}break;
                 case "delay":delayUntil=value["until"]!.GetValue<double>();StatusText.Text="Sorting in 5 seconds…";break;
-                case "saved":SavedText.Text="Settings saved";StatusText.Text="Settings saved";break;
+                case "saved":SettingsStore.Remember(App.DataFolder,model.Validated());SavedText.Text="Settings saved";StatusText.Text="Settings saved";break;
             }
         }catch{AddActivity(line);}
     }

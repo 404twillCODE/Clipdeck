@@ -12,14 +12,16 @@ public partial class App:Application {
         base.OnStartup(e);
         Directory.CreateDirectory(DataFolder);
         if(e.Args.Contains("--make-icon")){Branding.SaveIcon(e.Args.Last());Shutdown();return;}
-        string settings=Path.Combine(DataFolder,"settings.json");
-        if(!File.Exists(settings))File.WriteAllText(settings,"""
-            {"source_folder":"","backtrack_folder":"","replay_folder":"","recording_folder":"","vault_destination_folder":"","auto_delete":false,"delete_length_minutes":7,"auto_delete_folders":false,"delete_length_days":14}
-            """);
         Preview=e.Args.Contains("--preview");
         instance=new Mutex(true,"BEETOGLE.OBSFileSorter"+(Preview?".Preview":""),out bool first);
         if(!first){File.WriteAllText(Path.Combine(DataFolder,"show.request"),"");Shutdown();return;}
-        var window=new MainWindow();MainWindow=window;window.Show();
+        MainWindow window;
+        try{window=new MainWindow();MainWindow=window;window.Show();}
+        catch(Exception ex){
+            try{File.AppendAllText(Path.Combine(DataFolder,"startup-errors.log"),DateTimeOffset.Now+" "+ex+Environment.NewLine);}catch{}
+            MessageBox.Show("OBS File Sorter could not open.\n\n"+ex.Message+"\n\nDetails: "+Path.Combine(DataFolder,"startup-errors.log"),"OBS File Sorter",MessageBoxButton.OK,MessageBoxImage.Error);
+            Shutdown(1);return;
+        }
         if(e.Args.Contains("--startup"))window.WindowState=WindowState.Minimized;
         activation=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)};
         activation.Tick+=(_,_)=>{string request=Path.Combine(DataFolder,"show.request");if(File.Exists(request)){File.Delete(request);window.WindowState=WindowState.Normal;window.Show();window.Activate();}};
