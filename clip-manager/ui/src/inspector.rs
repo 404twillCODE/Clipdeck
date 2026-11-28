@@ -26,6 +26,7 @@ pub fn Inspector(
     screen: ReadSignal<&'static str>,
     status: RwSignal<String>,
     refresh: Callback<()>,
+    remote: ReadSignal<bool>,
 ) -> impl IntoView {
     let id = Memo::new(move |_| current.with(|c| c.as_ref().map_or(0, |e| e.id)));
     let entry = move || current.get();
@@ -48,6 +49,8 @@ pub fn Inspector(
     let end = RwSignal::new(0.0f64);
 
     let new_name = RwSignal::new(String::new());
+    // Deleting cannot be undone, so the button asks for a second click.
+    let confirm_delete = RwSignal::new(false);
     let tag = RwSignal::new(String::new());
     let category = RwSignal::new(String::new());
 
@@ -57,6 +60,7 @@ pub fn Inspector(
         let chosen = id.get();
         let Some(file) = path.get() else { return };
         new_name.set(stem(&file));
+        confirm_delete.set(false);
         url.set(String::new());
         audio.set(Vec::new());
         interval.set(None);
@@ -165,16 +169,17 @@ pub fn Inspector(
             value,
         };
         // Release the file before it is moved.
-        if action == "recycle" {
+        if action == "delete" {
             current.set(None);
+        }
+        if matches!(action, "clipboard" | "reveal" | "download") && remote.get_untracked() {
+            status.set("Getting the video from the streaming PC...".into());
         }
         spawn_local(async move {
             match request("manage", change).await {
                 Ok(v) => {
                     status.set(match action {
-                        "recycle" => {
-                            "Moved to the Recycle Bin. You can undo this in Activity.".into()
-                        }
+                        "delete" => "Deleted.".into(),
                         "rename" => "Renamed.".into(),
                         "category" => "Moved.".into(),
                         "tag" => "Tag added.".into(),
@@ -182,7 +187,8 @@ pub fn Inspector(
                         "vault" => "Copied to the Vault.".into(),
                         "clipboard" => "File copied.".into(),
                         "reveal" => String::new(),
-                        _ => v.as_string().unwrap_or_default(),
+                        "download" => tidy(&v.as_string().unwrap_or_default()),
+                        _ => tidy(&v.as_string().unwrap_or_default()),
                     });
                     refresh.run(());
                 }
@@ -397,6 +403,12 @@ pub fn Inspector(
                             <Icon name="folder" />
                             "Show file"
                         </button>
+                        <Show when=move || remote.get()>
+                            <button on:click=move |_| manage("download", String::new())>
+                                <Icon name="down" />
+                                "Keep here"
+                            </button>
+                        </Show>
                     </div>
                     <dl class="facts">
                         <dt>"Game"</dt>
@@ -455,9 +467,20 @@ pub fn Inspector(
                             <Icon name="plus" />
                             {move || format!("Marker at {}", clock(time.get()))}
                         </button>
-                        <button class="danger" on:click=move |_| manage("recycle", String::new())>
+                        <button
+                            class="danger"
+                            data-test="delete"
+                            on:click=move |_| {
+                                if confirm_delete.get_untracked() {
+                                    manage("delete", String::new())
+                                } else {
+                                    confirm_delete.set(true)
+                                }
+                            }
+                            on:blur=move |_| confirm_delete.set(false)
+                        >
                             <Icon name="trash" />
-                            "Recycle"
+                            {move || if confirm_delete.get() { "Delete forever?" } else { "Delete" }}
                         </button>
                     </div>
                 </div>

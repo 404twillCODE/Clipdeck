@@ -9,6 +9,8 @@ use std::{
 };
 
 pub const PORT: u16 = 39741;
+/// Largest piece carried in one encrypted packet.
+const CHUNK: usize = 60_000;
 const PROTOCOL: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
 const DISCOVER: &str = "SpliceWren discovery 1 ";
 pub fn local_name() -> String {
@@ -120,7 +122,7 @@ fn packet(s: &mut TcpStream) -> Result<Vec<u8>> {
     let mut n = [0; 2];
     s.read_exact(&mut n)?;
     let size = u16::from_be_bytes(n) as usize;
-    ensure!(size > 0 && size <= 2048, "Invalid peer packet");
+    ensure!(size > 0, "Invalid peer packet");
     let mut buf = vec![0; size];
     s.read_exact(&mut buf)?;
     Ok(buf)
@@ -142,9 +144,43 @@ impl Channel {
     }
     pub fn read(&mut self) -> Result<Vec<u8>> {
         let data = packet(&mut self.socket)?;
-        let mut out = [0; 2048];
+        let mut out = vec![0; data.len()];
         let n = self.noise.read_message(&data, &mut out)?;
         Ok(out[..n].to_vec())
+    }
+    /// Sends data of any size as a run of encrypted packets.
+    pub fn send_large(&mut self, data: &[u8]) -> Result<()> {
+        let mut plain = vec![0; CHUNK + 1];
+        let mut sealed = vec![0; CHUNK + 1 + 16];
+        let mut chunks = data.chunks(CHUNK).peekable();
+        loop {
+            let chunk = chunks.next().unwrap_or_default();
+            let more = chunks.peek().is_some();
+            plain[0] = u8::from(more);
+            plain[1..=chunk.len()].copy_from_slice(chunk);
+            let n = self
+                .noise
+                .write_message(&plain[..=chunk.len()], &mut sealed)?;
+            send(&mut self.socket, &sealed[..n])?;
+            if !more {
+                return Ok(());
+            }
+        }
+    }
+    pub fn receive_large(&mut self, limit: usize) -> Result<Vec<u8>> {
+        let mut data = Vec::new();
+        loop {
+            let part = self.read()?;
+            let (more, body) = part.split_first().context("Empty peer packet")?;
+            ensure!(data.len() + body.len() <= limit, "Peer sent too much data");
+            data.extend_from_slice(body);
+            if *more == 0 {
+                return Ok(data);
+            }
+        }
+    }
+    pub fn set_read_timeout(&self, timeout: Duration) -> Result<()> {
+        Ok(self.socket.set_read_timeout(Some(timeout))?)
     }
 }
 pub fn pair(
@@ -153,7 +189,8 @@ pub fn pair(
     initiator: bool,
     approve: impl FnOnce(&str) -> bool,
 ) -> Result<Channel> {
-    socket.set_read_timeout(Some(Duration::from_secs(120)))?;
+    // The exchange itself is automatic; only the confirmation waits for a person.
+    socket.set_read_timeout(Some(Duration::from_secs(10)))?;
     socket.set_write_timeout(Some(Duration::from_secs(8)))?;
     let builder = Builder::new(PROTOCOL.parse()?);
     let path = dir.join("identity.key");
@@ -197,6 +234,7 @@ pub fn pair(
         noise: state.into_transport_mode()?,
     };
     ensure!(known || approve(&format!("{code:06}")), "Pairing declined");
+    chan.set_read_timeout(Duration::from_secs(120))?;
     chan.write(b"approved")?;
     ensure!(chan.read()? == b"approved", "Peer did not approve");
     if !known {

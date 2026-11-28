@@ -9,7 +9,16 @@ use std::time::Duration;
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_namespace=["window","__TAURI__","core"],js_name=convertFileSrc)]
-    pub fn file_url(path: &str) -> String;
+    fn convert_file_src(path: &str) -> String;
+}
+
+/// A file on this PC, or a video already addressed on the streaming PC.
+pub fn file_url(path: &str) -> String {
+    if path.starts_with("http://wren.localhost/") {
+        path.to_owned()
+    } else {
+        convert_file_src(path)
+    }
 }
 
 /// Heights in pixels. screen.css uses the same numbers for `.grid` and `.group-heading`.
@@ -240,7 +249,11 @@ fn Tile(
 }
 
 #[component]
-pub fn Gallery(filter: RwSignal<String>, screen: ReadSignal<&'static str>) -> impl IntoView {
+pub fn Gallery(
+    filter: RwSignal<String>,
+    screen: ReadSignal<&'static str>,
+    remote: ReadSignal<bool>,
+) -> impl IntoView {
     let query = RwSignal::new(String::new());
     let game = RwSignal::new(String::new());
     let status = RwSignal::new(String::new());
@@ -403,9 +416,25 @@ pub fn Gallery(filter: RwSignal<String>, screen: ReadSignal<&'static str>) -> im
     };
 
     let bulk_value = RwSignal::new(String::new());
+    let confirm_delete = RwSignal::new(false);
+    Effect::new(move |_| {
+        batch.track();
+        confirm_delete.set(false);
+    });
+    let working = RwSignal::new(false);
     let bulk = move |action: &'static str| {
+        // A second click while this runs must not start it again.
+        if working.get_untracked() {
+            return;
+        }
+        working.set(true);
+        confirm_delete.set(false);
         let ids = batch.get_untracked();
-        let text = bulk_value.get_untracked();
+        let text = if action == "delete" {
+            "bulk".to_owned()
+        } else {
+            bulk_value.get_untracked()
+        };
         spawn_local(async move {
             let mut done = 0;
             for id in ids {
@@ -422,6 +451,7 @@ pub fn Gallery(filter: RwSignal<String>, screen: ReadSignal<&'static str>) -> im
                 if let Err(e) = result {
                     status.set(format!("{done} completed. {e}"));
                     refresh.run(());
+                    working.set(false);
                     return;
                 }
                 done += 1;
@@ -429,6 +459,7 @@ pub fn Gallery(filter: RwSignal<String>, screen: ReadSignal<&'static str>) -> im
             }
             refresh.run(());
             status.set(format!("{done} completed."));
+            working.set(false);
         });
     };
 
@@ -500,6 +531,10 @@ pub fn Gallery(filter: RwSignal<String>, screen: ReadSignal<&'static str>) -> im
                 "Vault" => (
                     "The Vault is empty",
                     "Copy a clip to the Vault to keep it safe.",
+                ),
+                _ if remote.get() => (
+                    "Nothing to show",
+                    "Check that SpliceWren is open on the streaming PC and both are paired.",
                 ),
                 _ => (
                     "No clips yet",
@@ -628,6 +663,7 @@ pub fn Gallery(filter: RwSignal<String>, screen: ReadSignal<&'static str>) -> im
                     screen=screen
                     status=status
                     refresh=refresh
+                    remote=remote
                 />
             </Show>
             <Show when=move || !batch.with(Vec::is_empty)>
@@ -648,8 +684,17 @@ pub fn Gallery(filter: RwSignal<String>, screen: ReadSignal<&'static str>) -> im
                         .map(|(action, label)| {
                             view! { <button on:click=move |_| bulk(action)>{label}</button> }
                         })}
-                    <button class="danger" on:click=move |_| bulk("recycle")>
-                        "Recycle"
+                    <button
+                        class="danger"
+                        on:click=move |_| {
+                            if confirm_delete.get_untracked() {
+                                bulk("delete")
+                            } else {
+                                confirm_delete.set(true)
+                            }
+                        }
+                    >
+                        {move || if confirm_delete.get() { "Delete forever?" } else { "Delete" }}
                     </button>
                     <button
                         class="icon-button"

@@ -156,6 +156,50 @@ pub(crate) fn apply(
                 .arg(format!("/select,{}", dunce::simplified(p).display()))
                 .spawn()?;
         }
+        // Removes the file for good. A Vault copy is a separate backup and stays.
+        "delete" => {
+            // One click on a group must not wipe backups along with originals.
+            if value == "bulk" && !vault_dir.is_empty() {
+                let vault = PathBuf::from(vault_dir).canonicalize()?;
+                ensure!(
+                    !p.starts_with(vault),
+                    "Vault copies are deleted one at a time"
+                );
+            }
+            // Never remove a different file that has since taken this name.
+            let known: Option<String> = tx
+                .query_row("SELECT file_key FROM identities WHERE clip=?", [id], |r| {
+                    r.get(0)
+                })
+                .map(Some)
+                .or_else(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                    other => Err(other),
+                })?;
+            if let Some(known) = known {
+                let file = clip_core::exclusive(p).context("The video is in use. Try again.")?;
+                ensure!(
+                    clip_core::journal::identity(&file)? == known,
+                    "This file changed outside SpliceWren. Index the library again first."
+                );
+            }
+            std::fs::remove_file(p)?;
+            for table in [
+                "details WHERE clip",
+                "identities WHERE clip",
+                "history WHERE clip",
+                "tags WHERE clip_id",
+                "markers WHERE clip_id",
+            ] {
+                tx.execute(&format!("DELETE FROM {table}=?"), [id])?;
+            }
+            // The row stays, emptied, so its number is never handed to a newer clip.
+            tx.execute(
+                "UPDATE clips SET source='deleted:'||id, digest='', path='', favorite=0, \
+                 vault_path=NULL WHERE id=?",
+                [id],
+            )?;
+        }
         "recycle" | "retention" => {
             if action == "retention" {
                 let protected:bool=tx.query_row("SELECT favorite<>0 OR vault_path IS NOT NULL OR EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND tag='reviewed') FROM clips WHERE id=?",[id],|r|r.get(0))?;
@@ -346,6 +390,51 @@ mod tests {
                 .get::<_, i64>(0))?,
             1
         );
+        Ok(())
+    }
+    #[test]
+    fn delete_removes_the_file_and_its_record_but_not_the_vault_copy() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().canonicalize()?;
+        let p = root.join("gone.mp4");
+        fs::write(&p, b"fixture")?;
+        let db = clip_core::open_db(&root.join("library.sqlite"))?;
+        db.execute(
+            "INSERT INTO clips(source,path,digest) VALUES (?1,?1,'x')",
+            [p.to_str()],
+        )?;
+        let id = db.last_insert_rowid();
+        let vault_dir = root.join("vault");
+        fs::create_dir(&vault_dir)?;
+        apply(&root, &p, id, "vault", "", vault_dir.to_str().unwrap())?;
+        apply(&root, &p, id, "tag", "funny", "")?;
+        apply(&root, &p, id, "delete", "", "")?;
+        assert!(!p.exists() && vault_dir.join("gone.mp4").exists());
+        for table in ["clips WHERE path<>''", "tags", "history"] {
+            let sql = format!("SELECT count(*) FROM {table}");
+            let left: i64 = db.query_row(&sql, [], |r| r.get(0))?;
+            assert_eq!(left, 0, "{table}");
+        }
+        // The next clip gets a new number, so an old selection cannot reach it.
+        db.execute(
+            "INSERT INTO clips(source,path,digest) VALUES ('n','n','y')",
+            [],
+        )?;
+        assert!(db.last_insert_rowid() > id);
+        // A different file under a remembered name is left alone.
+        let other = root.join("other.mp4");
+        fs::write(&other, b"someone else")?;
+        db.execute(
+            "INSERT INTO clips(source,path,digest) VALUES (?1,?1,'z')",
+            [other.to_str()],
+        )?;
+        let other_id = db.last_insert_rowid();
+        db.execute("INSERT INTO identities VALUES (?,'0:0:0')", [other_id])?;
+        assert!(apply(&root, &other, other_id, "delete", "", "").is_err() && other.exists());
+        // A bulk delete leaves Vault copies alone.
+        let kept = vault_dir.join("gone.mp4").canonicalize()?;
+        let dir = vault_dir.to_str().unwrap();
+        assert!(apply(&root, &kept, other_id, "delete", "bulk", dir).is_err() && kept.exists());
         Ok(())
     }
     #[test]

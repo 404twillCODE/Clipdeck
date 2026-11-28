@@ -162,3 +162,47 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
         </div>
     }
 }
+
+/// The gaming PC has little to set: everything about sorting lives on the streaming PC.
+#[component]
+pub fn RemoteSettings(state: State) -> impl IntoView {
+    let startup = move |enable: bool| state.send("startup", json!({ "enable": enable }));
+    view! {
+        <div class="page">
+            <div class="page-head">
+                <h2>"Settings"</h2>
+                <p class="muted">
+                    "Sorting, categories and OBS are set up in SpliceWren on the streaming PC."
+                </p>
+            </div>
+            <div class="stack narrow">
+                <div class="panel">
+                    <h3>"Connection"</h3>
+                    <p data-test="remote-status">
+                        {move || state.health.get().get(2).cloned().unwrap_or_default()}
+                    </p>
+                    <p class="muted">
+                        "Pairing: open SpliceWren on the streaming PC, choose Settings > Companion > \
+                         Find gaming PC, then confirm the matching code on both screens. Both \
+                         networks must be Private."
+                    </p>
+                    <div class="row">
+                        <button on:click=move |_| state.update_health()>"Check again"</button>
+                        <button on:click=move |_| state.run("network_settings")>
+                            "Open network settings"
+                        </button>
+                    </div>
+                </div>
+                <div class="panel">
+                    <h3>"Start with Windows"</h3>
+                    <p class="muted">"Keeps game names and Alt+Shift+F10 working."</p>
+                    <div class="row">
+                        <button on:click=move |_| startup(true)>"Turn on"</button>
+                        <button on:click=move |_| startup(false)>"Turn off"</button>
+                    </div>
+                </div>
+                <Output state=state />
+            </div>
+        </div>
+    }
+}

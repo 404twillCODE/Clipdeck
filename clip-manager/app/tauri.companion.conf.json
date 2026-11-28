@@ -1,0 +1,23 @@
+{
+  "productName": "SpliceWren Companion",
+  "identifier": "dev.404twill.splicewren.companion",
+  "mainBinaryName": "splicewren-companion",
+  "app": {
+    "windows": [
+      {
+        "title": "SpliceWren Companion",
+        "dragDropEnabled": false,
+        "width": 1080,
+        "height": 720
+      }
+    ]
+  },
+  "bundle": {
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "windows/companion-hooks.nsh"
+      }
+    }
+  }
+}

@@ -84,3 +84,32 @@ fn one_decline_leaves_both_devices_untrusted() -> Result<()> {
     assert!(!b.join("trusted.peer").exists());
     Ok(())
 }
+
+#[test]
+fn large_messages_arrive_whole() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let addr = listener.local_addr()?;
+    let sizes = [0usize, 1, 59_999, 60_000, 60_001, 1_500_000];
+    std::thread::scope(|scope| -> Result<()> {
+        let server = temp.path().join("server");
+        let echo = scope.spawn(move || -> Result<()> {
+            let (socket, _) = listener.accept()?;
+            let mut channel = splice_peer::pair(socket, &server, false, |_| true)?;
+            for _ in sizes {
+                let data = channel.receive_large(2_000_000)?;
+                channel.send_large(&data)?;
+            }
+            Ok(())
+        });
+        let client = temp.path().join("client");
+        let mut channel = splice_peer::pair(TcpStream::connect(addr)?, &client, true, |_| true)?;
+        for size in sizes {
+            let data: Vec<u8> = (0..size).map(|n| (n % 251) as u8).collect();
+            channel.send_large(&data)?;
+            assert_eq!(channel.receive_large(2_000_000)?, data);
+        }
+        echo.join().expect("echo")?;
+        Ok(())
+    })
+}

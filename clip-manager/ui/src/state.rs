@@ -33,6 +33,8 @@ pub struct State {
     pub message: RwSignal<String>,
     pub health: RwSignal<Vec<String>>,
     pub setup_step: RwSignal<usize>,
+    /// True on the gaming PC, which views the streaming PC's library.
+    pub remote: RwSignal<bool>,
     pub reviewed: RwSignal<String>,
     pub planned_for: RwSignal<String>,
     pub obs_host: RwSignal<String>,
@@ -50,6 +52,7 @@ impl State {
             message: RwSignal::new(String::new()),
             health: RwSignal::new(Vec::new()),
             setup_step: RwSignal::new(0),
+            remote: RwSignal::new(false),
             reviewed: RwSignal::new(String::new()),
             planned_for: RwSignal::new(String::new()),
             obs_host: RwSignal::new(String::from("127.0.0.1")),
@@ -193,6 +196,15 @@ impl State {
             let result = request(cmd, args).await;
             self.update_health();
             self.say(result);
+        });
+    }
+
+    pub fn detect_mode(self) {
+        spawn_local(async move {
+            if let Ok(mode) = call("app_mode").await {
+                self.remote
+                    .set(mode.as_string().as_deref() == Some("remote"));
+            }
         });
     }
 

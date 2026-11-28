@@ -56,18 +56,55 @@ pub fn tray(app: &tauri::App) -> tauri::Result<()> {
         .build(app)?;
     Ok(())
 }
+fn show_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+/// The gaming PC's tray: open the library, save a replay or quit.
+pub fn remote_tray(app: &tauri::App) -> tauri::Result<()> {
+    let menu = MenuBuilder::new(app)
+        .text("open", "Open library")
+        .text("replay", "Save replay (Alt+Shift+F10)")
+        .separator()
+        .text("quit", "Quit")
+        .build()?;
+    tauri::tray::TrayIconBuilder::with_id("main")
+        .icon(tray_icon("ready").unwrap_or_else(|| app.default_window_icon().unwrap().clone()))
+        .tooltip("SpliceWren Companion")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let tauri::tray::TrayIconEvent::DoubleClick { .. } = event {
+                show_window(tray.app_handle());
+            }
+        })
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => show_window(app),
+            "replay" => agent::save_replay(),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .build(app)?;
+    Ok(())
+}
 fn startup_value(enable: bool, exe: &Path) -> Option<String> {
     enable.then(|| format!("\"{}\" --autostart", exe.display()))
 }
 #[tauri::command]
 pub fn startup(enable: bool) -> Result<String, String> {
+    startup_as("SpliceWren", enable)
+}
+pub fn startup_as(name: &str, enable: bool) -> Result<String, String> {
     (|| -> Result<String> {
         use winreg::{enums::HKEY_CURRENT_USER, RegKey};
         let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
             .create_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Run")?;
         if let Some(command) = startup_value(enable, &std::env::current_exe()?) {
-            key.set_value("SpliceWren", &command)?;
-        } else if let Err(e) = key.delete_value("SpliceWren") {
+            key.set_value(name, &command)?;
+        } else if let Err(e) = key.delete_value(name) {
             if e.kind() != std::io::ErrorKind::NotFound {
                 return Err(e.into());
             }
@@ -80,6 +117,13 @@ pub fn startup(enable: bool) -> Result<String, String> {
         .into())
     })()
     .map_err(|e| e.to_string())
+}
+/// Refreshes the open window after another PC changed the library.
+pub fn library_changed(app: &AppHandle) {
+    notify_state(app);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.eval("window.dispatchEvent(new Event('librarychange'))");
+    }
 }
 pub fn sorted(app: &AppHandle, p: &Path) {
     notify_state(app);
@@ -136,9 +180,11 @@ pub fn health(app: AppHandle, state: State<Session>) -> Vec<String> {
     let latest = clip_core::open_db(&state.data.join("library.sqlite"))
         .ok()
         .and_then(|db| {
-            db.query_row("SELECT path FROM clips ORDER BY id DESC LIMIT 1", [], |r| {
-                r.get::<_, String>(0)
-            })
+            db.query_row(
+                "SELECT path FROM clips WHERE path<>'' ORDER BY id DESC LIMIT 1",
+                [],
+                |r| r.get::<_, String>(0),
+            )
             .ok()
         })
         .and_then(|p| {
@@ -219,15 +265,19 @@ mod packaging_tests {
         for option in ["MB_DEFBUTTON2", "profile=private", "remoteip=LocalSubnet"] {
             assert!(main.contains(option));
         }
-        let companion = include_str!("../../companion/installer.nsi");
-        for option in [
-            "MUI_PAGE_FINISH",
-            "MUI_FINISHPAGE_RUN",
-            "Create desktop shortcut",
-            "Start with Windows",
-            "NSD_Check",
-        ] {
+        let companion = include_str!("../windows/companion-hooks.nsh");
+        for option in ["--autostart", "taskkill.exe", "NSIS_HOOK_POSTUNINSTALL"] {
             assert!(companion.contains(option));
         }
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.companion.conf.json")).unwrap();
+        assert!(config["identifier"]
+            .as_str()
+            .unwrap()
+            .ends_with(".companion"));
+        assert_eq!(
+            config["bundle"]["windows"]["nsis"]["installMode"],
+            "currentUser"
+        );
     }
 }

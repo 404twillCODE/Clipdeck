@@ -17,12 +17,32 @@ $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
 $listener.Start()
 $port=$listener.LocalEndpoint.Port
 $listener.Stop()
+$listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+$listener.Start()
+$sharePort=$listener.LocalEndpoint.Port
+$listener.Stop()
+$env:SPLICE_TEST_PORT="$sharePort"
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=$port"
 $env:WEBVIEW2_USER_DATA_FOLDER="$root/webview"
 $env:CLIP_MANAGER_SMOKE_DATA=$data.FullName
 $app=Start-Process "$bin/splicewren.exe" -PassThru -WindowStyle Hidden
 try {
  node --experimental-websocket "$PSScriptRoot/smoke.mjs" $port $source.FullName $library.FullName
+ if($LASTEXITCODE){throw 'UI smoke failed'}
+ # The same program in gaming PC mode, with its own data, talking to the one above.
+ $clientData=New-Item -Type Directory "$root/client"
+ $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+ $listener.Start(); $clientPort=$listener.LocalEndpoint.Port; $listener.Stop()
+ $env:SPLICE_TEST_PORT=''
+ $env:SPLICE_TEST_REMOTE="127.0.0.1:$sharePort"
+ $env:CLIP_MANAGER_SMOKE_DATA=$clientData.FullName
+ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=$clientPort"
+ $env:WEBVIEW2_USER_DATA_FOLDER="$root/webview-client"
+ $client=Start-Process "$bin/splicewren.exe" -PassThru -WindowStyle Hidden
+ try {
+  node --experimental-websocket "$PSScriptRoot/remote.mjs" $clientPort $data.FullName $clientData.FullName
+  if($LASTEXITCODE){ Get-Content "$clientData/activity.log" -Tail 15 -ErrorAction SilentlyContinue; Get-Content "$data/activity.log" -Tail 8; throw 'Remote smoke failed' }
+ } finally { if(!$client.HasExited){Stop-Process -Id $client.Id}; $env:SPLICE_TEST_REMOTE='' }
 } finally {
  if(!$app.HasExited){Stop-Process -Id $app.Id}
  Write-Host "Smoke fixtures: $root"

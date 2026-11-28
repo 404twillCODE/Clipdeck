@@ -19,9 +19,9 @@ Use Settings for layout, naming, Vault and visual sorting rules. Advanced JSON e
 
 Enable the WebSocket server in OBS under Tools → WebSocket Server Settings. Use port 4455. In the main app enter 127.0.0.1 when OBS runs on the same machine, then enter the OBS password and connect. **OBS status** checks the replay buffer. Start the buffer in OBS before using **Save replay**. Folder watching works independently.
 
-On both PCs, set your home network to Private in Windows Settings. In Settings on the streaming PC, connect to OBS and choose Companion > Find gaming PC. Start the companion on the gaming PC. Compare the six digits on both screens and approve both dialogs. The companion reports foreground games and sends replay requests to SpliceWren. It needs no OBS credentials. Use the tray menu or Alt+Shift+F10 to save a replay.
+On both PCs, set your home network to Private in Windows Settings. On the streaming PC choose Settings > Companion > Find gaming PC, start SpliceWren Companion on the gaming PC, and approve the matching six digits on both screens.
 
-The main installer requests elevation to add Private-profile firewall rules for TCP and UDP port 39741, limited to the installed executable and LocalSubnet. If broadcast discovery is unavailable, use Advanced in the companion tray, enter the streaming PC's private IPv4 address and save the file. The companion reconnects automatically.
+SpliceWren Companion is the same app in viewing mode. It shows the streaming PC's library: watch, rename, move, favorite, tag, Vault, delete, download and drag out. Videos stream over your network and are saved to Videos\SpliceWren on the gaming PC only when you copy, show or keep one. Edits run on the streaming PC and are saved there. Delete removes the file permanently, with no Recycle Bin. It also reports the game in front and saves a replay with Alt+Shift+F10 (the streaming PC must be connected to OBS). Sorting and OBS are set up only on the streaming PC. Update both PCs together.
 
 ## Data and removal
 

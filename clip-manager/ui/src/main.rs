@@ -49,7 +49,8 @@ fn Health(state: State) -> impl IntoView {
                     .enumerate()
                     .map(|(n, text)| {
                         let on = text == "Watching" || text == "OBS connected"
-                            || text.starts_with("Companion connected");
+                            || text.starts_with("Companion connected")
+                            || text == "Stream PC connected";
                         // The fourth entry is the newest sorted file, not a service.
                         let latest = n == 3;
                         let label = if latest && text != "No recent clip" {
@@ -80,6 +81,7 @@ fn App() -> impl IntoView {
         move |_: web_sys::Event| state.update_health(),
     );
     on_cleanup(move || listener.remove());
+    state.detect_mode();
     state.update_health();
     state.load(false);
     let open = move |name: &'static str| {
@@ -132,13 +134,20 @@ fn App() -> impl IntoView {
             </aside>
             <div class="content">
                 <div class="fill" hidden=move || !matches!(screen.get(), "Library" | "Editor")>
-                    <gallery::Gallery filter=filter screen=screen.read_only() />
+                    <gallery::Gallery
+                        filter=filter
+                        screen=screen.read_only()
+                        remote=state.remote.read_only()
+                    />
                 </div>
                 <Show when=move || screen.get() == "Setup">
                     <setup::Setup state=state />
                 </Show>
-                <Show when=move || screen.get() == "Settings">
+                <Show when=move || screen.get() == "Settings" && !state.remote.get()>
                     <settings::Settings state=state section=section />
+                </Show>
+                <Show when=move || screen.get() == "Settings" && state.remote.get()>
+                    <settings::RemoteSettings state=state />
                 </Show>
                 <Show when=move || screen.get() == "Activity">
                     <activity::Activity state=state />

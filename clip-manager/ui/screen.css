@@ -275,3 +275,5 @@ details[open] > summary { margin-bottom: 12px; }
 .wide { grid-column: 1 / -1; }
 .rule .rule-head .category-name:not([type="checkbox"]) { flex: 1; font-weight: 600; margin-right: 8px; }
 .rule label.check { color: var(--muted); font-size: 13px; }
+.tools { grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); }
+.stack.narrow { max-width: 640px; }

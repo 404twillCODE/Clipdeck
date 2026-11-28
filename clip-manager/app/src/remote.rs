@@ -1,0 +1,454 @@
+//! The gaming PC's side of remote viewing. The same screens as the streaming PC, with
+//! each command carried to it. Files come across only when they are watched or needed here.
+use super::*;
+use serde_json::{json, Value};
+use std::{
+    io::Write,
+    net::{SocketAddr, TcpStream},
+    sync::atomic::{AtomicBool, Ordering},
+    time::Instant,
+};
+use tauri::{
+    http,
+    ipc::{Invoke, InvokeBody},
+    AppHandle,
+};
+
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+static POOL: Mutex<Vec<(splice_peer::Channel, Instant)>> = Mutex::new(Vec::new());
+const MEDIA: &str = "http://wren.localhost/";
+
+pub fn active() -> bool {
+    ACTIVE.load(Ordering::Relaxed)
+}
+
+/// Set only by the UI test, which runs both apps on this PC.
+fn test_address() -> Option<SocketAddr> {
+    std::env::var_os("CLIP_MANAGER_SMOKE_DATA")?;
+    std::env::var("SPLICE_TEST_REMOTE").ok()?.parse().ok()
+}
+
+/// The companion build is this app under its own identifier.
+pub fn detect(app: &tauri::App) -> bool {
+    let remote = test_address().is_some() || app.config().identifier.ends_with(".companion");
+    ACTIVE.store(remote, Ordering::Relaxed);
+    remote
+}
+
+pub fn begin(app: &AppHandle) {
+    if test_address().is_none() {
+        agent::start(app);
+    }
+    let app = app.clone();
+    thread::spawn(move || watch_for_changes(app));
+}
+
+fn watch_for_changes(app: AppHandle) {
+    let mut seen = String::new();
+    loop {
+        let now = call(&app, "version", json!({}))
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        if now != seen {
+            seen = now;
+            desktop::library_changed(&app);
+        }
+        thread::sleep(Duration::from_secs(8));
+    }
+}
+
+fn connect(app: &AppHandle) -> Result<splice_peer::Channel> {
+    let data = app.state::<Session>().data.clone();
+    let test = test_address();
+    let address = match test {
+        Some(address) => address,
+        None => {
+            let ip = agent::saved_address(&data).context(
+                "Not paired yet. On the streaming PC choose Settings > Companion > Find gaming PC.",
+            )?;
+            let interfaces = peer::private_interfaces()?;
+            ensure!(!interfaces.is_empty(), agent::PUBLIC_NETWORK);
+            ensure!(
+                interfaces.iter().any(|i| i.contains(ip)),
+                "The streaming PC is not on this network"
+            );
+            SocketAddr::from((ip, splice_peer::PORT))
+        }
+    };
+    let socket = TcpStream::connect_timeout(&address, Duration::from_secs(4))
+        .context("The streaming PC is not answering. Is SpliceWren open there?")?;
+    // Pairing happens once, in the background; this connection never asks.
+    let mut chan = splice_peer::pair(socket, &data, true, |_| test.is_some())?;
+    chan.write(share::HELLO.as_bytes())?;
+    ensure!(
+        chan.read()? == b"ok",
+        "Update SpliceWren on both PCs to the same version"
+    );
+    chan.set_read_timeout(Duration::from_secs(60))?;
+    Ok(chan)
+}
+
+/// Limits how many requests are in flight, so a screen of thumbnails does not open
+/// dozens of connections.
+struct Slot;
+static BUSY: (Mutex<usize>, std::sync::Condvar) = (Mutex::new(0), std::sync::Condvar::new());
+fn slot() -> Slot {
+    let mut busy = BUSY.0.lock().unwrap();
+    while *busy >= 5 {
+        busy = BUSY.1.wait(busy).unwrap();
+    }
+    *busy += 1;
+    Slot
+}
+impl Drop for Slot {
+    fn drop(&mut self) {
+        *BUSY.0.lock().unwrap() -= 1;
+        BUSY.1.notify_one();
+    }
+}
+
+/// An idle connection from the pool, or a new one. The other side drops idle ones.
+fn channel(app: &AppHandle) -> Result<(splice_peer::Channel, bool)> {
+    let mut pool = POOL.lock().unwrap();
+    while let Some((chan, used)) = pool.pop() {
+        if used.elapsed() < Duration::from_secs(45) {
+            return Ok((chan, true));
+        }
+    }
+    drop(pool);
+    Ok((connect(app)?, false))
+}
+
+fn keep(chan: splice_peer::Channel) {
+    let mut pool = POOL.lock().unwrap();
+    if pool.len() < 4 {
+        pool.push((chan, Instant::now()));
+    }
+}
+
+fn exchange(chan: &mut splice_peer::Channel, request: &Value) -> Result<Value> {
+    chan.send_large(request.to_string().as_bytes())?;
+    loop {
+        let reply: Value = serde_json::from_slice(&chan.receive_large(64 << 20)?)?;
+        if reply.get("wait").is_none() {
+            return Ok(reply);
+        }
+    }
+}
+
+/// Runs a command on the streaming PC. Only commands that change nothing are retried.
+pub fn call(app: &AppHandle, command: &str, args: Value) -> Result<Value, String> {
+    let repeatable = !matches!(
+        command,
+        "manage" | "favorite" | "undo" | "export_clip" | "replay" | "index_library"
+    );
+    let request = json!({"cmd": command, "args": args});
+    // An export can run for minutes; it must not hold up browsing.
+    let _slot = (command != "export_clip").then(slot);
+    let attempt = |fresh: bool| -> Result<(Value, bool)> {
+        let (mut chan, reused) = if fresh {
+            (connect(app)?, false)
+        } else {
+            channel(app)?
+        };
+        match exchange(&mut chan, &request) {
+            Ok(reply) => {
+                keep(chan);
+                Ok((reply, reused))
+            }
+            Err(e) if reused && repeatable => {
+                let mut chan = connect(app)?;
+                let reply = exchange(&mut chan, &request).context(e)?;
+                keep(chan);
+                Ok((reply, false))
+            }
+            Err(e) => Err(e),
+        }
+    };
+    // A change is only ever sent on a new connection, so a stale one cannot half-send it.
+    let (reply, _) = attempt(!repeatable).map_err(|e| format!("{e:#}"))?;
+    match reply.get("err").and_then(Value::as_str) {
+        Some(error) => Err(error.to_owned()),
+        None => Ok(reply["ok"].clone()),
+    }
+}
+
+fn slice(app: &AppHandle, args: Value) -> Result<(u64, Vec<u8>)> {
+    let request = json!({"cmd": "media", "args": args});
+    let once = |chan: &mut splice_peer::Channel| -> Result<(u64, Vec<u8>)> {
+        let header = exchange(chan, &request)?;
+        if let Some(error) = header["err"].as_str() {
+            anyhow::bail!("{error}");
+        }
+        let total = header["ok"]["total"].as_u64().context("Missing size")?;
+        Ok((total, chan.receive_large(share::SLICE as usize + 1024)?))
+    };
+    let _slot = slot();
+    let (mut chan, reused) = channel(app)?;
+    let result = match once(&mut chan) {
+        Err(_) if reused => {
+            chan = connect(app)?;
+            once(&mut chan)
+        }
+        other => other,
+    }?;
+    keep(chan);
+    Ok(result)
+}
+
+fn kind(name: &str) -> &'static str {
+    match name.rsplit('.').next().unwrap_or_default() {
+        "mkv" => "video/x-matroska",
+        "webm" => "video/webm",
+        "m4a" => "audio/mp4",
+        "avi" => "video/x-msvideo",
+        "ts" => "video/mp2t",
+        _ => "video/mp4",
+    }
+}
+
+/// Reads `bytes=start-end`. Replies are capped so a video is fetched a piece at a time.
+fn range(header: Option<&str>) -> (u64, u64) {
+    let parsed = header
+        .and_then(|h| h.strip_prefix("bytes="))
+        .and_then(|h| h.split_once('-'));
+    let Some((start, end)) = parsed else {
+        return (0, share::SLICE);
+    };
+    let start = start.parse().unwrap_or(0);
+    let len = end
+        .parse::<u64>()
+        .ok()
+        .map_or(share::SLICE, |end| end.saturating_sub(start) + 1);
+    (start, len.min(share::SLICE))
+}
+
+/// Serves `/clip/<id>.<ext>` and `/track/<number>.m4a` to the video and audio elements.
+pub fn media_response(app: &AppHandle, request: http::Request<Vec<u8>>) -> http::Response<Vec<u8>> {
+    let fail = |code: u16| {
+        http::Response::builder()
+            .status(code)
+            .body(Vec::new())
+            .unwrap_or_default()
+    };
+    if !active() {
+        return fail(404);
+    }
+    let path = request.uri().path().trim_start_matches('/');
+    let Some((group, file)) = path.split_once('/') else {
+        return fail(404);
+    };
+    let Some(Ok(number)) = file.split('.').next().map(str::parse::<i64>) else {
+        return fail(404);
+    };
+    let header = request.headers().get("range").and_then(|v| v.to_str().ok());
+    let (start, len) = range(header);
+    let mut args = json!({"offset": start, "len": len});
+    args[if group == "track" { "track" } else { "id" }] = json!(number);
+    match slice(app, args) {
+        Ok((total, bytes)) if !bytes.is_empty() => {
+            let last = start + bytes.len() as u64 - 1;
+            http::Response::builder()
+                .status(206)
+                .header("Content-Type", kind(file))
+                .header("Accept-Ranges", "bytes")
+                .header("Content-Range", format!("bytes {start}-{last}/{total}"))
+                .header("Content-Length", bytes.len())
+                .body(bytes)
+                .unwrap_or_default()
+        }
+        Ok(_) => fail(416),
+        Err(e) => {
+            desktop::record(&app.state::<Session>().data, &format!("Playback: {e:#}"));
+            fail(502)
+        }
+    }
+}
+
+fn downloads() -> Result<PathBuf> {
+    if test_address().is_some() {
+        let data = std::env::var_os("CLIP_MANAGER_SMOKE_DATA").context("test data")?;
+        return Ok(PathBuf::from(data).join("downloads"));
+    }
+    let home = std::env::var_os("USERPROFILE").context("Missing user folder")?;
+    Ok(PathBuf::from(home).join("Videos").join("SpliceWren"))
+}
+
+/// Copies a clip to this PC, or reuses the copy already here.
+fn download(app: &AppHandle, id: i64) -> Result<PathBuf> {
+    let info = call(app, "info", json!({ "id": id })).map_err(anyhow::Error::msg)?;
+    let name = info["name"].as_str().context("Missing name")?;
+    let size = info["size"].as_u64().context("Missing size")?;
+    // The name comes from the other PC: it must stay a plain file name.
+    ensure!(
+        clip_core::profile::valid_label(name) && clip_core::video(Path::new(name)),
+        "That file name cannot be saved here"
+    );
+    let dir = downloads()?;
+    fs::create_dir_all(&dir)?;
+    let (stem, ext) = name.rsplit_once('.').context("Missing extension")?;
+    // A same-named, same-sized file with another clip's number gets its own copy.
+    let dest = dir.join(format!("{stem} [{id}].{ext}"));
+    if dest.metadata().is_ok_and(|m| m.len() == size) {
+        return Ok(dest);
+    }
+    let mut stage = tempfile::Builder::new()
+        .suffix(".partial")
+        .tempfile_in(&dir)?;
+    let mut offset = 0;
+    while offset < size {
+        let (total, bytes) = slice(
+            app,
+            json!({"id": id, "offset": offset, "len": share::SLICE}),
+        )?;
+        ensure!(
+            total == size && !bytes.is_empty(),
+            "The clip changed while downloading. Try again."
+        );
+        stage.write_all(&bytes)?;
+        offset += bytes.len() as u64;
+    }
+    stage.as_file().sync_all()?;
+    stage.persist(&dest).map_err(|e| e.error)?;
+    Ok(dest)
+}
+
+fn on_this_pc(app: &AppHandle, id: i64, action: &str) -> Result<Value, String> {
+    let path = download(app, id).map_err(|e| format!("{e:#}"))?;
+    match action {
+        "clipboard" => {
+            use clipboard_win::{formats::FileList, Clipboard, Setter};
+            let _open = Clipboard::new_attempts(10).map_err(|e| e.to_string())?;
+            FileList
+                .write_clipboard(&[path.to_string_lossy()])
+                .map_err(|e| e.to_string())?;
+            Ok(json!("Copied. Paste it wherever you like."))
+        }
+        "reveal" => {
+            std::process::Command::new("explorer.exe")
+                .arg(format!("/select,{}", path.display()))
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            Ok(json!(""))
+        }
+        _ => Ok(json!(format!("Saved on this PC: {}", path.display()))),
+    }
+}
+
+/// A drag must start while the mouse is held, so only a clip already here can be dragged.
+fn drag(app: &AppHandle, id: i64) -> Result<Value, String> {
+    let info = call(app, "info", json!({ "id": id }))?;
+    let name = info["name"].as_str().unwrap_or_default();
+    let (stem, ext) = name.rsplit_once('.').ok_or("Missing extension")?;
+    let path = downloads()
+        .map_err(|e| e.to_string())?
+        .join(format!("{stem} [{id}].{ext}"));
+    // The very same video, by name and size, or it is fetched first.
+    if !path
+        .metadata()
+        .is_ok_and(|m| Some(m.len()) == info["size"].as_u64())
+    {
+        download(app, id).map_err(|e| format!("{e:#}"))?;
+        return Err("Downloaded to this PC. Drag it again to share it.".into());
+    }
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        if let Some(window) = handle.get_webview_window("main") {
+            let _ = ::drag::start_drag(
+                &window,
+                ::drag::DragItem::Files(vec![path]),
+                ::drag::Image::Raw(include_bytes!("../icons/drag.png").to_vec()),
+                |_, _| {},
+                Default::default(),
+            );
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(Value::Null)
+}
+
+fn health(app: &AppHandle) -> Value {
+    match call(app, "health", json!({})) {
+        Ok(Value::Array(mut parts)) if parts.len() == 4 => {
+            parts[2] = json!("Stream PC connected");
+            Value::Array(parts)
+        }
+        _ => json!([
+            "Stream PC watcher unknown",
+            "OBS unknown",
+            "Stream PC not connected",
+            "No recent clip"
+        ]),
+    }
+}
+
+fn run(app: &AppHandle, command: &str, args: Value) -> Result<Value, String> {
+    let id = args["id"].as_i64().unwrap_or_default();
+    let url = |group: &str, number: i64, ext: &str| format!("{MEDIA}{group}/{number}.{ext}");
+    match command {
+        "app_mode" => Ok(json!("remote")),
+        // A configured library, so the first-run assistant stays closed here.
+        "configuration" => Ok(json!({"source": "", "library": "remote", "options": null})),
+        "health" => Ok(health(app)),
+        "playback" => {
+            let info = call(app, "info", json!({ "id": id }))?;
+            let name = info["name"].as_str().unwrap_or_default();
+            let ext = name.rsplit('.').next().unwrap_or("mp4").to_lowercase();
+            Ok(json!(url("clip", id, &ext)))
+        }
+        "track_mix" => {
+            let tokens = call(app, command, args)?;
+            let urls: Vec<String> = tokens
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| t.as_i64())
+                .map(|t| url("track", t, "m4a"))
+                .collect();
+            Ok(json!(urls))
+        }
+        "manage" => match args["action"].as_str() {
+            Some(action @ ("clipboard" | "reveal" | "download")) => on_this_pc(app, id, action),
+            _ => call(app, command, args),
+        },
+        "drag_clip" => drag(app, id),
+        "startup" => desktop::startup_as(
+            "SpliceWren Companion",
+            args["enable"].as_bool().unwrap_or(false),
+        )
+        .map(Value::from),
+        "network_settings" => desktop::network_settings().map(|_| Value::Null),
+        "browse" | "thumbnail" | "favorite" | "frame_interval" | "export_clip"
+        | "export_status" | "game_icon" | "undo" | "index_library" | "overview" | "recent"
+        | "logs" | "replay" => call(app, command, args),
+        _ => Err("Do this on the streaming PC".into()),
+    }
+}
+
+/// Takes the place of the local command handlers on the gaming PC.
+pub fn forward(app: AppHandle, invoke: Invoke) {
+    let command = invoke.message.command().to_owned();
+    let args = match invoke.message.payload() {
+        InvokeBody::Json(value) => value.clone(),
+        _ => Value::Null,
+    };
+    let resolver = invoke.resolver;
+    thread::spawn(move || match run(&app, &command, args) {
+        Ok(value) => resolver.resolve(value),
+        Err(error) => resolver.reject(error),
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn video_requests_are_cut_into_bounded_pieces() {
+        let slice = super::share::SLICE;
+        assert_eq!(super::range(None), (0, slice));
+        assert_eq!(super::range(Some("bytes=100-199")), (100, 100));
+        assert_eq!(super::range(Some("bytes=500-")), (500, slice));
+        assert_eq!(super::range(Some("bytes=0-999999999")), (0, slice));
+        assert_eq!(super::range(Some("nonsense")), (0, slice));
+    }
+}

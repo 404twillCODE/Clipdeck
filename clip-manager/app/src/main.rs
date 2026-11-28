@@ -1,12 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod actions;
+mod agent;
 mod art;
 mod desktop;
 mod edit;
 mod library;
 mod obs;
 mod peer;
+mod remote;
 mod retention;
+mod share;
 mod thumbnail;
 mod tracks;
 mod watch;
@@ -22,6 +25,8 @@ use std::{
 };
 use tauri::{Manager, State};
 struct Session {
+    /// Audio previews a paired PC may stream, by number.
+    tracks: Mutex<std::collections::VecDeque<(u64, PathBuf)>>,
     peer: peer::Service,
     retention: Mutex<Option<Vec<retention::Candidate>>>,
     client: Mutex<Option<std::sync::Arc<obws::Client>>>,
@@ -47,7 +52,8 @@ fn stop(app: tauri::AppHandle, state: State<Session>) -> String {
 fn recent(state: State<Session>) -> Result<String, String> {
     (|| -> Result<String> {
         let db = clip_core::open_db(&state.data.join("library.sqlite"))?;
-        let mut q = db.prepare("SELECT path FROM clips ORDER BY id DESC LIMIT 100")?;
+        let mut q =
+            db.prepare("SELECT path FROM clips WHERE path<>'' ORDER BY id DESC LIMIT 100")?;
         let paths = q
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
@@ -59,6 +65,51 @@ fn recent(state: State<Session>) -> Result<String, String> {
     })()
     .map_err(|e| e.to_string())
 }
+#[tauri::command]
+fn app_mode() -> &'static str {
+    "local"
+}
+/// A fresh session: nothing watching, nothing connected.
+fn session(data: PathBuf) -> Session {
+    Session {
+        tracks: Default::default(),
+        peer: Default::default(),
+        retention: Mutex::new(None),
+        client: Mutex::new(None),
+        obs: Mutex::new(None),
+        data,
+        preview: Mutex::new(None),
+        worker: Mutex::new(None),
+    }
+}
+/// The UI test keeps its data in TEMP; everyone else uses the app's own folder.
+fn test_data() -> Result<Option<PathBuf>> {
+    let Some(path) = std::env::var_os("CLIP_MANAGER_SMOKE_DATA") else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(path).canonicalize()?;
+    ensure!(
+        path.starts_with(std::env::temp_dir().canonicalize()?),
+        "Smoke data must be inside TEMP"
+    );
+    Ok(Some(path))
+}
+fn start_remote(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let data = match test_data()? {
+        Some(path) => path,
+        None => app.path().app_local_data_dir()?,
+    };
+    fs::create_dir_all(&data)?;
+    app.manage(session(data));
+    desktop::remote_tray(app)?;
+    if std::env::args().any(|a| a == "--autostart") {
+        if let Some(window) = app.get_webview_window("main") {
+            window.hide()?;
+        }
+    }
+    remote::begin(app.handle());
+    Ok(())
+}
 fn main() {
     let mut builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
     if std::env::var_os("CLIP_MANAGER_SMOKE_DATA").is_none() {
@@ -69,52 +120,9 @@ fn main() {
             }
         }));
     }
-    builder
-        .setup(|app| {
-            let data = match std::env::var_os("CLIP_MANAGER_SMOKE_DATA") {
-                Some(path) => {
-                    let path = PathBuf::from(path).canonicalize()?;
-                    if !path.starts_with(std::env::temp_dir().canonicalize()?) {
-                        return Err("Smoke data must be inside TEMP".into());
-                    }
-                    path
-                }
-                None => {
-                    let path = app.path().app_local_data_dir()?;
-                    clip_core::migration::migrate(path.parent().context("Missing data parent")?)?;
-                    path
-                }
-            };
-            fs::create_dir_all(&data)?;
-            let paired = data.join("peer/trusted.peer").is_file();
-            app.manage(Session {
-                peer: Default::default(),
-                retention: Mutex::new(None),
-                client: Mutex::new(None),
-                obs: Mutex::new(None),
-                data,
-                preview: Mutex::new(None),
-                worker: Mutex::new(None),
-            });
-            desktop::tray(app)?;
-            if paired {
-                peer::enable(app.handle().clone());
-            }
-            {
-                let state = app.state::<Session>();
-                let cfg = clip_core::settings::load(&state.data);
-                if let (Some(src), Some(lib)) = (cfg["source"].as_str(), cfg["library"].as_str()) {
-                    let opt = cfg["options"].to_string();
-                    if let Ok(p) = clip_core::profile::Profile::parse(src, lib, &opt) {
-                        *state.preview.lock().unwrap() = Some(p);
-                        let _ =
-                            watch::start(app.handle().clone(), src.into(), lib.into(), opt, state);
-                    }
-                }
-            }
-            Ok(())
-        })
-        .invoke_handler(tauri::generate_handler![
+    let local: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> =
+        Box::new(tauri::generate_handler![
+            app_mode,
             watch::configuration,
             watch::preview,
             watch::test_filename,
@@ -148,7 +156,62 @@ fn main() {
             peer::status,
             obs::replay,
             obs::connect_obs
-        ])
+        ]);
+    builder
+        .register_asynchronous_uri_scheme_protocol("wren", |context, request, responder| {
+            let app = context.app_handle().clone();
+            thread::spawn(move || responder.respond(remote::media_response(&app, request)));
+        })
+        .on_window_event(|window, event| {
+            // On the gaming PC, closing keeps game reporting and the hotkey running.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if remote::active() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .setup(|app| {
+            if remote::detect(app) {
+                return start_remote(app);
+            }
+            let data = match test_data()? {
+                Some(path) => path,
+                None => {
+                    let path = app.path().app_local_data_dir()?;
+                    clip_core::migration::migrate(path.parent().context("Missing data parent")?)?;
+                    path
+                }
+            };
+            fs::create_dir_all(&data)?;
+            let paired = data.join("peer/trusted.peer").is_file();
+            app.manage(session(data));
+            desktop::tray(app)?;
+            if paired {
+                peer::enable(app.handle().clone());
+            }
+            {
+                let state = app.state::<Session>();
+                let cfg = clip_core::settings::load(&state.data);
+                if let (Some(src), Some(lib)) = (cfg["source"].as_str(), cfg["library"].as_str()) {
+                    let opt = cfg["options"].to_string();
+                    if let Ok(p) = clip_core::profile::Profile::parse(src, lib, &opt) {
+                        *state.preview.lock().unwrap() = Some(p);
+                        let _ =
+                            watch::start(app.handle().clone(), src.into(), lib.into(), opt, state);
+                    }
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(move |invoke| {
+            if remote::active() {
+                let app = invoke.message.webview_ref().app_handle().clone();
+                remote::forward(app, invoke);
+                return true;
+            }
+            local(invoke)
+        })
         .run(tauri::generate_context!())
         .expect("Could not start SpliceWren");
 }

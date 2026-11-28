@@ -199,5 +199,7 @@ await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"
  await until(()=>evaluate("!document.querySelector('.tile .open').textContent.includes('9999')"),"Virtual scroll");
  console.log("10,007 indexed entries. First rendered window:",Math.round(loaded-before),"ms. Scroll and render:",Math.round(performance.now()-loaded),"ms. Mounted tiles:",await evaluate("document.querySelectorAll('.tile').length"));
  await click("nav-Settings");
- await click("pause");assert.deepEqual(crashes,[],"The interface threw an error");console.log("UI smoke passed: setup, preview, watcher copy, gallery, playback, trim and seek.");
+ await click("pause");assert.deepEqual(crashes,[],"The interface threw an error");
+ // Start serving this library to the gaming PC build for the second half of the test.
+ await evaluate("window.__TAURI__.core.invoke('enable')");console.log("UI smoke passed: setup, preview, watcher copy, gallery, playback, trim and seek.");
 } finally {ws.close();}
