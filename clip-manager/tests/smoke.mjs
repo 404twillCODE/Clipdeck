@@ -12,7 +12,7 @@ async function evaluate(expression){const m=await send("Runtime.evaluate",{expre
 const click=label=>evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent==="+JSON.stringify(label)+").click()");
 try {
  await until(()=>evaluate("document.querySelector('h1')?.textContent==='Clip Manager'"),"Rust UI mount");
- await evaluate("(()=>{let s=document.querySelector('textarea'),l=document.querySelector('label input');s.value="+JSON.stringify(source)+";s.dispatchEvent(new Event('input',{bubbles:true}));l.value="+JSON.stringify(library)+";l.dispatchEvent(new Event('input',{bubbles:true}));})()");
+ await evaluate("(()=>{let s=document.querySelector('textarea'),l=document.querySelector('#library-folder');s.value="+JSON.stringify(source)+";s.dispatchEvent(new Event('input',{bubbles:true}));l.value="+JSON.stringify(library)+";l.dispatchEvent(new Event('input',{bubbles:true}));})()");
  await click("Preview");
  await until(()=>evaluate("document.querySelector('pre').textContent.includes('replay.mp4')"),"Dry run");
  await click("Apply and start");
@@ -24,5 +24,6 @@ try {
  assert(await until(()=>evaluate("document.querySelector('video').currentTime>=0.9 && !document.querySelector('video').seeking"),"Video seek"));
  await click("Pause");console.log("UI smoke passed: preview, watcher copy, gallery, playback and seek.");
 } finally {ws.close();}
+
 
 

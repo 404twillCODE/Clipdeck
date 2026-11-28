@@ -10,6 +10,7 @@
     "windows": [
       {
         "title": "Clip Manager",
+        "dragDropEnabled": false,
         "width": 1080,
         "height": 720
       }

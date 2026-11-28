@@ -66,3 +66,11 @@ pub fn logs(state: State<Session>) -> String {
     let p = state.data.join("watcher-error.log");
     fs::read_to_string(p).unwrap_or_else(|_| "No watcher errors recorded.".into())
 }
+
+#[tauri::command]
+pub async fn pick_folder() -> Option<String> {
+    rfd::AsyncFileDialog::new()
+        .pick_folder()
+        .await
+        .map(|d| d.path().display().to_string())
+}

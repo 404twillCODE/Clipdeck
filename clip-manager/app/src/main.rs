@@ -4,6 +4,7 @@ mod desktop;
 mod edit;
 mod library;
 mod obs;
+mod retention;
 mod thumbnail;
 mod watch;
 use anyhow::{ensure, Context, Result};
@@ -18,6 +19,7 @@ use std::{
 };
 use tauri::{Manager, State};
 struct Session {
+    retention: Mutex<Option<Vec<retention::Candidate>>>,
     client: Mutex<Option<std::sync::Arc<obws::Client>>>,
     obs: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     data: PathBuf,
@@ -73,6 +75,7 @@ fn main() {
             };
             fs::create_dir_all(&data)?;
             app.manage(Session {
+                retention: Mutex::new(None),
                 client: Mutex::new(None),
                 obs: Mutex::new(None),
                 data,
@@ -101,9 +104,12 @@ fn main() {
             stop,
             recent,
             desktop::logs,
+            retention::retention,
             desktop::startup,
+            desktop::pick_folder,
             thumbnail::thumbnail,
             actions::manage,
+            actions::drag_clip,
             actions::undo,
             library::browse,
             library::overview,

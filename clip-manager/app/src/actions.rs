@@ -51,7 +51,7 @@ fn vault(source: &Path, dir: &Path) -> Result<PathBuf> {
     }
     unreachable!()
 }
-fn apply(
+pub(crate) fn apply(
     data: &Path,
     p: &Path,
     id: i64,
@@ -63,15 +63,31 @@ fn apply(
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let key = p.to_str().context("Invalid path")?;
     match action {
-        "rename" => {
+        "rename" | "category" => {
             ensure!(
                 clip_core::profile::valid_label(value),
                 "Choose a valid filename without an extension"
             );
-            let dest = p.with_file_name(format!(
-                "{value}.{}",
-                p.extension().unwrap().to_string_lossy()
-            ));
+            let dest = if action == "category" {
+                let library = clip_core::settings::load(data)["library"]
+                    .as_str()
+                    .context("Apply your library settings first")?
+                    .to_string();
+                let root = Path::new(&library).canonicalize()?;
+                ensure!(p.starts_with(&root), "Outside library");
+                let dir = root.join(value);
+                fs::create_dir_all(&dir)?;
+                ensure!(
+                    dir.canonicalize()?.starts_with(&root),
+                    "Category leaves library"
+                );
+                dir.join(p.file_name().unwrap())
+            } else {
+                p.with_file_name(format!(
+                    "{value}.{}",
+                    p.extension().unwrap().to_string_lossy()
+                ))
+            };
             rename_without_replace(p, &dest)?;
             tx.execute(
                 "UPDATE clips SET path=? WHERE id=?",
@@ -133,7 +149,11 @@ fn apply(
                 .arg(format!("/select,{}", dunce::simplified(p).display()))
                 .spawn()?;
         }
-        "recycle" => {
+        "recycle" | "retention" => {
+            if action == "retention" {
+                let protected:bool=tx.query_row("SELECT favorite<>0 OR vault_path IS NOT NULL OR EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND tag='reviewed') FROM clips WHERE id=?",[id],|r|r.get(0))?;
+                ensure!(!protected, "Clip is protected");
+            }
             let simple = dunce::simplified(p);
             ensure!(
                 !simple.to_string_lossy().starts_with("\\\\"),
@@ -169,6 +189,9 @@ pub async fn manage(
     action: String,
     value: String,
 ) -> Result<String, String> {
+    if action == "retention" {
+        return Err("Preview retention first".into());
+    }
     let path = library::selected(&state, id).map_err(|e| e.to_string())?;
     let data = state.data.clone();
     let vault_dir = state
@@ -209,7 +232,7 @@ fn undo_in(data: &Path, root: &Path) -> Result<String> {
         "Original path is occupied or unavailable"
     );
     match kind.as_str() {
-        "rename" => {
+        "rename" | "category" => {
             let raw: String =
                 tx.query_row("SELECT path FROM clips WHERE id=?", [id], |r| r.get(0))?;
             let p = PathBuf::from(raw).canonicalize()?;
@@ -260,4 +283,17 @@ mod tests {
         assert_eq!(fs::read(p)?, b"fixture");
         Ok(())
     }
+}
+#[tauri::command]
+pub fn drag_clip(window: tauri::Window, state: State<Session>, id: i64) -> Result<(), String> {
+    let p = library::selected(&state, id).map_err(|e| e.to_string())?;
+    let files = vec![dunce::simplified(&p).to_owned()];
+    drag::start_drag(
+        &window,
+        drag::DragItem::Files(files),
+        drag::Image::Raw(include_bytes!("../icons/drag.png").to_vec()),
+        |_, _| {},
+        Default::default(),
+    )
+    .map_err(|e| e.to_string())
 }

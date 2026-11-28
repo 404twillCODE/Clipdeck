@@ -84,6 +84,7 @@ pub fn Gallery() -> impl IntoView {
             }
         });
     };
+    let (batch, set_batch) = signal(Vec::<i64>::new());
     let refresh = move || {
         spawn_local(async move {
             match request(
@@ -132,5 +133,42 @@ pub fn Gallery() -> impl IntoView {
             }
         });
     };
-    view! {<section><h2>"Library"</h2><nav>{["All","New","Clips","Recordings","Vault","Favorites","Duplicates"].into_iter().map(|name|view!{<button aria-pressed=move||filter.get()==name on:click=move |_|{set_filter.set(name.into());set_page.set(0);refresh()}>{name}</button>}).collect_view()}</nav><input aria-label="Filter by filename" placeholder="Filter by filename, game folder, or tag" bind:value=(query,set_query)/><button on:click=move |_|{set_page.set(0);refresh()}>"Search / refresh"</button><button on:click=move |_|{set_page.update(|v|*v=v.saturating_sub(1));refresh()}>"Previous"</button><button on:click=move |_|{set_page.update(|v|*v+=1);refresh()}>"Next"</button><div class="grid">{move||items.get().into_iter().map(|entry|{let name=entry.path.rsplit('\\').next().unwrap_or(&entry.path).to_owned();view!{<button on:click=move |_|spawn_local(async move{match request("playback",Id{id:entry.id}).await{Ok(v)=>{set_id.set(entry.id);set_url.set(file_url(&v.as_string().unwrap_or_default()))},Err(e)=>set_status.set(e)}})><Thumbnail id=entry.id/>{if entry.favorite{"Favorite: "}else{""}}{name}</button>}}).collect_view()}</div><Show when=move ||{id.get()>0}><video controls tabindex="0" preload="metadata" src=url on:keydown=move|e|{use wasm_bindgen::JsCast;if let Some(v)=e.target().and_then(|t|t.dyn_into::<web_sys::HtmlVideoElement>().ok()){match e.key().as_str(){" "|"k"|"K"=>{if v.paused(){let _=v.play();}else{let _=v.pause();}},"j"|"J"=>v.set_current_time((v.current_time()-5.0).max(0.0)),"l"|"L"=>v.set_current_time(v.current_time()+5.0),"ArrowLeft"=>v.set_current_time((v.current_time()-1.0).max(0.0)),"ArrowRight"=>v.set_current_time(v.current_time()+1.0),","|"."=>{let _=v.pause();v.set_current_time((v.current_time()+if e.key()=="."{1.0/30.0}else{-1.0/30.0}).max(0.0))},_=>return}e.prevent_default()}}></video><button on:click=move |_|spawn_local(async move{if let Err(e)=request("favorite",Id{id:id.get_untracked()}).await{set_status.set(e)}else{refresh()}})>"Toggle favorite"</button><label>"New name, tag, or marker time"<input bind:value=(value,set_value)/></label><button on:click=move |_|manage("rename")>"Rename"</button><button on:click=move |_|manage("tag")>"Tag"</button><button on:click=move |_|manage("marker")>"Add marker"</button><button on:click=move |_|manage("vault")>"Copy to Vault"</button><button on:click=move |_|manage("clipboard")>"Copy file"</button><button on:click=move |_|manage("reveal")>"Show in Explorer"</button><button on:click=move |_|manage("recycle")>"Move to Recycle Bin"</button><label>"In (seconds)"<input bind:value=(start,set_start)/></label><label>"Out (seconds)"<input bind:value=(end,set_end)/></label><button on:click=move |_|export("trim")>"Lossless trim"</button><button on:click=move |_|export("precise")>"Precise trim"</button><button on:click=move |_|export("remux")>"Remux to MP4"</button><button on:click=move |_|export("vertical")>"Vertical 9:16"</button><button on:click=move |_|export("gif")>"GIF"</button><button on:click=move |_|export("webm")>"WebM"</button><button on:click=move |_|progress(false)>"Export progress"</button><button on:click=move |_|progress(true)>"Cancel active export"</button></Show><p role="status">{status}</p></section>}
+    let bulk = move |action: &'static str| {
+        let ids = batch.get_untracked();
+        let text = value.get_untracked();
+        spawn_local(async move {
+            let mut done = 0;
+            for id in ids {
+                #[derive(Serialize)]
+                struct Change {
+                    id: i64,
+                    action: String,
+                    value: String,
+                }
+                let result = if action == "favorite" {
+                    request("favorite", Id { id }).await
+                } else {
+                    let name = text.replace("{n:3}", &format!("{:03}", done + 1));
+                    request(
+                        "manage",
+                        Change {
+                            id,
+                            action: action.into(),
+                            value: name,
+                        },
+                    )
+                    .await
+                };
+                if let Err(e) = result {
+                    set_status.set(format!("{done} completed. {e}"));
+                    return;
+                }
+                done += 1;
+                set_batch.update(|v| v.retain(|n| *n != id));
+            }
+            refresh();
+            set_status.set(format!("{done} completed."));
+        });
+    };
+    view! {<section id="library"><h2>"Library"</h2><nav>{["All","New","Clips","Recordings","Vault","Favorites","Duplicates"].into_iter().map(|name|view!{<button aria-pressed=move||filter.get()==name on:click=move |_|{set_filter.set(name.into());set_page.set(0);refresh()}>{name}</button>}).collect_view()}</nav><input aria-label="Filter by filename" placeholder="Filter by filename, game folder, or tag" bind:value=(query,set_query)/><button on:click=move |_|{set_page.set(0);refresh()}>"Search / refresh"</button><button on:click=move |_|{set_page.update(|v|*v=v.saturating_sub(1));refresh()}>"Previous"</button><button on:click=move |_|{set_page.update(|v|*v+=1);refresh()}>"Next"</button><div class="grid">{move||items.get().into_iter().map(|entry|{let name=entry.path.rsplit('\\').next().unwrap_or(&entry.path).to_owned();view!{<article draggable="true" on:dragstart=move|e|{e.prevent_default();spawn_local(async move{if let Err(error)=request("drag_clip",Id{id:entry.id}).await{set_status.set(error);}})}><input type="checkbox" aria-label=format!("Select {name}") prop:checked=move||batch.get().contains(&entry.id) on:change=move |_|set_batch.update(|v|if v.contains(&entry.id){v.retain(|n|*n!=entry.id)}else{v.push(entry.id)})/><button on:click=move |_|spawn_local(async move{match request("playback",Id{id:entry.id}).await{Ok(v)=>{set_id.set(entry.id);set_url.set(file_url(&v.as_string().unwrap_or_default()))},Err(e)=>set_status.set(e)}})><Thumbnail id=entry.id/>{if entry.favorite{"Favorite: "}else{""}}{name}</button></article>}}).collect_view()}</div><Show when=move||{!batch.get().is_empty()}><label>"Bulk name template, category or tag"<input bind:value=(value,set_value)/></label>{["rename","category","tag","vault","favorite","recycle"].map(|action|view!{<button on:click=move |_|bulk(action)>{action}</button>})}</Show><Show when=move ||{id.get()>0}><video controls tabindex="0" preload="metadata" src=url on:keydown=move|e|{use wasm_bindgen::JsCast;if let Some(v)=e.target().and_then(|t|t.dyn_into::<web_sys::HtmlVideoElement>().ok()){match e.key().as_str(){" "|"k"|"K"=>{if v.paused(){let _=v.play();}else{let _=v.pause();}},"j"|"J"=>v.set_current_time((v.current_time()-5.0).max(0.0)),"l"|"L"=>v.set_current_time(v.current_time()+5.0),"ArrowLeft"=>v.set_current_time((v.current_time()-1.0).max(0.0)),"ArrowRight"=>v.set_current_time(v.current_time()+1.0),","|"."=>{let _=v.pause();v.set_current_time((v.current_time()+if e.key()=="."{1.0/30.0}else{-1.0/30.0}).max(0.0))},_=>return}e.prevent_default()}}></video><button on:click=move |_|spawn_local(async move{if let Err(e)=request("favorite",Id{id:id.get_untracked()}).await{set_status.set(e)}else{refresh()}})>"Toggle favorite"</button><label>"New name, tag, or marker time"<input bind:value=(value,set_value)/></label><button on:click=move |_|manage("rename")>"Rename"</button><button on:click=move |_|manage("category")>"Move to category"</button><button on:click=move |_|manage("tag")>"Tag"</button><button on:click=move |_|manage("marker")>"Add marker"</button><button on:click=move |_|manage("vault")>"Copy to Vault"</button><button on:click=move |_|manage("clipboard")>"Copy file"</button><button on:click=move |_|manage("reveal")>"Show in Explorer"</button><button on:click=move |_|manage("recycle")>"Move to Recycle Bin"</button><label>"In (seconds)"<input bind:value=(start,set_start)/></label><label>"Out (seconds)"<input bind:value=(end,set_end)/></label><button on:click=move |_|export("trim")>"Lossless trim"</button><button on:click=move |_|export("precise")>"Precise trim"</button><button on:click=move |_|export("remux")>"Remux to MP4"</button><button on:click=move |_|export("vertical")>"Vertical 9:16"</button><button on:click=move |_|export("gif")>"GIF"</button><button on:click=move |_|export("webm")>"WebM"</button><button on:click=move |_|progress(false)>"Export progress"</button><button on:click=move |_|progress(true)>"Cancel active export"</button></Show><p role="status">{status}</p></section>}
 }

@@ -19,3 +19,8 @@ $configuration = (& "$target/ffmpeg.exe" -version) -join ' '
 if ($LASTEXITCODE -ne 0 -or $configuration -match '--enable-(gpl|nonfree)') {throw 'Unexpected FFmpeg configuration'}
 $configuration | Set-Content "$target/build-configuration.txt"
 
+
+$source = Join-Path ([IO.Path]::GetTempPath()) clip-ffmpeg-src.tar.gz
+if (!(Test-Path $source)) { Invoke-WebRequest https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/a8029b6528 -OutFile $source }
+if ((Get-FileHash $source).Hash -ne "DD372AEE4ABA2C788C08657DE1B4145CA7C48E03CA066236606B8743BC9D9A3A") { throw "Unexpected FFmpeg source checksum" }
+Copy-Item $source (Join-Path $target ffmpeg-source.tar.gz)
