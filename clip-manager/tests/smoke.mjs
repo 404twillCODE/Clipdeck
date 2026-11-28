@@ -49,10 +49,16 @@ async function screenshot(screen) {
  const dir = new URL("../screenshots/", import.meta.url);
  await mkdir(dir, {recursive:true});
  await evaluate("("+displayFixturePaths.toString()+")("+JSON.stringify(path.dirname(source))+")");
+ let previousColumns=0;
  try {
  for (const [width,height] of [[1280,720],[2560,1440]]) {
    await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
    await evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+   if(screen==="library"){
+     const columns=await evaluate("getComputedStyle(document.querySelector('.grid')).gridTemplateColumns.split(' ').length");
+     assert(columns>previousColumns,"Gallery column count should grow with the viewport");
+     previousColumns=columns;
+   }
    const reply = await send("Page.captureScreenshot",{format:"png",fromSurface:true});
    assert(reply.result?.data,"Screenshot unavailable");
    await writeFile(fileURLToPath(new URL(screen+"-"+width+"x"+height+".png",dir)),Buffer.from(reply.result.data,"base64"));

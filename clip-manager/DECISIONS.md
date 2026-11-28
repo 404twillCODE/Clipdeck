@@ -22,7 +22,7 @@ Naming review: SpliceWren, Shelflick, Cutwarren, FrameHearth, Takeburrow. Web se
 - The original wren uses an angular wing cutout to keep the silhouette readable in one color.
 - First launch moves the previous identifier's data before opening SQLite. Both folders are preserved for manual review when their contents conflict.
 - The main installer requests elevation for program-scoped Private/LocalSubnet firewall rules. The companion installs for the current user and makes outbound connections. Each installation generates its own pairing identity at runtime.
-- The isolated WebView2 benchmark with 10,007 indexed entries observed the first rendered window in 271 ms and the midpoint after scrolling in 33 ms, with 53 mounted tiles. Bulk entries are metadata fixtures. The measurement includes driver latency and excludes decoding thousands of real videos.
+- The isolated WebView2 benchmark with 10,007 indexed entries observed the first rendered window in 266 ms and the midpoint after scrolling in 73 ms, with 81 mounted tiles. Bulk entries are metadata fixtures. The measurement includes driver latency and excludes decoding thousands of real videos.
 - Frame stepping uses the probed average frame rate. Variable-frame-rate files can have unequal frame intervals.
 - Capture undo verifies and republishes the source before removing the library copy. A suppression record prevents immediate re-import. Vault undo verifies the copied file before recycling it. A crash between a filesystem operation and its SQLite commit can still require reconciliation.
 - Test physical LAN discovery, Windows Firewall, GPU export, multi-monitor DPI and sleep on the two PCs. The streaming app currently chooses its first Private IPv4 interface.

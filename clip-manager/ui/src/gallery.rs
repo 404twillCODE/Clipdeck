@@ -171,6 +171,12 @@ pub fn Gallery(filter: RwSignal<String>, screen: ReadSignal<&'static str>) -> im
             }
         }
     };
+    let resize = window_event_listener(leptos::ev::resize, move |_| measure());
+    on_cleanup(move || resize.remove());
+    Effect::new(move |_| {
+        screen.track();
+        leptos::prelude::request_animation_frame(measure);
+    });
     let (items, set_items) = signal(Vec::<Entry>::new());
     let layout =
         Memo::new(move |_| items.with(|v| rows(v, columns.get(), filter.get() == "By game")));
@@ -381,7 +387,7 @@ pub fn Gallery(filter: RwSignal<String>, screen: ReadSignal<&'static str>) -> im
                     <p>"Save a replay in a watched folder, or try another filter."</p>
                 </div>
             </Show>
-            <div class="day-header">
+            <div class="day-header" hidden=move||row.get()==0>
                 {move || {
                     layout
                         .with(|all| all.get(first()).map(|r| r.first))
