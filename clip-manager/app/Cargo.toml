@@ -18,4 +18,9 @@ dunce="1"
 serde= {version="1",features= ["derive"] }
 
 futures-util="0.3"
-obws={version="0.15",features=["events"]}
+obws= {version="0.15",features= ["events"] }
+chrono="0.4"
+trash="5"
+windows-sys={version="0.61",features=["Win32_Storage_FileSystem","Win32_Foundation"]}
+base64="0.22"
+tokio={version="1",features=["sync"]}

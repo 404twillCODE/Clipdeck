@@ -11,6 +11,7 @@ extern "C" {
 struct Folders {
     source: String,
     library: String,
+    options: String,
 }
 #[component]
 fn App() -> impl IntoView {
@@ -37,10 +38,40 @@ fn App() -> impl IntoView {
             set_message.set(res.unwrap_or_else(|e| e).as_string().unwrap_or_default());
         });
     };
+    let (options, set_options) = signal(String::from(
+        r#"{"recursive":false,"classify":true,"move_files":false,"full_hash":false,"template":"{n:3}","clip_seconds":180,"vault":"","rules":[]}"#,
+    ));
+    let load = move |legacy: bool| {
+        #[derive(serde::Serialize)]
+        struct Which {
+            legacy: bool,
+        }
+        let args = serde_wasm_bindgen::to_value(&Which { legacy }).unwrap();
+        spawn_local(async move {
+            match invoke("configuration", args).await {
+                Ok(v) => {
+                    if let Ok(cfg) = serde_wasm_bindgen::from_value::<serde_json::Value>(v) {
+                        if let Some(s) = cfg["source"].as_str() {
+                            set_source.set(s.into());
+                        }
+                        if let Some(s) = cfg["library"].as_str() {
+                            set_library.set(s.into());
+                        }
+                        if cfg["options"].is_object() {
+                            set_options.set(serde_json::to_string_pretty(&cfg["options"]).unwrap());
+                        }
+                    }
+                }
+                Err(e) => set_message.set(e.as_string().unwrap_or_default()),
+            }
+        });
+    };
+    load(false);
     let call = move |cmd: &'static str| {
         let args = serde_wasm_bindgen::to_value(&Folders {
             source: source.get_untracked(),
             library: library.get_untracked(),
+            options: options.get_untracked(),
         })
         .unwrap();
         spawn_local(async move {
@@ -51,7 +82,7 @@ fn App() -> impl IntoView {
             });
         });
     };
-    view! {<main><h1>"Clip Manager"</h1><section><h2>"Capture folders"</h2><label>"Capture source"<input bind:value=(source,set_source)/></label><label>"Library"<input bind:value=(library,set_library)/></label><button on:click=move |_| call("preview")>"Preview"</button><button on:click=move |_| call("start")>"Start copying"</button><button on:click=move |_| call("stop")>"Pause"</button></section><section><h2>"Activity"</h2><button on:click=move |_|call("index_library")>"Index existing library"</button><button on:click=move |_|call("recent")>"Recent clips"</button><pre role="status">{message}</pre></section><gallery::Gallery/><section><h2>"OBS connection"</h2><label>"Host"<input bind:value=(host,set_host)/></label><label>"Password"<input type="password" bind:value=(password,set_password)/></label><button on:click=connect>"Connect to OBS"</button></section></main>}
+    view! {<main><h1>"Clip Manager"</h1><section><h2>"Capture folders"</h2><label>"Capture sources (one folder per line)"<textarea bind:value=(source,set_source)></textarea></label><label>"Library"<input bind:value=(library,set_library)/></label><details><summary>"Sorting options"</summary><textarea rows="8" bind:value=(options,set_options)></textarea></details><button on:click=move |_|load(true)>"Import old settings"</button><button on:click=move |_| call("preview")>"Preview"</button><button on:click=move |_| call("start")>"Apply and start"</button><button on:click=move |_| call("stop")>"Pause"</button></section><section><h2>"Activity"</h2><button on:click=move |_|call("undo")>"Undo last library action"</button><button on:click=move |_|call("index_library")>"Index existing library"</button><button on:click=move |_|call("recent")>"Recent clips"</button><pre role="status">{message}</pre></section><gallery::Gallery/><section><h2>"OBS connection"</h2><label>"Host"<input bind:value=(host,set_host)/></label><label>"Password"<input type="password" bind:value=(password,set_password)/></label><button on:click=connect>"Connect to OBS"</button></section></main>}
 }
 fn main() {
     leptos::mount::mount_to_body(App);

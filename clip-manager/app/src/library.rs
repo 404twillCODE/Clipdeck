@@ -18,7 +18,7 @@ pub(crate) fn root(state: &Session) -> Result<PathBuf> {
         .lock()
         .unwrap()
         .as_ref()
-        .map(|p| p.1.clone())
+        .map(|p| p.library.clone())
         .context("Preview your folders first")
 }
 pub(crate) fn selected(state: &Session, id: i64) -> Result<PathBuf> {

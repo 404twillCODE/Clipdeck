@@ -29,6 +29,16 @@ async fn request<T: Serialize>(cmd: &str, args: T) -> Result<JsValue, String> {
     .map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}")))
 }
 #[component]
+fn Thumbnail(id: i64) -> impl IntoView {
+    let (src, set_src) = signal(String::new());
+    spawn_local(async move {
+        if let Ok(value) = request("thumbnail", Id { id }).await {
+            set_src.try_set(value.as_string().unwrap_or_default());
+        }
+    });
+    view! {<div class="poster">{move||{let img=src.get();(!img.is_empty()).then(||view!{<img alt="" src=img/>})}}</div>}
+}
+#[component]
 pub fn Gallery() -> impl IntoView {
     let (query, set_query) = signal(String::new());
     let (page, set_page) = signal(0u32);
@@ -80,5 +90,32 @@ pub fn Gallery() -> impl IntoView {
             }
         })
     };
-    view! {<section><h2>"Library"</h2><input aria-label="Filter by filename" placeholder="Filter by filename" bind:value=(query,set_query)/><button on:click=move |_|{set_page.set(0);refresh()}>"Search / refresh"</button><button on:click=move |_|{set_page.update(|v|*v=v.saturating_sub(1));refresh()}>"Previous"</button><button on:click=move |_|{set_page.update(|v|*v+=1);refresh()}>"Next"</button><div class="grid">{move||items.get().into_iter().map(|entry|{let name=entry.path.rsplit('\\').next().unwrap_or(&entry.path).to_owned();view!{<button on:click=move |_|spawn_local(async move{match request("playback",Id{id:entry.id}).await{Ok(v)=>{set_id.set(entry.id);set_url.set(file_url(&v.as_string().unwrap_or_default()))},Err(e)=>set_status.set(e)}})>{if entry.favorite{"Favorite: "}else{""}}{name}</button>}}).collect_view()}</div><Show when=move ||{id.get()>0}><video controls preload="metadata" src=url></video><button on:click=move |_|spawn_local(async move{if let Err(e)=request("favorite",Id{id:id.get_untracked()}).await{set_status.set(e)}else{refresh()}})>"Toggle favorite"</button><label>"In (seconds)"<input bind:value=(start,set_start)/></label><label>"Out (seconds)"<input bind:value=(end,set_end)/></label><button on:click=move |_|export("trim")>"Lossless trim"</button><button on:click=move |_|export("precise")>"Precise trim"</button><button on:click=move |_|export("remux")>"Remux to MP4"</button></Show><p role="status">{status}</p></section>}
+    let (value, set_value) = signal(String::new());
+    let manage = move |action: &'static str| {
+        #[derive(Serialize)]
+        struct Edit {
+            id: i64,
+            action: String,
+            value: String,
+        }
+        let args = Edit {
+            id: id.get_untracked(),
+            action: action.into(),
+            value: value.get_untracked(),
+        };
+        if action == "recycle" {
+            set_url.set(String::new());
+            set_id.set(0);
+        }
+        spawn_local(async move {
+            match request("manage", args).await {
+                Ok(v) => {
+                    refresh();
+                    set_status.set(v.as_string().unwrap_or_default())
+                }
+                Err(e) => set_status.set(e),
+            }
+        });
+    };
+    view! {<section><h2>"Library"</h2><input aria-label="Filter by filename" placeholder="Filter by filename" bind:value=(query,set_query)/><button on:click=move |_|{set_page.set(0);refresh()}>"Search / refresh"</button><button on:click=move |_|{set_page.update(|v|*v=v.saturating_sub(1));refresh()}>"Previous"</button><button on:click=move |_|{set_page.update(|v|*v+=1);refresh()}>"Next"</button><div class="grid">{move||items.get().into_iter().map(|entry|{let name=entry.path.rsplit('\\').next().unwrap_or(&entry.path).to_owned();view!{<button on:click=move |_|spawn_local(async move{match request("playback",Id{id:entry.id}).await{Ok(v)=>{set_id.set(entry.id);set_url.set(file_url(&v.as_string().unwrap_or_default()))},Err(e)=>set_status.set(e)}})><Thumbnail id=entry.id/>{if entry.favorite{"Favorite: "}else{""}}{name}</button>}}).collect_view()}</div><Show when=move ||{id.get()>0}><video controls preload="metadata" src=url></video><button on:click=move |_|spawn_local(async move{if let Err(e)=request("favorite",Id{id:id.get_untracked()}).await{set_status.set(e)}else{refresh()}})>"Toggle favorite"</button><label>"New name, tag, or marker time"<input bind:value=(value,set_value)/></label><button on:click=move |_|manage("rename")>"Rename"</button><button on:click=move |_|manage("tag")>"Tag"</button><button on:click=move |_|manage("marker")>"Add marker"</button><button on:click=move |_|manage("vault")>"Copy to Vault"</button><button on:click=move |_|manage("reveal")>"Show in Explorer"</button><button on:click=move |_|manage("recycle")>"Move to Recycle Bin"</button><label>"In (seconds)"<input bind:value=(start,set_start)/></label><label>"Out (seconds)"<input bind:value=(end,set_end)/></label><button on:click=move |_|export("trim")>"Lossless trim"</button><button on:click=move |_|export("precise")>"Precise trim"</button><button on:click=move |_|export("remux")>"Remux to MP4"</button></Show><p role="status">{status}</p></section>}
 }

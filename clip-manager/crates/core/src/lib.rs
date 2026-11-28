@@ -58,11 +58,12 @@ pub fn open_db(path: &Path) -> Result<Connection> {
     CREATE TABLE IF NOT EXISTS intents(id INTEGER PRIMARY KEY,source TEXT,digest TEXT,path TEXT,stage TEXT,identity TEXT);
     CREATE TABLE IF NOT EXISTS moves(id INTEGER PRIMARY KEY,source TEXT,digest TEXT,path TEXT,stage TEXT,full INTEGER,state TEXT);
     CREATE TABLE IF NOT EXISTS captures(id INTEGER PRIMARY KEY,path TEXT,game TEXT, captured_at INTEGER DEFAULT(unixepoch()));
+    CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY,clip INTEGER,kind TEXT,original TEXT,result TEXT,undone INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS tags(clip_id INTEGER,tag TEXT,PRIMARY KEY(clip_id,tag));
     CREATE TABLE IF NOT EXISTS markers(id INTEGER PRIMARY KEY,clip_id INTEGER,time_ms INTEGER,label TEXT);")?;
     Ok(db)
 }
-fn next_number(dir: &Path) -> Result<u64> {
+fn next_number(dir: &Path, prefix: &str, suffix: &str) -> Result<u64> {
     let mut largest = 0;
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
@@ -71,6 +72,7 @@ fn next_number(dir: &Path) -> Result<u64> {
             if let Some(n) = p
                 .file_stem()
                 .and_then(|s| s.to_str())
+                .and_then(|s| s.strip_prefix(prefix)?.strip_suffix(suffix))
                 .filter(|s| s.len() >= 3 && s.bytes().all(|c| c.is_ascii_digit()))
                 .and_then(|s| s.parse::<u64>().ok())
             {
@@ -87,6 +89,19 @@ pub fn copy_numbered(
     dir: &Path,
     full: bool,
 ) -> Result<PathBuf> {
+    copy_named(db, source, dir, full, "{n:3}")
+}
+pub fn copy_named(
+    db: &mut Connection,
+    source: &Path,
+    dir: &Path,
+    full: bool,
+    pattern: &str,
+) -> Result<PathBuf> {
+    ensure!(
+        profile::valid_label(&pattern.replace("{n:3}", "001")),
+        "Invalid output name"
+    );
     ensure!(video(source), "Unsupported recording extension");
     let source = source.canonicalize()?;
     let dir = dir.canonicalize()?;
@@ -129,11 +144,19 @@ pub fn copy_numbered(
     if let Some(p) = lookup(db)? {
         return Ok(p.into());
     }
-    let mut n = next_number(&dir)?;
+    let numbered = pattern.split_once("{n:3}");
+    let mut n = match numbered {
+        Some((prefix, suffix)) => next_number(&dir, prefix, suffix)?,
+        None => 1,
+    };
     loop {
-        let p = dir
-            .join(format!("{n:03}"))
-            .with_extension(source.extension().unwrap());
+        let stem = match numbered {
+            Some((prefix, suffix)) => format!("{prefix}{n:03}{suffix}"),
+            None if n == 1 => pattern.to_owned(),
+            None => format!("{pattern} ({n})"),
+        };
+        let ext = source.extension().unwrap().to_string_lossy();
+        let p = dir.join(format!("{stem}.{ext}"));
         let dest = p.to_str().context("Unsupported destination path")?;
         db.execute(
             "INSERT INTO intents(source,digest,path,stage,identity) VALUES (?,?,?,?,?)",
@@ -208,4 +231,5 @@ mod tests {
     }
 }
 pub mod journal;
+pub mod profile;
 pub mod settings;
