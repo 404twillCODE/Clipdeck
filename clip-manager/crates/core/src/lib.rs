@@ -233,3 +233,5 @@ mod tests {
 pub mod journal;
 pub mod profile;
 pub mod settings;
+
+pub mod events;

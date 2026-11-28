@@ -70,6 +70,7 @@ fn route(
             .ok()
         })
         .filter(|s| clip_core::profile::valid_label(s))
+        .or_else(clip_core::events::foreground_game)
         .unwrap_or_else(|| "Unknown game".into());
     Ok((
         dir,
@@ -189,7 +190,7 @@ pub fn start(
         let data = state.data.clone();
         let probe = app.path().resource_dir()?.join("media/ffprobe.exe");
         thread::spawn(move || loop {
-            match monitor(&profile, &probe, &data, &rx, &tx) {
+            match monitor(&profile, &probe, &data, &rx, &tx, &app) {
                 Ok(()) => break,
                 Err(e) => {
                     let _ = fs::write(data.join("watcher-error.log"), e.to_string());
@@ -212,6 +213,7 @@ fn monitor(
     data: &Path,
     rx: &mpsc::Receiver<Event>,
     tx: &mpsc::Sender<Event>,
+    app: &tauri::AppHandle,
 ) -> Result<()> {
     let sender = tx.clone();
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
@@ -265,6 +267,7 @@ fn monitor(
                 fs::create_dir_all(&d)?;
                 let dest =
                     clip_core::copy_named(&mut db, &p, &d, profile.options.full_hash, &pattern)?;
+                desktop::sorted(app, &dest);
                 if profile.options.move_files {
                     clip_core::journal::finish_move(&p, &dest, profile.options.full_hash)?;
                 }

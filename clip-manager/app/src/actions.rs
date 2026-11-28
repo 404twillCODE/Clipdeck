@@ -121,6 +121,13 @@ fn apply(
                 params![id, (seconds * 1000.0) as i64],
             )?;
         }
+        "clipboard" => {
+            use clipboard_win::{formats::FileList, Clipboard, Setter};
+            let _clipboard = Clipboard::new_attempts(10).map_err(|e| anyhow::anyhow!("{e}"))?;
+            FileList
+                .write_clipboard(&[dunce::simplified(p).to_string_lossy()])
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+        }
         "reveal" => {
             std::process::Command::new("explorer.exe")
                 .arg(format!("/select,{}", dunce::simplified(p).display()))
@@ -180,5 +187,5 @@ pub async fn manage(
 }
 #[tauri::command]
 pub fn undo(state: State<Session>) -> Result<String, String> {
-    (||->Result<String>{let root=library::root(&state)?;let mut db=clip_core::open_db(&state.data.join("library.sqlite"))?;let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let (op,id,kind,original,result):(i64,i64,String,String,String)=tx.query_row("SELECT id,clip,kind,original,result FROM history WHERE undone=0 AND instr(original,?)=1 ORDER BY id DESC LIMIT 1",[format!("{}\\",root.display())],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).context("No operation to undo")?;let dest=PathBuf::from(&original);ensure!(dest.parent().context("Missing parent")?.canonicalize()?.starts_with(root)&&!dest.exists(),"Original path is occupied or unavailable");if kind=="rename"{let p=library::selected(&state,id)?;ensure!(p==Path::new(&result),"Clip moved since rename");rename_without_replace(&p,&dest)?;tx.execute("UPDATE clips SET path=? WHERE id=?",params![original,id])?;}else{let entry=trash::os_limited::list()?.into_iter().find(|t|t.id==std::ffi::OsStr::new(&result)&&t.original_path()==dunce::simplified(&dest)).context("Item no longer in Recycle Bin")?;trash::os_limited::restore_all([entry])?;}tx.execute("UPDATE history SET undone=1 WHERE id=?",[op])?;tx.commit()?;Ok(format!("Undid {kind}."))})().map_err(|e|e.to_string())
+    (||->Result<String>{let root=library::root(&state)?;let mut db=clip_core::open_db(&state.data.join("library.sqlite"))?;let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let (op,id,kind,original,result):(i64,i64,String,String,String)=tx.query_row("SELECT id,clip,kind,original,result FROM history WHERE undone=0 AND instr(original,?)=1 ORDER BY id DESC LIMIT 1",[format!("{}\\",root.display())],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).context("No operation to undo")?;let dest=PathBuf::from(&original);ensure!(dest.parent().context("Missing parent")?.canonicalize()?.starts_with(root)&&!dest.exists(),"Original path is occupied or unavailable");if kind=="rename"{let raw:String=tx.query_row("SELECT path FROM clips WHERE id=?",[id],|r|r.get(0))?;let p=PathBuf::from(raw).canonicalize()?;ensure!(p==Path::new(&result),"Clip moved since rename");rename_without_replace(&p,&dest)?;tx.execute("UPDATE clips SET path=? WHERE id=?",params![original,id])?;}else{let entry=trash::os_limited::list()?.into_iter().find(|t|t.id==std::ffi::OsStr::new(&result)&&t.original_path()==dunce::simplified(&dest)).context("Item no longer in Recycle Bin")?;trash::os_limited::restore_all([entry])?;}tx.execute("UPDATE history SET undone=1 WHERE id=?",[op])?;tx.commit()?;Ok(format!("Undid {kind}."))})().map_err(|e|e.to_string())
 }

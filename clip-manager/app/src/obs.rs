@@ -43,7 +43,14 @@ pub async fn connect_obs(
             if let Ok(db) = clip_core::open_db(&s.data.join("library.sqlite")) {
                 let _ = db.execute(
                     "INSERT INTO captures(path,game) VALUES (?,?)",
-                    rusqlite::params![path.to_string_lossy(), game],
+                    rusqlite::params![
+                        path.to_string_lossy(),
+                        if game.is_empty() {
+                            clip_core::events::foreground_game().unwrap_or_default()
+                        } else {
+                            game.clone()
+                        }
+                    ],
                 );
             }
         }

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod actions;
+mod desktop;
 mod edit;
 mod library;
 mod obs;
@@ -51,6 +52,7 @@ fn recent(state: State<Session>) -> Result<String, String> {
 }
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
@@ -58,7 +60,16 @@ fn main() {
             }
         }))
         .setup(|app| {
-            let data = app.path().app_local_data_dir()?;
+            let data = match std::env::var_os("CLIP_MANAGER_SMOKE_DATA") {
+                Some(path) => {
+                    let path = PathBuf::from(path).canonicalize()?;
+                    if !path.starts_with(std::env::temp_dir().canonicalize()?) {
+                        return Err("Smoke data must be inside TEMP".into());
+                    }
+                    path
+                }
+                None => app.path().app_local_data_dir()?,
+            };
             fs::create_dir_all(&data)?;
             app.manage(Session {
                 obs: Mutex::new(None),
@@ -66,11 +77,19 @@ fn main() {
                 preview: Mutex::new(None),
                 worker: Mutex::new(None),
             });
-            let icon = app.default_window_icon().context("Missing icon")?.clone();
-            tauri::tray::TrayIconBuilder::new()
-                .icon(icon)
-                .tooltip("Clip Manager")
-                .build(app)?;
+            desktop::tray(app)?;
+            if std::env::args().any(|s| s == "--autostart") {
+                let state = app.state::<Session>();
+                let cfg = clip_core::settings::load(&state.data);
+                if let (Some(src), Some(lib)) = (cfg["source"].as_str(), cfg["library"].as_str()) {
+                    let opt = cfg["options"].to_string();
+                    if let Ok(p) = clip_core::profile::Profile::parse(src, lib, &opt) {
+                        *state.preview.lock().unwrap() = Some(p);
+                        let _ =
+                            watch::start(app.handle().clone(), src.into(), lib.into(), opt, state);
+                    }
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -79,6 +98,8 @@ fn main() {
             watch::start,
             stop,
             recent,
+            desktop::logs,
+            desktop::startup,
             thumbnail::thumbnail,
             actions::manage,
             actions::undo,
