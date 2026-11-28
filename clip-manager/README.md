@@ -2,6 +2,10 @@
 
 Install **SpliceWren** on the PC that writes your videos. For a two-PC setup, install **SpliceWren Companion** on the gaming PC as well. The companion is optional. Both x64 installers are unsigned. Local builds land in `release/`. The feature-branch [Windows workflow](https://github.com/404twillCODE/OBS-File-Sorter/actions/workflows/clip-manager.yml) distributes them together as the **SpliceWren-Windows** artifact.
 
+## Upgrading from Clip Manager
+
+Quit the old Clip Manager from its tray before opening SpliceWren for the first time. The first launch moves the old local application data folder, including the SQLite index and settings, to the new identifier. Existing videos stay in their current folders. If both locations already contain conflicting data, keep both folders and resolve the conflict before retrying.
+
 ## First run
 
 1. Open SpliceWren from Start. Add existing capture folders, one per line, and choose a separate library folder. **Import old settings** reads the legacy settings and recovery copies into the setup form. Review the proposed folders and rules.
@@ -9,17 +13,19 @@ Install **SpliceWren** on the PC that writes your videos. For a two-PC setup, in
 3. Choose **Search / refresh** in the library. **Index existing library** adds existing recordings in place. Select a thumbnail to play the clip. Use **Mix audio tracks** to prepare separate local audio previews. Exports are new files. Index again to see an export.
 4. To keep the watcher running while you play, minimize the app. The tray menu opens the window, pauses sorting, or quits. **Start with Windows** enables startup for the current Windows user and restores the last applied capture configuration.
 
-Sorting options are editable JSON. Common keys are `recursive`, `classify`, `move_files`, `full_hash`, `clip_seconds`, `auto_remux`, `template`, `vault`, and `rules`. A rule has a name, comma-separated filename keywords, an enabled flag, and an optional destination folder. The first matching enabled rule wins. Without a matching custom rule, the classifier uses the filename, duration, and dimensions. For a flat layout, set `classify` to false. Template fields include `{original}`, `{game}`, `{category}`, `{date}`, `{time}`, and `{n:3}`. The Vault setting takes the path to an existing folder.
+Use Settings for layout, naming, Vault and visual sorting rules. Advanced JSON exposes the remaining options. Common keys are `recursive`, `classify`, `move_files`, `full_hash`, `clip_seconds`, `auto_remux`, `template`, `vault`, and `rules`. A rule has a name, comma-separated filename keywords, an enabled flag, and an optional destination folder. The first matching enabled rule wins. Without a matching custom rule, the classifier uses the filename, duration, and dimensions. For a flat layout, set `classify` to false. Template fields include `{original}`, `{game}`, `{category}`, `{date}`, `{time}`, and `{n:3}`. The Vault setting takes the path to an existing folder.
 
 ## OBS and the companion
 
 Enable the WebSocket server in OBS under Tools → WebSocket Server Settings. Use port 4455. In the main app enter 127.0.0.1 when OBS runs on the same machine, then enter the OBS password and connect. **OBS status** checks the replay buffer. Start the buffer in OBS before using **Save replay**. Folder watching works independently.
 
-For two PCs, point the companion at the streaming PC's LAN address and enter the same OBS password. Keep the companion window open. It reports foreground application names via OBS custom events. **Alt+Shift+F10** requests a replay from the gaming PC. The main app still needs the OBS output directory in its capture sources. OBS credentials are kept in memory.
+On both PCs, set your home network to Private in Windows Settings. In Settings on the streaming PC, connect to OBS and choose Discover gaming PC. Start the companion on the gaming PC. Compare the six digits on both screens and approve both dialogs. The companion reports foreground games and sends replay requests to SpliceWren. It needs no OBS credentials. Use the tray menu or Alt+Shift+F10 to save a replay.
+
+The main installer requests elevation to add Private-profile firewall rules for TCP and UDP port 39741, limited to the installed executable and LocalSubnet. If broadcast discovery is unavailable, use Advanced in the companion tray, enter the streaming PC's private IPv4 address and save the file. The companion reconnects automatically.
 
 ## Data and removal
 
-The main app stores `settings.json`, `settings.last-good.json`, `library.sqlite` (including its WAL files), watcher diagnostics, and cached JPEG thumbnails in `%LOCALAPPDATA%\dev.404twill.splicewren`. Open **View watcher log** for the latest watcher error. The optional track mixer creates disposable audio previews in `.clip-manager-preview` under the library. Vault copies are normal video files in the configured Vault directory. Previewing legacy settings leaves the original settings file untouched.
+The main app stores `settings.json`, `settings.last-good.json`, `library.sqlite` (including its WAL files), watcher diagnostics, and cached JPEG thumbnails in `%LOCALAPPDATA%\dev.404twill.splicewren`. Activity > Open activity log displays watcher and connection diagnostics. Logs rotate at 1 MiB between activity.log and activity.1.log. The main app stores pairing keys under peer, and the companion stores its keys under %LOCALAPPDATA%\dev.404twill.splicewren.companion. The optional track mixer creates disposable audio previews in `.clip-manager-preview` under the library. Vault copies are normal video files in the configured Vault directory. Previewing legacy settings leaves the original settings file untouched.
 
 To uninstall, disable **Start with Windows**, quit from the tray, and remove SpliceWren and, if installed, SpliceWren Companion through Windows Settings → Apps. Keep the application data folder to retain tags, favorites, settings, and operation history. For a clean removal, delete that specific application data folder after quitting and remove the optional preview cache from your library. Clips and Vault copies are user media.
 
@@ -35,7 +41,7 @@ npm install -g @tauri-apps/cli@2
 pwsh -File tests/smoke.ps1
 ```
 
-The build prepares pinned LGPL FFmpeg/ffprobe binaries, checks the asset SHA-256, builds Leptos, runs formatting, Clippy and workspace tests, and packages both installers. The UI smoke test uses temporary capture, library, settings, and WebView2 directories. Node 20.19 or later is needed for the smoke driver. Keep SpliceWren closed when running it. See [TESTING.md](TESTING.md) for hardware checks and [DECISIONS.md](DECISIONS.md) for limitations.
+The build prepares pinned LGPL FFmpeg/ffprobe binaries, checks the asset SHA-256, builds Leptos, runs formatting, Clippy and workspace tests, and packages both installers. The UI smoke test uses temporary capture, library, settings, and WebView2 directories. Node 24 or later is needed for the smoke driver. The isolated smoke instance can run alongside an installed copy. See [TESTING.md](TESTING.md) for hardware checks and [DECISIONS.md](DECISIONS.md) for limitations.
 
 The main installer includes the FFmpeg license, build configuration, and matching FFmpeg source archive alongside the media executables. Precise H.264 export tries NVENC, AMF, QSV, and finally OpenH264. [FFmpeg source build](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-27-12-42) · [FFmpeg licensing](https://ffmpeg.org/legal.html)
 

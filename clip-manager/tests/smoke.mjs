@@ -28,9 +28,28 @@ function drawScene(i) {
  g.fillStyle="#f6f5dd";g.font="bold 16px monospace";g.fillText("SPLIT  0"+(i+1),20,31);g.font="12px monospace";g.fillText("LAP  02 / 03",20,50);
  return c.toDataURL("image/png");
 }
+function displayFixturePaths(root) {
+ const replacements=[];
+ const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+ for(let node=walker.nextNode();node;node=walker.nextNode()){
+    if(node.nodeValue.includes(root)){
+      replacements.push([node,"nodeValue",node.nodeValue]);
+      node.nodeValue=node.nodeValue.replaceAll(root,"D:\\Sample session");
+    }
+ }
+ for(const el of document.querySelectorAll("input,textarea")){
+   if(el.value.includes(root)){
+     replacements.push([el,"value",el.value]);
+     el.value=el.value.replaceAll(root,"D:\\Sample session");
+   }
+ }
+ window.restoreFixtureLabels=()=>{for(const [el,key,value] of replacements)el[key]=value;delete window.restoreFixtureLabels;};
+}
 async function screenshot(screen) {
  const dir = new URL("../screenshots/", import.meta.url);
  await mkdir(dir, {recursive:true});
+ await evaluate("("+displayFixturePaths.toString()+")("+JSON.stringify(path.dirname(source))+")");
+ try {
  for (const [width,height] of [[1280,720],[2560,1440]]) {
    await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
    await evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
@@ -38,6 +57,7 @@ async function screenshot(screen) {
    assert(reply.result?.data,"Screenshot unavailable");
    await writeFile(fileURLToPath(new URL(screen+"-"+width+"x"+height+".png",dir)),Buffer.from(reply.result.data,"base64"));
  }
+ } finally {await evaluate("window.restoreFixtureLabels()");}
 }
 try {
  await until(()=>evaluate("document.querySelector('h1')?.textContent==='SpliceWren'"),"Rust UI mount");
