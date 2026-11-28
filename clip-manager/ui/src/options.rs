@@ -1,215 +1,365 @@
+//! Editors for the sorting options, which are stored as JSON.
 use super::*;
+use crate::icons::Icon;
+use crate::state::{preset_rule, State, PRESETS};
 use serde_json::{json, Value};
 
-fn edit(raw: ReadSignal<String>, save: WriteSignal<String>, fn_edit: impl FnOnce(&mut Value)) {
+fn edit(raw: RwSignal<String>, change: impl FnOnce(&mut Value)) {
     if let Ok(mut opts) = serde_json::from_str(&raw.get_untracked()) {
-        fn_edit(&mut opts);
-        save.set(opts.to_string());
+        change(&mut opts);
+        raw.set(serde_json::to_string_pretty(&opts).unwrap_or_default());
     }
 }
+
+fn value(raw: RwSignal<String>) -> Value {
+    serde_json::from_str(&raw.get()).unwrap_or_default()
+}
+
+fn text(row: &Value, key: &str) -> String {
+    row[key].as_str().unwrap_or_default().to_owned()
+}
+
+fn with_rules(raw: RwSignal<String>, change: impl FnOnce(&mut Vec<Value>)) {
+    edit(raw, |o| {
+        if !o["rules"].is_array() {
+            o["rules"] = json!([]);
+        }
+        if let Some(rules) = o["rules"].as_array_mut() {
+            change(rules);
+        }
+    })
+}
+
 #[component]
-pub fn Rules(raw: ReadSignal<String>, save: WriteSignal<String>) -> impl IntoView {
-    let (name, set_name) = signal(String::new());
-    let (result, set_result) = signal(String::new());
-    let change = move |i: usize, key: &str, value: String| {
-        edit(raw, save, |o| o["rules"][i][key] = json!(value))
-    };
-    let shift = move |i: usize, dir: i32| {
-        edit(raw, save, |o| {
-            if let Some(rows) = o["rules"].as_array_mut() {
-                let j = i.saturating_add_signed(dir as isize);
-                if j < rows.len() {
-                    rows.swap(i, j);
-                }
+fn CategoryCard(state: State, index: usize, row: Value) -> impl IntoView {
+    let raw = state.options;
+    let set = move |key: &'static str, new: Value| {
+        with_rules(raw, |rules| {
+            if let Some(rule) = rules.get_mut(index) {
+                rule[key] = new;
             }
         })
     };
-    let test = move |_| {
+    let shift = move |dir: isize| {
+        with_rules(raw, |rules| {
+            let other = index.saturating_add_signed(dir);
+            if other < rules.len() {
+                rules.swap(index, other);
+            }
+        })
+    };
+    let name = text(&row, "name");
+    let tall = row["tall"].as_bool().unwrap_or(name == "Vertical clips");
+    let words = text(&row, "keywords");
+    let leftovers = words.trim().is_empty() && !tall;
+    let folder_hint = format!("Main folder\\{name}");
+    view! {
+        <fieldset class="rule" data-test=format!("category-{name}")>
+            <div class="rule-head">
+                <input
+                    class="category-name"
+                    data-test="category-name"
+                    aria-label="Category name"
+                    prop:value=name.clone()
+                    on:change=move |e| {
+                        let new = event_target_value(&e).trim().to_owned();
+                        let mut refused = false;
+                        with_rules(raw, |rules| {
+                            let taken = rules.iter().enumerate().any(|(i, r)| {
+                                i != index
+                                    && r["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(&new))
+                            });
+                            if new.is_empty() || taken || new.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) {
+                                refused = true;
+                            } else if let Some(rule) = rules.get_mut(index) {
+                                // Keep the tall-video choice when the old name implied it.
+                                rule["tall"] = json!(tall);
+                                rule["name"] = json!(new);
+                            }
+                        });
+                        if refused {
+                            state.message.set(
+                                "Use a unique category name without \\ / : * ? \" < > |".into(),
+                            );
+                            raw.notify();
+                        }
+                    }
+                />
+                <button class="icon-button" title="Move up" aria-label="Move up" on:click=move |_| shift(-1)>
+                    <Icon name="up" />
+                </button>
+                <button class="icon-button" title="Move down" aria-label="Move down" on:click=move |_| shift(1)>
+                    <Icon name="down" />
+                </button>
+                <button
+                    class="icon-button"
+                    title="Remove category"
+                    aria-label="Remove category"
+                    on:click=move |_| with_rules(
+                        raw,
+                        |rules| {
+                            if index < rules.len() {
+                                rules.remove(index);
+                            }
+                        },
+                    )
+                >
+                    <Icon name="trash" />
+                </button>
+            </div>
+            <div class="row nowrap end wide">
+                <label class="field grow">
+                    "Folder"
+                    <input
+                        data-test="category-folder"
+                        placeholder=folder_hint
+                        prop:value=text(&row, "destination")
+                        on:change=move |e| set("destination", json!(event_target_value(&e).trim()))
+                    />
+                </label>
+                <button on:click=move |_| state.pick(move |path| set("destination", json!(path)))>
+                    "Browse"
+                </button>
+            </div>
+            <label class="field wide">
+                "When the file name contains (separate words with commas)"
+                <input
+                    prop:value=words
+                    placeholder=if tall { "" } else { "Empty: takes whatever matches nothing else" }
+                    on:change=move |e| set("keywords", json!(event_target_value(&e)))
+                />
+            </label>
+            <label class="check wide">
+                <input
+                    type="checkbox"
+                    prop:checked=tall
+                    on:change=move |e| set("tall", json!(event_target_checked(&e)))
+                />
+                "Also put tall (vertical) videos here"
+            </label>
+            <Show when=move || leftovers>
+                <p class="muted wide">"Everything that matches no other category goes here."</p>
+            </Show>
+        </fieldset>
+    }
+}
+
+/// The user's own list of categories, each with a folder and what belongs in it.
+#[component]
+pub fn Categories(state: State) -> impl IntoView {
+    let raw = state.options;
+    let example = RwSignal::new(String::new());
+    let result = RwSignal::new(String::new());
+    let rules = Memo::new(move |_| value(raw)["rules"].as_array().cloned().unwrap_or_default());
+    let missing =
+        move |name: &str| !rules.with(|all| all.iter().any(|r| r["name"].as_str() == Some(name)));
+    let add_preset =
+        move |(name, key, words, tall): (&'static str, &'static str, &'static str, bool)| {
+            let library = state.library.get_untracked();
+            spawn_local(async move {
+                let found = crate::util::request("suggest_folders", json!({ "library": library }))
+                    .await
+                    .ok()
+                    .and_then(|v| serde_wasm_bindgen::from_value::<Value>(v).ok())
+                    .unwrap_or_default();
+                with_rules(raw, |all| {
+                    all.push(preset_rule(
+                        name,
+                        words,
+                        tall,
+                        found[key].as_str().unwrap_or_default(),
+                    ))
+                });
+            })
+        };
+    let add_custom = move |_| {
+        with_rules(raw, |all| {
+            let taken = |n: &str| all.iter().any(|r| r["name"].as_str() == Some(n));
+            let name = (1..)
+                .map(|n| format!("Category {n}"))
+                .find(|n| !taken(n))
+                .unwrap_or_default();
+            all.push(preset_rule(&name, "", false, ""));
+        })
+    };
+    let test = move || {
         spawn_local(async move {
-            let args = json!({"options":raw.get_untracked(),"name":name.get_untracked()});
-            let v = invoke(
-                "test_filename",
-                serde_wasm_bindgen::to_value(&args).unwrap(),
-            )
-            .await
-            .unwrap_or_else(|e| e);
-            set_result.set(v.as_string().unwrap_or_default());
+            let args = json!({"options": raw.get_untracked(), "name": example.get_untracked()});
+            let answer = crate::util::request("test_filename", args).await;
+            result.set(match answer {
+                Ok(v) => format!("Goes to: {}", v.as_string().unwrap_or_default()),
+                Err(e) => e,
+            });
         })
     };
     view! {
-        <details data-group="Sorting">
-            <summary>"Sorting rules"</summary>
+        <div class="stack">
+            <div>
+                <h3>"Categories"</h3>
+                <p class="muted">
+                    "Rename, remove or add your own. When two match, the one higher up wins."
+                </p>
+            </div>
             {move || {
-                serde_json::from_str::<Value>(&raw.get())
-                    .ok()
-                    .and_then(|o| o["rules"].as_array().cloned())
-                    .unwrap_or_default()
+                rules
+                    .get()
                     .into_iter()
                     .enumerate()
-                    .map(|(i, row)| {
-                        view! {
-                            <fieldset>
-                                <label>
-                                    <input
-                                        type="checkbox"
-                                        prop:checked=row["enabled"].as_bool().unwrap_or(true)
-                                        on:change=move |e| edit(
-                                            raw,
-                                            save,
-                                            |o| {
-                                                o["rules"][i]["enabled"] = json!(event_target_checked(&e));
-                                            },
-                                        )
-                                    />
-                                    "Enabled"
-                                </label>
-                                <label>
-                                    "Category"
-                                    <input
-                                        prop:value=row["name"]
-                                            .as_str()
-                                            .unwrap_or_default()
-                                            .to_string()
-                                        on:change=move |e| change(i, "name", event_target_value(&e))
-                                    />
-                                </label>
-                                <label>
-                                    "Filename contains"
-                                    <input
-                                        prop:value=row["keywords"]
-                                            .as_str()
-                                            .unwrap_or_default()
-                                            .to_string()
-                                        on:change=move |e| change(
-                                            i,
-                                            "keywords",
-                                            event_target_value(&e),
-                                        )
-                                    />
-                                </label>
-                                <label>
-                                    "Destination override"
-                                    <input
-                                        prop:value=row["destination"]
-                                            .as_str()
-                                            .unwrap_or_default()
-                                            .to_string()
-                                        on:change=move |e| change(
-                                            i,
-                                            "destination",
-                                            event_target_value(&e),
-                                        )
-                                    />
-                                </label>
-                                <button on:click=move |_| shift(i, -1)>"Move up"</button>
-                                <button on:click=move |_| shift(i, 1)>"Move down"</button>
-                                <button on:click=move |_| edit(
-                                    raw,
-                                    save,
-                                    |o| {
-                                        if let Some(rows) = o["rules"].as_array_mut() {
-                                            rows.remove(i);
-                                        }
-                                    },
-                                )>"Remove"</button>
-                            </fieldset>
-                        }
-                    })
+                    .map(|(index, row)| view! { <CategoryCard state=state index=index row=row /> })
                     .collect_view()
             }}
-            <button on:click=move |_| edit(
-                raw,
-                save,
-                |o| {
-                    if !o["rules"].is_array() {
-                        o["rules"] = json!([]);
-                    }
-                    o["rules"]
-                        .as_array_mut()
-                        .unwrap()
-                        .push(
-                            json!(
-                                {"name":"Highlights","keywords":"highlight","enabled":true,"destination":""}
-                            ),
-                        );
-                },
-            )>"Add rule"</button>
-            <label>"Test filename"<input bind:value=(name, set_name) /></label>
-            <button on:click=test>"Test rules"</button>
-            <output>{result}</output>
-        </details>
+            <div class="row">
+                <button data-test="add-category" on:click=add_custom>
+                    <Icon name="plus" />
+                    "Add category"
+                </button>
+                {PRESETS
+                    .map(|preset| {
+                        view! {
+                            <button
+                                class="quiet"
+                                hidden=move || !missing(preset.0)
+                                on:click=move |_| add_preset(preset)
+                            >
+                                {format!("Add {}", preset.0)}
+                            </button>
+                        }
+                    })}
+            </div>
+            <form
+                class="row nowrap"
+                on:submit=move |e| {
+                    e.prevent_default();
+                    test()
+                }
+            >
+                <input
+                    class="grow"
+                    aria-label="Try a filename"
+                    placeholder="Try a filename to see where it goes"
+                    bind:value=example
+                />
+                <button type="submit">"Test"</button>
+            </form>
+            <output class="muted">{result}</output>
+        </div>
     }
 }
+
 #[component]
-pub fn Preset(raw: ReadSignal<String>, save: WriteSignal<String>) -> impl IntoView {
-    let field = move |key: &'static str| {
-        let value = serde_json::from_str::<Value>(&raw.get()).unwrap_or_default();
-        value[key].as_str().unwrap_or("").to_owned()
-    };
-    let layout = move || {
-        if serde_json::from_str::<Value>(&raw.get()).unwrap_or_default()["classify"].as_bool()
-            == Some(false)
-        {
-            "flat"
-        } else {
-            "dated"
-        }
-    };
+pub fn Layout(raw: RwSignal<String>) -> impl IntoView {
+    let flat = move || value(raw)["classify"].as_bool() == Some(false);
     view! {
-        <label data-group="Sorting">
+        <label class="field">
             "Library layout"
-            <select
-                prop:value=layout
-                on:change=move |e| edit(
-                    raw,
-                    save,
-                    |o| o["classify"] = json!(event_target_value(&e)=="dated"),
-                )
-            >
-                <option value="dated">"Category and date"</option>
-                <option value="flat">"Single folder"</option>
+            <select prop:value=move || if flat() { "flat" } else { "dated" } on:change=move |e| edit(
+                raw,
+                |o| o["classify"] = json!(event_target_value(&e) == "dated"),
+            )>
+                <option value="dated" selected=move || !flat()>
+                    "A new folder for each day"
+                </option>
+                <option value="flat" selected=flat>
+                    "No day folders"
+                </option>
             </select>
         </label>
-        <label data-group="Naming">
-            "Naming template"
-            <input
-                prop:value=move || field("template")
-                on:change=move |e| edit(
-                    raw,
-                    save,
-                    |o| o["template"] = json!(event_target_value(&e)),
-                )
-            />
-        </label>
-        <label data-group="Vault">
-            "Vault folder"
-            <input
-                prop:value=move || field("vault")
-                on:change=move |e| edit(raw, save, |o| o["vault"] = json!(event_target_value(&e)))
-            />
+    }
+}
+
+/// File name patterns offered in plain words.
+const NAMES: [(&str, &str); 4] = [
+    ("{n:3}", "Numbered in each day's folder: 001, 002, 003"),
+    ("{original}", "Keep the name OBS gave it"),
+    ("{date} {time}", "Date and time recorded"),
+    ("{game} {date} {time}", "Game, date and time"),
+];
+
+#[component]
+pub fn Naming(raw: RwSignal<String>) -> impl IntoView {
+    let template = move || text(&value(raw), "template");
+    let custom = move || !NAMES.iter().any(|(pattern, _)| *pattern == template());
+    let save = move |pattern: String| edit(raw, |o| o["template"] = json!(pattern));
+    view! {
+        <label class="field">
+            "Name the sorted files"
+            <select prop:value=template on:change=move |e| save(event_target_value(&e))>
+                {NAMES
+                    .map(|(pattern, label)| {
+                        view! {
+                            <option value=pattern selected=move || template() == pattern>
+                                {label}
+                            </option>
+                        }
+                    })}
+                <Show when=custom>
+                    <option value=template selected=true>
+                        {move || format!("Custom: {}", template())}
+                    </option>
+                </Show>
+            </select>
         </label>
     }
 }
 
 #[component]
-pub fn Software(raw: ReadSignal<String>, save: WriteSignal<String>) -> impl IntoView {
-    let software = move || {
-        serde_json::from_str::<Value>(&raw.get())
-            .ok()
-            .and_then(|o| o["capture_software"].as_str().map(str::to_owned))
-            .unwrap_or_else(|| "Other".into())
-    };
+pub fn MoveChoice(raw: RwSignal<String>) -> impl IntoView {
+    let moving = move || value(raw)["move_files"].as_bool() == Some(true);
     view! {
-        <label>
-            "Capture software"
+        <label class="field">
+            "After a video is sorted"
             <select
-                prop:value=software
+                data-test="move-choice"
+                prop:value=move || if moving() { "move" } else { "copy" }
                 on:change=move |e| edit(
                     raw,
-                    save,
-                    |o| o["capture_software"] = json!(event_target_value(&e)),
+                    |o| o["move_files"] = json!(event_target_value(&e) == "move"),
                 )
             >
+                <option value="move" selected=moving>
+                    "Move it out of the capture folder"
+                </option>
+                <option value="copy" selected=move || !moving()>
+                    "Copy it and leave the original"
+                </option>
+            </select>
+        </label>
+    }
+}
+
+#[component]
+pub fn Vault(state: State) -> impl IntoView {
+    let raw = state.options;
+    let browse = move |_| state.pick(move |path| edit(raw, |o| o["vault"] = json!(path)));
+    view! {
+        <div class="row nowrap end">
+            <label class="field grow">
+                "Vault folder"
+                <input
+                    prop:value=move || text(&value(raw), "vault")
+                    on:change=move |e| edit(raw, |o| o["vault"] = json!(event_target_value(&e)))
+                />
+            </label>
+            <button on:click=browse>"Browse"</button>
+        </div>
+    }
+}
+
+#[component]
+pub fn Software(raw: RwSignal<String>) -> impl IntoView {
+    let software = move || {
+        value(raw)["capture_software"]
+            .as_str()
+            .unwrap_or("Other")
+            .to_owned()
+    };
+    view! {
+        <label class="field">
+            "Recording software"
+            <select prop:value=software on:change=move |e| edit(
+                raw,
+                |o| o["capture_software"] = json!(event_target_value(&e)),
+            )>
                 {[
                     "Other",
                     "OBS Studio",
@@ -220,7 +370,7 @@ pub fn Software(raw: ReadSignal<String>, save: WriteSignal<String>) -> impl Into
                     "Medal",
                     "Outplayed",
                 ]
-                    .map(|s| view! { <option>{s}</option> })}
+                    .map(|s| view! { <option selected=move || software() == s>{s}</option> })}
             </select>
         </label>
     }

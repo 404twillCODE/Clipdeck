@@ -28,7 +28,7 @@ impl Interface {
 }
 pub fn interfaces() -> Result<Vec<Interface>> {
     use std::os::windows::process::CommandExt;
-    let script="Get-NetConnectionProfile -NetworkCategory Private | ForEach-Object { Get-NetIPAddress -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 | ForEach-Object { '{0}/{1}' -f $_.IPAddress,$_.PrefixLength } }";
+    let script="Get-NetConnectionProfile | Where-Object NetworkCategory -eq 'Private' | ForEach-Object { Get-NetIPAddress -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 | ForEach-Object { '{0}/{1}' -f $_.IPAddress,$_.PrefixLength } }";
     let output = std::process::Command::new("powershell.exe")
         .creation_flags(0x08000000)
         .args(["-NoProfile", "-NonInteractive", "-Command", script])

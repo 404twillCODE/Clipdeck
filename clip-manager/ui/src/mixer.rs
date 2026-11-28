@@ -30,7 +30,7 @@ pub fn sync(count: usize) {
 #[component]
 pub fn Mixer(paths: ReadSignal<Vec<String>>) -> impl IntoView {
     view! {
-        <div>
+        <div class="mixer">
             {move || {
                 paths
                     .get()

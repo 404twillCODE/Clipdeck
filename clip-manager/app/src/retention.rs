@@ -41,9 +41,14 @@ fn list(
         };
         if !p.starts_with(root)
             || vault.as_ref().is_some_and(|v| p.starts_with(v))
-            || !p
-                .components()
-                .any(|c| c.as_os_str().eq_ignore_ascii_case("Recordings"))
+            || !p.strip_prefix(root).is_ok_and(|inside| {
+                inside.components().any(|c| {
+                    c.as_os_str()
+                        .to_string_lossy()
+                        .trim_start_matches('.')
+                        .eq_ignore_ascii_case("Recordings")
+                })
+            })
             || p.components()
                 .any(|c| c.as_os_str().eq_ignore_ascii_case("The Vault"))
         {

@@ -29,6 +29,20 @@ pub fn separate(a: &Path, b: &Path) -> Result<()> {
     );
     Ok(())
 }
+/// A sorted folder may sit inside a capture folder when only that folder's own files are
+/// watched. With subfolders watched, the two must not overlap or output would be re-sorted.
+pub fn output_allowed(source: &Path, output: &Path, recursive: bool) -> Result<()> {
+    if recursive {
+        return separate(source, output);
+    }
+    let lower =
+        |p: &Path| -> Result<String> { Ok(p.canonicalize()?.to_string_lossy().to_lowercase()) };
+    ensure!(
+        lower(source)? != lower(output)?,
+        "Sorted videos need their own folder, not the capture folder itself"
+    );
+    Ok(())
+}
 pub fn fingerprint(f: &mut File, full: bool) -> Result<String> {
     let size = f.metadata()?.len();
     let mut hash = blake3::Hasher::new();
@@ -110,7 +124,7 @@ pub fn copy_named(
     ensure!(video(source), "Unsupported recording extension");
     let source = source.canonicalize()?;
     let dir = dir.canonicalize()?;
-    separate(source.parent().context("Missing parent")?, &dir)?;
+    output_allowed(source.parent().context("Missing parent")?, &dir, false)?;
     let mut input = exclusive(&source)?;
     let digest = fingerprint(&mut input, false)?;
     let verify_digest = if full {
@@ -242,6 +256,72 @@ mod tests {
         let _writer = File::create(&p)?;
         assert!(exclusive(&p).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn sorts_into_folders_inside_the_capture_folder() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let obs = temp.path().join("OBS");
+        std::fs::create_dir_all(obs.join(".Clips").join("Horizontal"))?;
+        let clip = obs.join("Replay 1.mp4");
+        std::fs::write(&clip, b"clip")?;
+        let root = obs.to_str().context("path")?;
+        let target = obs.join(".Clips").join("Horizontal");
+        let options = serde_json::json!({
+            "move_files": true,
+            "rules": [
+                {"name": "Horizontal clips", "keywords": "replay", "destination": target},
+                {"name": "Recordings", "keywords": "", "destination": obs.join(".Recordings")},
+            ],
+        })
+        .to_string();
+        let profile = profile::Profile::parse(root, root, &options)?;
+        assert_eq!(profile.files()?.len(), 1);
+        let (category, folder) = profile::category(&profile.options, "Replay 1", 0, 0, 0.0);
+        assert_eq!(category, "Horizontal clips");
+        let dated = folder.context("destination")?.join("2026-11-27");
+        std::fs::create_dir_all(&dated)?;
+        let mut db = open_db(&temp.path().join("db"))?;
+        let saved = copy_numbered(&mut db, &clip, &dated, false)?;
+        journal::finish_move(&clip, &saved, false)?;
+        assert!(!clip.exists());
+        assert_eq!(saved.file_name().and_then(|n| n.to_str()), Some("001.mp4"));
+        // Sorted files are in subfolders, so they are not picked up a second time.
+        assert!(profile.files()?.is_empty());
+        // Watching subfolders, or sorting into the capture folder itself, is still refused.
+        assert!(output_allowed(&obs, &dated, true).is_err());
+        assert!(output_allowed(&obs, &obs, false).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn tall_videos_are_vertical_clips() {
+        let options: profile::Options = serde_json::from_value(serde_json::json!({
+            "rules": [
+                {"name": "Vertical clips", "keywords": "backtrack", "destination": "C:/v"},
+                {"name": "Horizontal clips", "keywords": "replay", "destination": "C:/h"},
+                {"name": "Recordings", "keywords": "", "destination": "C:/r"},
+            ],
+        }))
+        .unwrap();
+        let kind = |name, w, h| profile::category(&options, name, w, h, 20.0).0;
+        assert_eq!(kind("Replay 1", 1080, 1920), "Vertical clips");
+        assert_eq!(kind("Replay 1", 1920, 1080), "Horizontal clips");
+        assert_eq!(kind("Backtrack 1", 1920, 1080), "Vertical clips");
+        assert_eq!(kind("session", 1920, 1080), "Recordings");
+        // Saved before the tall choice existed, and a custom list with no leftover category.
+        let custom: profile::Options = serde_json::from_value(serde_json::json!({
+            "rules": [
+                {"name": "Funny", "keywords": "lol, oops"},
+                {"name": "Vertical clips", "keywords": "", "destination": "C:/v"},
+            ],
+        }))
+        .unwrap();
+        let kind = |name, w, h| profile::category(&custom, name, w, h, 20.0).0;
+        assert_eq!(kind("big OOPS", 1920, 1080), "Funny");
+        assert_eq!(kind("big oops", 1080, 1920), "Vertical clips");
+        assert_eq!(kind("session", 1920, 1080), "Clips");
+        assert!(!events::is_game("obs64") && events::is_game("FortniteClient"));
     }
 }
 pub mod journal;

@@ -17,10 +17,34 @@ pub struct Moment {
 pub trait Detector: Send + Sync {
     fn observe(&self, event: &CaptureEvent) -> Vec<Moment>;
 }
+/// Programs that are often focused while recording but are never the game.
+const NOT_GAMES: [&str; 17] = [
+    "obs64",
+    "obs32",
+    "explorer",
+    "splicewren",
+    "splicewren-companion",
+    "discord",
+    "chrome",
+    "msedge",
+    "firefox",
+    "applicationframehost",
+    "searchhost",
+    "shellexperiencehost",
+    "windowsterminal",
+    "powershell",
+    "cmd",
+    "lockapp",
+    "streamdeck",
+];
+pub fn is_game(name: &str) -> bool {
+    !name.is_empty() && !NOT_GAMES.contains(&name.to_lowercase().as_str())
+}
 pub fn foreground_game() -> Option<String> {
     foreground_executable()?
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
+        .filter(|name| is_game(name))
 }
 pub fn foreground_executable() -> Option<PathBuf> {
     use windows_sys::Win32::{

@@ -87,16 +87,14 @@ fn observe() -> Result<()> {
 fn connect(data: &std::path::Path, state: &Mutex<String>) -> Result<splice_peer::Channel> {
     let interfaces = splice_peer::interfaces()?;
     let addresses: Vec<_> = interfaces.iter().map(|i| i.ip).collect();
-    ensure!(
-        !addresses.is_empty(),
-        "Set your home network to Private in Windows Settings"
-    );
+    ensure!(!addresses.is_empty(), PUBLIC_NETWORK);
     let mut peers = Vec::new();
     for ip in &addresses {
         peers.extend(splice_peer::discover(*ip)?);
     }
     if let Ok(addr) = std::fs::read_to_string(data.join("streaming-pc.txt")) {
-        if let Ok(ip) = addr.trim().parse() {
+        // Notepad may save the typed address with a byte order mark.
+        if let Ok(ip) = addr.trim_start_matches('\u{feff}').trim().parse() {
             peers.insert(0, (ip, "Streaming PC".into()));
         }
     }
@@ -132,7 +130,44 @@ fn connect(data: &std::path::Path, state: &Mutex<String>) -> Result<splice_peer:
         *state.lock().unwrap() = format!("Connected to {name} ({ip}). Available: {visible}");
         return Ok(chan);
     }
-    anyhow::bail!("Waiting for the streaming PC. Open Settings and choose Discover gaming PC.")
+    anyhow::bail!(
+        "Waiting for the streaming PC. On it, choose Settings > Companion > Find gaming PC."
+    )
+}
+const PUBLIC_NETWORK: &str = "This PC's network is set to Public, so it will not connect.\n\n\
+    To fix it: open Windows Settings > Network & internet > Ethernet (or Wi-Fi) and choose \
+    Private network. The companion then connects by itself within a few seconds.";
+fn not_private() -> bool {
+    splice_peer::interfaces().is_ok_and(|found| found.is_empty())
+}
+/// Explains the network problem and offers to open the page that fixes it.
+fn offer_network_settings(text: &str) {
+    let answer = rfd::MessageDialog::new()
+        .set_title("SpliceWren Companion")
+        .set_description(format!("{text}\n\nOpen Windows network settings now?"))
+        .set_buttons(rfd::MessageButtons::YesNo)
+        .show();
+    if answer == rfd::MessageDialogResult::Yes {
+        let _ = std::process::Command::new("explorer.exe")
+            .arg("ms-settings:network")
+            .spawn();
+    }
+}
+fn notice(text: &str) {
+    rfd::MessageDialog::new()
+        .set_title("SpliceWren Companion")
+        .set_description(text)
+        .show();
+}
+/// Shown when someone opens the companion, which otherwise only adds a tray icon.
+fn welcome() -> String {
+    String::from(
+        "SpliceWren Companion is running.\n\n\
+         It lives in the system tray, next to the clock. If you don't see the bird, click the \
+         ^ arrow. Click it for connection status.\n\n\
+         On the streaming PC, open SpliceWren and choose Settings > Companion > Find gaming PC.\n\n\
+         You do not need to type any address. It finds the streaming PC by itself.",
+    )
 }
 fn relay(rx: Receiver<Action>, state: Arc<Mutex<String>>, data: PathBuf) {
     loop {
@@ -172,6 +207,7 @@ fn main() -> Result<()> {
             .join("dev.404twill.splicewren.companion");
     let state = Arc::new(Mutex::new(String::from("Looking for streaming PCs")));
     let (tx, rx) = channel();
+    let at_sign_in = std::env::args().any(|a| a == "--autostart");
     EVENTS.set(tx.clone()).ok().context("Already running")?;
     std::fs::create_dir_all(&data)?;
     use std::os::windows::fs::OpenOptionsExt;
@@ -183,7 +219,14 @@ fn main() -> Result<()> {
         .open(data.join("instance.lock"))
     {
         Ok(lock) => lock,
-        Err(e) if e.raw_os_error() == Some(32) => return Ok(()),
+        Err(e) if e.raw_os_error() == Some(32) => {
+            if !at_sign_in {
+                notice(
+                    "SpliceWren Companion is already running. Look for the bird in the system tray next to the clock (click the ^ arrow if it is hidden).",
+                );
+            }
+            return Ok(());
+        }
         Err(e) => return Err(e.into()),
     };
     let address_file = data.join("streaming-pc.txt");
@@ -204,6 +247,15 @@ fn main() -> Result<()> {
         .with_tooltip("SpliceWren Companion")
         .with_icon(icon)
         .build()?;
+    if !at_sign_in {
+        std::thread::spawn(|| {
+            if not_private() {
+                offer_network_settings(PUBLIC_NETWORK);
+            } else {
+                notice(&welcome());
+            }
+        });
+    }
     MenuEvent::set_event_handler(Some(move |ev: MenuEvent| match ev.id.as_ref() {
         "manual" => {
             let _ = std::fs::OpenOptions::new()
@@ -216,10 +268,13 @@ fn main() -> Result<()> {
         }
         "status" => {
             let msg = state.lock().unwrap().clone();
-            rfd::MessageDialog::new()
-                .set_title("SpliceWren Companion")
-                .set_description(msg)
-                .show();
+            std::thread::spawn(move || {
+                if not_private() {
+                    offer_network_settings(PUBLIC_NETWORK);
+                } else {
+                    notice(&msg);
+                }
+            });
         }
         "save" => {
             let _ = tx.send(Action::Save);
@@ -235,4 +290,15 @@ fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn messages_have_no_stray_spacing() {
+        for text in [super::welcome(), super::PUBLIC_NETWORK.to_owned()] {
+            assert!(!text.contains("  "), "{text}");
+            assert!(text.split('\n').all(|line| line == line.trim()), "{text}");
+        }
+    }
 }

@@ -1,7 +1,9 @@
 import {mkdir,writeFile} from "node:fs/promises";
+import {existsSync,readdirSync} from "node:fs";
 import {fileURLToPath} from "node:url";
 import {execFileSync} from "node:child_process";
 import path from "node:path";
+import os from "node:os";
 import {DatabaseSync} from "node:sqlite";
 import assert from "node:assert/strict";
 import {setTimeout as delay} from "node:timers/promises";
@@ -10,11 +12,12 @@ async function until(fn, label){let last;for(let i=0;i<120;i++){try{last=await f
 const target=await until(async()=> (await(await fetch("http://127.0.0.1:"+port+"/json/list")).json()).find(t=>t.type==="page"&&t.url.includes("tauri.localhost")),"WebView2");
 const ws=new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject});
-const pending=new Map();let next=0;
-ws.onmessage=e=>{const message=JSON.parse(e.data);if(["Log.entryAdded","Runtime.exceptionThrown"].includes(message.method)) console.error(JSON.stringify(message.params).slice(0,1600));if(message.id)pending.get(message.id)?.(message);};
+const pending=new Map();let next=0;const crashes=[];
+ws.onmessage=e=>{const message=JSON.parse(e.data);if(["Log.entryAdded","Runtime.exceptionThrown"].includes(message.method)) console.error(JSON.stringify(message.params).slice(0,1600));if(message.method==="Runtime.exceptionThrown")crashes.push(message.params.exceptionDetails.text);if(message.id)pending.get(message.id)?.(message);};
 function send(method,params){const id=++next;return new Promise(resolve=>{pending.set(id,m=>{pending.delete(id);resolve(m)});ws.send(JSON.stringify({method,params,id}));});}
-async function evaluate(expression){const m=await send("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true});if(m.result?.exceptionDetails)throw Error(m.result.exceptionDetails.exception?.description||m.result.exceptionDetails.text);return m.result?.result?.value;}
-const click=label=>evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent==="+JSON.stringify(label)+").click()");
+async function evaluate(expression){const m=await send("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true,userGesture:true});if(m.result?.exceptionDetails)throw Error(m.result.exceptionDetails.exception?.description||m.result.exceptionDetails.text);return m.result?.result?.value;}
+const q=selector=>"document.querySelector("+JSON.stringify(selector)+")";
+const click=name=>evaluate(q("[data-test='"+name+"']")+".click()");
 function drawScene(i) {
  const c=document.createElement("canvas");c.width=640;c.height=360;
  const g=c.getContext("2d"), sky=["#686389","#68a6a7","#5998ac","#cc8692","#91a8bb","#bb927c"][i];
@@ -38,9 +41,11 @@ function displayFixturePaths(root) {
     }
  }
  for(const el of document.querySelectorAll("input,textarea")){
-   if(el.value.includes(root)){
+   // The options JSON holds the same paths with escaped backslashes.
+   const escaped=JSON.stringify(root).slice(1,-1);
+   if(el.value.includes(root)||el.value.includes(escaped)){
      replacements.push([el,"value",el.value]);
-     el.value=el.value.replaceAll(root,"D:\\Sample session");
+     el.value=el.value.replaceAll(escaped,"D:\\\\Sample session").replaceAll(root,"D:\\Sample session");
    }
  }
  window.restoreFixtureLabels=()=>{for(const [el,key,value] of replacements)el[key]=value;delete window.restoreFixtureLabels;};
@@ -48,46 +53,77 @@ function displayFixturePaths(root) {
 async function screenshot(screen) {
  const dir = new URL("../screenshots/", import.meta.url);
  await mkdir(dir, {recursive:true});
+ await delay(600);
  await evaluate("("+displayFixturePaths.toString()+")("+JSON.stringify(path.dirname(source))+")");
  let previousColumns=0;
  try {
  for (const [width,height] of [[1280,720],[2560,1440]]) {
    await send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false});
-   await evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))");
+   await evaluate("new Promise(r=>{requestAnimationFrame(()=>requestAnimationFrame(r));setTimeout(r,500)})");
    if(screen==="library"){
      const columns=await evaluate("getComputedStyle(document.querySelector('.grid')).gridTemplateColumns.split(' ').length");
      assert(columns>previousColumns,"Gallery column count should grow with the viewport");
      previousColumns=columns;
    }
-   const reply = await send("Page.captureScreenshot",{format:"png",fromSurface:true});
-   assert(reply.result?.data,"Screenshot unavailable");
+   await delay(600);
+   await until(()=>evaluate("Array.from(document.querySelectorAll('.poster')).every(p=>p.querySelector('img')?.complete)"),"Thumbnails after resize");
+   const leaked = await evaluate("[document.body.innerText,...Array.from(document.querySelectorAll('input,textarea'),e=>e.value)].join(' ').toLowerCase().includes("+JSON.stringify(os.userInfo().username.toLowerCase())+")");
+   assert(!leaked, "A screenshot of "+screen+" would show the Windows user name");
+   let reply;
+   for(let attempt=0;attempt<4 && !reply?.result?.data;attempt++){
+     reply = await Promise.race([send("Page.captureScreenshot",{format:"png",fromSurface:true}),delay(8000)]);
+   }
+   assert(reply?.result?.data,"Screenshot unavailable");
    await writeFile(fileURLToPath(new URL(screen+"-"+width+"x"+height+".png",dir)),Buffer.from(reply.result.data,"base64"));
  }
  } finally {await evaluate("window.restoreFixtureLabels()");}
 }
 try {
  await until(()=>evaluate("document.querySelector('h1')?.textContent==='SpliceWren'"),"Rust UI mount");
- await until(()=>evaluate("!document.querySelector('#capture').closest('[hidden]')"),"Setup");
+ await until(()=>evaluate("document.querySelector('main').classList.contains('setup')"),"Setup");
+ const input=(selector,value)=>evaluate("(()=>{const el="+q(selector)+";if(!el.getClientRects().length)throw Error('Hidden input');el.value="+JSON.stringify(value)+";el.dispatchEvent(new Event('input',{bubbles:true}));})()");
+ const has=(selector,text)=>evaluate("!!"+q(selector)+"?.textContent.includes("+JSON.stringify(text)+")");
  await screenshot("setup");
- const input=(selector,value)=>evaluate("(()=>{const el=document.querySelector("+JSON.stringify(selector)+");if(!el.getClientRects().length)throw Error('Hidden input');el.value="+JSON.stringify(value)+";el.dispatchEvent(new Event('input',{bubbles:true}));})()");
- await input("#capture textarea",source);await click("Continue");
- await input("#library-folder",library);await click("Continue");
- await click("Preview");
- await until(()=>evaluate("document.querySelector('footer').textContent.includes('replay.mp4')"),"Dry run");
- await click("Apply and start");
+ await input("[data-test=source-input]",source);await click("source-add");
+ await until(()=>has(".folder-list",source),"Folder listed");
+ await click("continue");
+ // The main folder starts as the capture folder, with the existing folders picked up.
+ const names={horizontal:"Horizontal clips",vertical:"Vertical clips",recordings:"Recordings"};
+ const folder=kind=>evaluate(q("[data-test='category-"+names[kind]+"'] [data-test=category-folder]")+"?.value");
+await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"),"Horizontal folder suggested");
+ assert((await folder("vertical")).endsWith(".Clips\\Vertical"));
+ assert((await folder("recordings")).endsWith(".Recordings"));
+ assert.equal(await evaluate(q("[data-test=move-choice]")+".value"),"move");
+ // Categories are the user's own: one can be added, renamed and removed again.
+ const count=()=>evaluate("document.querySelectorAll('.wizard .rule').length");
+ await click("add-category");await until(async()=>await count()===4,"Category added");
+ await evaluate("(()=>{const el="+q("[data-test='category-Category 1'] [data-test=category-name]")+";el.value='Funny moments';el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ await until(()=>evaluate("!!"+q("[data-test='category-Funny moments']")),"Category renamed");
+ await evaluate(q("[data-test='category-Funny moments'] [aria-label='Remove category']")+".click()");
+ await until(async()=>await count()===3,"Category removed");
+ await screenshot("setup-folders");
+ // Reaching the last step previews by itself.
+ await click("continue");
+ await until(()=>has("[data-test=output]","replay.mp4"),"Dry run");
+ await until(()=>evaluate("!"+q("[data-test=apply]")+".disabled"),"Ready to confirm");
+ await screenshot("setup-review");
+ await click("apply");
  await until(()=>evaluate("!document.querySelector('main').classList.contains('setup')"),"Wizard completion");
- await click("All"); await screenshot("empty-library");
- await click("Settings");
+ await click("nav-All"); await screenshot("empty-library");
+ await click("nav-Settings");
  for (const section of ["Naming","Vault","OBS","Companion","Cleanup","Startup","Advanced","Sorting"]) {
-   await evaluate("Array.from(document.querySelectorAll('.settings-tabs button')).find(b=>b.textContent==="+JSON.stringify(section)+").click()");
+   await click("tab-"+section);
    assert.equal(await evaluate("document.querySelector('main').dataset.section"),section);
  }
  await screenshot("settings");
- await click("Activity");
- await until(async()=>{await click("Recent clips");return evaluate("document.querySelector('footer').textContent.includes('001.mp4')")},"Verified copy");
+ const sorted=kind=>{const root=path.join(source,kind);return readdirSync(root).filter(day=>day!=="2025-10-16").some(day=>existsSync(path.join(root,day,"001.mp4")));};
+ await until(()=>[".Clips/Horizontal",".Clips/Vertical",".Recordings"].every(sorted),"Each kind moved to its folder");
+ await until(()=>!readdirSync(source).some(name=>name.endsWith(".mp4")),"Capture folder emptied");
+ await click("nav-Activity");
+ await until(async()=>{await click("activity-recent");return has("[data-test=output]","001.mp4")},"Recent clips");
  await screenshot("activity");
- await click("All");
- await click("Search / refresh");await until(()=>evaluate("document.querySelector('.grid button')?.textContent.includes('001.mp4')"),"Gallery");
+ await click("nav-All");
+ await click("refresh");await until(()=>has(".tile .open","001.mp4"),"Gallery");
  await until(()=>evaluate("document.querySelector('.poster img')?.complete"),"Thumbnail");
  const db=new DatabaseSync(path.join(process.env.CLIP_MANAGER_SMOKE_DATA,"library.sqlite"));
  db.prepare("UPDATE details SET day='2026-11-27',game=?").run("Training Circuit");
@@ -104,25 +140,46 @@ try {
     const row=insert.run(clip,clip,"fictional");
     db.prepare("INSERT INTO details VALUES(?,?,?,?)").run(row.lastInsertRowid,"2026-11-27","Summit Rally",3);
  }
- await click("Search / refresh");
- await until(()=>evaluate("document.querySelectorAll('.grid article').length===7"),"Sample library");
- await until(()=>evaluate("document.querySelectorAll('.poster img').length===7"),"Sample thumbnails");
+ await click("refresh");
+ await until(()=>evaluate("document.querySelectorAll('.tile').length===10"),"Sample library");
+ await until(()=>evaluate("document.querySelectorAll('.poster img').length===10"),"Sample thumbnails");
+ assert(await evaluate("Array.from(document.querySelectorAll('.tile .poster img')).every(i=>i.getBoundingClientRect().width>180 && i.getBoundingClientRect().height>120)"), "Thumbnails must be visible");
  await screenshot("library");
- await evaluate("document.querySelector('.grid button').click()");
+ await evaluate("document.querySelector('.tile .open').click()");
  await until(()=>evaluate("document.querySelector('#clip-player')?.readyState>=1"),"Metadata");
+ await click("play");
+ await until(()=>evaluate("!document.querySelector('#clip-player').paused"),"Play button");
+ await click("play");
+ await until(()=>evaluate("document.querySelector('#clip-player').paused"),"Pause button");
  await evaluate("document.querySelector('#clip-player').currentTime=1");
  assert(await until(()=>evaluate("document.querySelector('#clip-player').currentTime>=0.9 && !document.querySelector('#clip-player').seeking"),"Video seek"));
  await screenshot("inspector");
- await click("Player");await screenshot("player");
- await evaluate("Array.from(document.querySelectorAll('.inspector button')).find(b=>b.textContent==='Editor').click()");await screenshot("editor");
- await click("Mix audio tracks");await until(()=>evaluate("document.querySelectorAll('audio').length===2"),"Two independent audio tracks");
- await click("Details");
- await click("Toggle favorite");
+ await click("mode-Player");await screenshot("player");
+ await click("mode-Editor");
+ await input("[data-test=trim-start]","0.5");await input("[data-test=trim-end]","2.5");
+ await until(()=>has(".trim .selection","0:02.0"),"Trim handles");
+ await screenshot("editor");
+ await click("mix");await until(()=>evaluate("document.querySelectorAll('audio').length===2"),"Two independent audio tracks");
+ await click("mode-Details");
+ await click("favorite");
  await until(()=>db.prepare("SELECT count(*) AS n FROM clips WHERE favorite=1").get().n===1,"Inspector favorite");
- await click("Close inspector");
- await click("Favorites");
- await until(()=>evaluate("document.querySelectorAll('.grid article').length===1"),"Favorites filter");
- await click("All");
+ await until(()=>evaluate("document.querySelector('[data-test=favorite]').getAttribute('aria-pressed')==='true'"),"Favorite shown");
+ await click("close-inspector");
+ await click("nav-Favorites");
+ await until(()=>evaluate("document.querySelectorAll('.tile').length===1"),"Favorites filter");
+ await click("nav-All");
+ await until(()=>evaluate("document.querySelectorAll('.tile').length===10"),"All clips again");
+ // Closing a clip while its requests are still running must not break the interface.
+ await evaluate("document.querySelector('.tile .open').click()");
+ await until(()=>evaluate("!!document.querySelector(\"[data-test='mix']\")"),"Inspector reopened");
+ await click("mix");await click("close-inspector");
+ await delay(4000);
+ await evaluate("document.querySelectorAll('.tile .open')[1].click()");
+ await click("close-inspector");
+ await delay(1500);
+ await click("nav-Settings");await until(()=>evaluate("!!document.querySelector('.settings-tabs')"),"Interface still responds");
+ assert.deepEqual(crashes,[],"The interface threw an error");
+ await click("nav-All");
  db.exec("BEGIN");
  for(let i=0;i<10000;i++) {
    const clip=path.join(path.dirname(original),"Fixture "+i+".mp4");
@@ -131,15 +188,16 @@ try {
  }
  db.exec("COMMIT"); db.close();
  const before=performance.now();
- await click("Search / refresh");
- await until(()=>evaluate("document.querySelector('.grid button')?.textContent.includes('Fixture')"),"Large library");
+ await click("refresh");
+ await until(()=>has(".tile .open","Fixture"),"Large library");
  const loaded=performance.now();
- await evaluate("(()=>{const e=document.querySelector('.scroll-grid');e.scrollTop=e.scrollHeight/2;e.dispatchEvent(new Event('scroll'));})()");
- await until(()=>evaluate("!document.querySelector('.grid button').textContent.includes('9999')"),"Virtual scroll");
- console.log("10,007 indexed entries. First rendered window:",Math.round(loaded-before),"ms. Scroll and render:",Math.round(performance.now()-loaded),"ms. Mounted tiles:",await evaluate("document.querySelectorAll('.grid article').length"));
- await click("Settings");
- await click("Pause");console.log("UI smoke passed: preview, watcher copy, gallery, playback and seek.");
+ const scrollTo=expression=>evaluate("(()=>{const e=document.querySelector('.scroll-grid');e.scrollTop="+expression+";e.dispatchEvent(new Event('scroll'));})()");
+ await evaluate("window.firstTile=document.querySelector('.tile')");
+ await scrollTo("12");await delay(250);
+ assert(await evaluate("window.firstTile===document.querySelector('.tile')"),"A small scroll must not rebuild tiles");
+ await scrollTo("e.scrollHeight/2");
+ await until(()=>evaluate("!document.querySelector('.tile .open').textContent.includes('9999')"),"Virtual scroll");
+ console.log("10,007 indexed entries. First rendered window:",Math.round(loaded-before),"ms. Scroll and render:",Math.round(performance.now()-loaded),"ms. Mounted tiles:",await evaluate("document.querySelectorAll('.tile').length"));
+ await click("nav-Settings");
+ await click("pause");assert.deepEqual(crashes,[],"The interface threw an error");console.log("UI smoke passed: setup, preview, watcher copy, gallery, playback, trim and seek.");
 } finally {ws.close();}
-
-
-

@@ -27,6 +27,15 @@ pub struct Rule {
     pub enabled: bool,
     #[serde(default)]
     pub destination: String,
+    /// Also take videos that are taller than they are wide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tall: Option<bool>,
+}
+impl Rule {
+    pub fn takes_tall(&self) -> bool {
+        // Setups saved before this choice existed relied on the category name.
+        self.tall.unwrap_or(self.name == "Vertical clips")
+    }
 }
 fn enabled() -> bool {
     true
@@ -80,7 +89,6 @@ impl Profile {
         let mut sources_out: Vec<PathBuf> = Vec::new();
         for s in sources.lines().map(str::trim).filter(|s| !s.is_empty()) {
             let p = existing(s)?;
-            super::separate(&p, &library)?;
             for other in &sources_out {
                 super::separate(&p, other)?;
             }
@@ -105,19 +113,38 @@ impl Profile {
                 && example.matches("{n:3}").count() <= 1,
             "Invalid filename template"
         );
-        let mut destinations = Vec::new();
+        // Folders that receive files directly. Dated layouts add a subfolder first.
+        let mut outputs = Vec::new();
         if !options.vault.is_empty() {
-            destinations.push(existing(&options.vault)?);
+            outputs.push(existing(&options.vault)?);
         }
         for rule in &options.rules {
             ensure!(valid_label(&rule.name), "Invalid rule category");
-            if !rule.destination.is_empty() {
-                destinations.push(existing(&rule.destination)?);
+            if rule.destination.is_empty() {
+                continue;
+            }
+            let wanted = Path::new(&rule.destination);
+            // A folder that does not exist yet is created when the first video arrives.
+            if wanted.exists() {
+                outputs.push(existing(&rule.destination)?);
+            } else {
+                ensure!(
+                    wanted.is_absolute()
+                        && !wanted
+                            .components()
+                            .any(|c| c == std::path::Component::ParentDir),
+                    "Choose a full folder path: {}",
+                    rule.destination
+                );
             }
         }
-        for d in destinations {
-            for s in &sources_out {
-                super::separate(s, &d)?;
+        for s in &sources_out {
+            // Files always go into a folder below the library, never into it.
+            if options.recursive {
+                super::separate(s, &library)?;
+            }
+            for output in &outputs {
+                super::output_allowed(s, output, options.recursive)?;
             }
         }
         Ok(Self {
@@ -171,18 +198,24 @@ pub fn category(
     duration: f64,
 ) -> (String, Option<PathBuf>) {
     let lower = name.to_lowercase();
-    for r in &opts.rules {
-        if r.enabled
-            && (r.keywords.trim().is_empty()
-                || r.keywords
-                    .split(',')
-                    .any(|s| !s.trim().is_empty() && lower.contains(&s.trim().to_lowercase())))
-        {
-            return (
-                r.name.clone(),
-                (!r.destination.is_empty()).then(|| PathBuf::from(&r.destination)),
-            );
-        }
+    let words = |r: &Rule| {
+        r.keywords
+            .split(',')
+            .map(|s| s.trim().to_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+    };
+    let enabled = || opts.rules.iter().filter(|r| r.enabled);
+    // Tall videos first, then filename words in order, then the category for leftovers.
+    let chosen = enabled()
+        .find(|r| height > width && r.takes_tall())
+        .or_else(|| enabled().find(|r| words(r).iter().any(|word| lower.contains(word))))
+        .or_else(|| enabled().find(|r| words(r).is_empty() && !r.takes_tall()));
+    if let Some(r) = chosen {
+        return (
+            r.name.clone(),
+            (!r.destination.is_empty()).then(|| PathBuf::from(&r.destination)),
+        );
     }
     let cat = if height > width || lower.contains("vertical") {
         "Vertical clips"

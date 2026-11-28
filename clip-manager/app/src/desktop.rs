@@ -165,6 +165,14 @@ pub fn health(app: AppHandle, state: State<Session>) -> Vec<String> {
 }
 
 #[tauri::command]
+pub fn network_settings() -> Result<(), String> {
+    std::process::Command::new("explorer.exe")
+        .arg("ms-settings:network")
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
 pub fn capture_folders() -> Vec<String> {
     let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
         return Vec::new();

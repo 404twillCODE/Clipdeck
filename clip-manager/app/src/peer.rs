@@ -38,8 +38,13 @@ pub fn devices(app: tauri::AppHandle) -> String {
 }
 fn message(app: &tauri::AppHandle, text: String) {
     let state = app.state::<Session>();
+    let mut current = state.peer.message.lock().unwrap();
+    if *current == text {
+        return;
+    }
     desktop::record(&state.data, &text);
-    *state.peer.message.lock().unwrap() = text;
+    *current = text;
+    drop(current);
     desktop::notify_state(app);
 }
 #[tauri::command]
@@ -52,25 +57,63 @@ pub fn enable(app: tauri::AppHandle) -> String {
     {
         let handle = app.clone();
         thread::spawn(move || {
-            if let Err(e) = listen(&handle) {
-                message(&handle, format!("Companion: {e:#}"));
+            // Keep trying, so changing the network to Private is enough to recover.
+            loop {
+                if let Err(e) = listen(&handle) {
+                    message(&handle, format!("Companion: {e:#}"));
+                }
+                thread::sleep(Duration::from_secs(10));
             }
-            handle
-                .state::<Session>()
-                .peer
-                .active
-                .store(false, Ordering::Release);
         });
     }
     status(app)
 }
+/// Listens on every Private network, so VPN or virtual adapters cannot hide the real one.
 fn listen(app: &tauri::AppHandle) -> Result<()> {
-    let ip = splice_peer::private_addresses()?
+    let mut bound = Vec::new();
+    let mut failure = None;
+    for ip in splice_peer::private_addresses()? {
+        match TcpListener::bind((ip, splice_peer::PORT))
+            .and_then(|tcp| Ok((ip, tcp, UdpSocket::bind((ip, splice_peer::PORT))?)))
+        {
+            Ok(sockets) => bound.push(sockets),
+            Err(e) => failure = Some(e),
+        }
+    }
+    if bound.is_empty() {
+        return match failure {
+            Some(e) => Err(e.into()),
+            None => Err(anyhow::anyhow!(
+                "this network is set to Public. Change it to Private in Windows settings."
+            )),
+        };
+    }
+    let addresses: Vec<_> = bound.iter().map(|(ip, ..)| ip.to_string()).collect();
+    let waiting = format!("Waiting for companion on {}", addresses.join(", "));
+    message(app, waiting.clone());
+    let workers: Vec<_> = bound
         .into_iter()
-        .next()
-        .context("Set your home network to Private in Windows Settings and try again")?;
-    let listener = TcpListener::bind((ip, splice_peer::PORT))?;
-    let udp = UdpSocket::bind((ip, splice_peer::PORT))?;
+        .map(|(ip, listener, udp)| {
+            let app = app.clone();
+            let waiting = waiting.clone();
+            thread::spawn(move || serve(&app, ip, listener, udp, &waiting))
+        })
+        .collect();
+    for worker in workers {
+        match worker.join() {
+            Ok(result) => result?,
+            Err(_) => anyhow::bail!("The companion listener stopped"),
+        }
+    }
+    Ok(())
+}
+fn serve(
+    app: &tauri::AppHandle,
+    ip: std::net::Ipv4Addr,
+    listener: TcpListener,
+    udp: UdpSocket,
+    waiting: &str,
+) -> Result<()> {
     let handle = app.clone();
     thread::spawn(move || {
         let _ = splice_peer::reply(udp, |remote, name| {
@@ -92,12 +135,12 @@ fn listen(app: &tauri::AppHandle) -> Result<()> {
         });
     });
     loop {
-        message(app, format!("Waiting for companion on {ip}"));
         let (socket, addr) = listener.accept()?;
         if let Err(e) = session(app, socket) {
             desktop::record(&app.state::<Session>().data, &format!("Peer {addr}: {e}"));
         }
         app.state::<Session>().peer.game.lock().unwrap().clear();
+        message(app, waiting.to_owned());
     }
 }
 fn session(app: &tauri::AppHandle, socket: TcpStream) -> Result<()> {

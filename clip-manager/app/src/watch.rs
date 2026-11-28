@@ -16,16 +16,13 @@ fn route(
     p: &Path,
     probe: &Path,
     db: Option<&rusqlite::Connection>,
+    live_game: Option<String>,
 ) -> Result<Route> {
     let name = p
         .file_stem()
         .and_then(|s| s.to_str())
         .context("Unsupported filename")?;
-    let meta = if profile.options.classify {
-        clip_media::metadata(probe, p)
-    } else {
-        Value::Null
-    };
+    let meta = clip_media::metadata(probe, p);
     let stream = &meta["streams"][0];
     let (cat, override_dir) = category(
         &profile.options,
@@ -41,8 +38,7 @@ fn route(
     let date = time.format("%Y-%m-%d").to_string();
     let dir = match override_dir {
         Some(d) => d,
-        None if profile.options.classify => profile.library.join(&cat),
-        None => profile.library.clone(),
+        None => profile.library.join(&cat),
     };
     let dir = if profile.options.classify {
         dir.join(&date)
@@ -58,8 +54,12 @@ fn route(
             )
             .ok()
         })
-        .filter(|s| clip_core::profile::valid_label(s))
-        .or_else(clip_core::events::foreground_game)
+        .or_else(|| {
+            // Only a video that just finished can be matched to what is being played now.
+            let fresh = time.signed_duration_since(Local::now()).num_seconds() > -300;
+            live_game.filter(|_| fresh)
+        })
+        .filter(|s| clip_core::events::is_game(s) && clip_core::profile::valid_label(s))
         .unwrap_or_else(|| "Unknown game".into());
     Ok(Route {
         dir,
@@ -96,25 +96,27 @@ pub async fn preview(
         .join("media/ffprobe.exe");
     let text = tauri::async_runtime::spawn_blocking(move || -> Result<String> {
         let files = plan.files()?;
-        let mut lines = vec![format!(
-            "{} videos. {} verified files. First 30 destinations:",
-            files.len(),
-            if plan.options.move_files {
-                "Move"
-            } else {
-                "Copy"
-            }
-        )];
+        let verb = if plan.options.move_files {
+            "moved"
+        } else {
+            "copied"
+        };
+        let mut lines = vec![match files.len() {
+            0 => format!("Nothing is waiting right now. New videos will be {verb} as they appear."),
+            1 => format!("1 video will be {verb}:"),
+            n if n > 30 => format!("{n} videos will be {verb}. The first 30:"),
+            n => format!("{n} videos will be {verb}:"),
+        }];
         for p in files.iter().take(30) {
             if clip_core::exclusive(p).is_err() {
                 lines.push(format!("Processing: {}", p.display()));
                 continue;
             }
-            let Route { dir: d, name, .. } = route(&plan, p, &probe, None)?;
+            let Route { dir: d, name, .. } = route(&plan, p, &probe, None, None)?;
             lines.push(format!(
                 "{} → {}.{}",
                 p.display(),
-                d.join(name).display(),
+                d.join(name.replace("{n:3}", "[next number]")).display(),
                 p.extension().unwrap().to_string_lossy()
             ));
         }
@@ -151,11 +153,52 @@ pub fn configuration(state: State<Session>, legacy: bool) -> Result<Value, Strin
                     keywords: word.into(),
                     enabled: true,
                     destination: d.into(),
+                    tall: None,
                 })
             }
         }
     }
-    Ok(json!({"source":value["source_folder"],"library":value["recording_folder"],"options":opts}))
+    let library = common_folder(opts.rules.iter().map(|r| r.destination.as_str()))
+        .unwrap_or_else(|| value["recording_folder"].as_str().unwrap_or("").to_owned());
+    Ok(json!({"source":value["source_folder"],"library":library,"options":opts}))
+}
+fn common_folder<'a>(folders: impl Iterator<Item = &'a str>) -> Option<String> {
+    let mut shared: Option<PathBuf> = None;
+    for folder in folders.filter(|f| !f.is_empty()) {
+        let folder = PathBuf::from(folder.replace('/', "\\"));
+        shared = Some(match shared {
+            None => folder,
+            Some(mut so_far) => {
+                while !folder.starts_with(&so_far) && so_far.pop() {}
+                so_far
+            }
+        });
+    }
+    shared
+        .filter(|p| p.parent().is_some())
+        .map(|p| p.display().to_string())
+}
+/// Reuses folder names people already have, and suggests plain ones otherwise.
+fn existing_or(library: &Path, names: &[&str]) -> String {
+    let found = names.iter().find(|n| library.join(n).is_dir());
+    library
+        .join(found.unwrap_or(&names[names.len() - 1]))
+        .display()
+        .to_string()
+}
+#[tauri::command]
+pub fn suggest_folders(library: String) -> Result<Value, String> {
+    let root = PathBuf::from(library.trim());
+    if !root.is_absolute() || !root.is_dir() {
+        return Err("Choose an existing folder for your videos.".into());
+    }
+    let vault = root.join("Vault");
+    Ok(json!({
+        "horizontal": existing_or(&root, &[".Clips\\Horizontal", "Clips\\Clips", "Clips\\Horizontal"]),
+        "vertical": existing_or(&root, &[".Clips\\Vertical", "Clips\\Vertical Clips", "Clips\\Vertical"]),
+        "recordings": existing_or(&root, &[".Recordings", "Videos", "Recordings"]),
+        "vault": vault.is_dir().then(|| vault.display().to_string()),
+    }))
 }
 #[tauri::command]
 pub fn start(
@@ -209,6 +252,18 @@ pub fn start(
         Ok("Watching capture folders.".into())
     })()
     .map_err(|e| e.to_string())
+}
+/// The gaming PC's report when there is one. With a companion paired, this PC's own
+/// focused window says nothing about the game.
+fn live_game(app: &tauri::AppHandle, data: &Path) -> Option<String> {
+    let reported = app.state::<Session>().peer.game.lock().unwrap().clone();
+    if !reported.is_empty() {
+        Some(reported)
+    } else if data.join("peer/trusted.peer").is_file() {
+        None
+    } else {
+        clip_core::events::foreground_game()
+    }
 }
 fn monitor(
     profile: &Profile,
@@ -268,18 +323,30 @@ fn monitor(
                     date,
                     game,
                     seconds,
-                } = route(profile, &p, probe, Some(&db))?;
+                } = route(profile, &p, probe, Some(&db), live_game(app, data))?;
                 let mut ancestor = d.as_path();
                 while !ancestor.exists() {
                     ancestor = ancestor.parent().context("Destination unavailable")?;
                 }
                 let actual = ancestor.canonicalize()?;
                 for s in &profile.sources {
-                    clip_core::separate(s, &actual)?;
+                    // An existing ancestor may be the capture folder itself; the
+                    // finished destination is checked again when the file is copied.
+                    if profile.options.recursive {
+                        clip_core::separate(s, &actual)?;
+                    }
                 }
                 fs::create_dir_all(&d)?;
-                let dest =
-                    clip_core::copy_named(&mut db, &p, &d, profile.options.full_hash, &pattern)?;
+                // Moving removes the original, so it always compares every byte first.
+                let full = profile.options.full_hash || profile.options.move_files;
+                let dest = clip_core::copy_named(&mut db, &p, &d, full, &pattern)?;
+                if profile.options.move_files {
+                    anyhow::ensure!(
+                        dest.parent() == Some(d.canonicalize()?.as_path()),
+                        "Sorted earlier as {}. The original was left in place.",
+                        dest.display()
+                    );
+                }
                 if std::env::var_os("CLIP_MANAGER_SMOKE_DATA").is_none() {
                     super::art::remember(data, &game);
                 }
@@ -321,7 +388,7 @@ fn monitor(
                 if profile.options.move_files {
                     let tx =
                         db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                    clip_core::journal::finish_move(&p, &dest, profile.options.full_hash)?;
+                    clip_core::journal::finish_move(&p, &dest, full)?;
                     tx.execute("INSERT INTO history(clip,kind,original,result) SELECT id,'capture',path,source FROM clips WHERE path=? AND source=?",rusqlite::params![dest.to_str(),p.to_str()])?;
                     tx.commit()?;
                 }
@@ -347,4 +414,37 @@ fn monitor(
 pub fn test_filename(options: String, name: String) -> Result<String, String> {
     let rules: Options = serde_json::from_str(&options).map_err(|e| e.to_string())?;
     Ok(category(&rules, &name, 0, 0, 0.0).0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suggestions_reuse_existing_folders() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        for dir in [
+            ".Clips\\Horizontal",
+            ".Clips\\Vertical",
+            ".Recordings",
+            "Videos",
+            "Vault",
+        ] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let found = suggest_folders(root.display().to_string()).unwrap();
+        for (key, dir) in [
+            ("horizontal", ".Clips\\Horizontal"),
+            ("vertical", ".Clips\\Vertical"),
+            ("recordings", ".Recordings"),
+            ("vault", "Vault"),
+        ] {
+            assert_eq!(found[key].as_str(), root.join(dir).to_str());
+        }
+        assert_eq!(
+            common_folder(["E:/OBS/Clips/Vertical Clips", "E:/OBS/Videos"].into_iter()).as_deref(),
+            Some("E:\\OBS")
+        );
+    }
 }

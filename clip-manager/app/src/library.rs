@@ -42,7 +42,7 @@ pub fn browse(state: State<Session>, query: String, view: String) -> Result<Vec<
     (|| -> Result<_>{
         let db=clip_core::open_db(&state.data.join("library.sqlite"))?;
         let mut q=db.prepare("SELECT id,path,favorite,coalesce(details.day,''),coalesce(details.game,''),coalesce(details.duration,0)
-            FROM clips LEFT JOIN details ON details.clip=clips.id WHERE instr(path,?1)=1 AND NOT EXISTS (SELECT 1 FROM history WHERE clip=clips.id AND kind='recycle' AND undone=0) AND (instr(lower(path),lower(?2))>0 OR instr(lower(coalesce(details.game,'')),lower(?2))>0 OR EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND instr(lower(tag),lower(?2))>0)) AND CASE ?3 WHEN 'Favorites' THEN favorite=1 WHEN 'Vault' THEN vault_path IS NOT NULL WHEN 'New' THEN NOT EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND tag='reviewed') WHEN 'Clips' THEN instr(lower(path),'\\clips\\')>0 WHEN 'Recordings' THEN instr(lower(path),'\\recordings\\')>0 WHEN 'Duplicates' THEN digest IN(SELECT digest FROM clips GROUP BY digest HAVING count(*)>1) ELSE 1 END ORDER BY CASE WHEN ?3='By game' THEN details.game END, details.day DESC, id DESC")?;
+            FROM clips LEFT JOIN details ON details.clip=clips.id WHERE instr(path,?1)=1 AND NOT EXISTS (SELECT 1 FROM history WHERE clip=clips.id AND kind='recycle' AND undone=0) AND (instr(lower(path),lower(?2))>0 OR instr(lower(coalesce(details.game,'')),lower(?2))>0 OR EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND instr(lower(tag),lower(?2))>0)) AND CASE ?3 WHEN 'Favorites' THEN favorite=1 WHEN 'Vault' THEN vault_path IS NOT NULL OR instr(lower(path),'\\vault\\')>0 WHEN 'New' THEN NOT EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND tag='reviewed') WHEN 'Clips' THEN instr(lower(path),'clips\\')>0 WHEN 'Recordings' THEN instr(lower(path),'recordings\\')>0 WHEN 'Duplicates' THEN digest IN(SELECT digest FROM clips GROUP BY digest HAVING count(*)>1) ELSE 1 END ORDER BY CASE WHEN ?3='By game' THEN details.game END, details.day DESC, id DESC")?;
         let prefix=format!("{}\\",root(&state)?.display());
         let rows=q.query_map(params![prefix,query,view],|r|Ok(Entry{id:r.get(0)?,path:r.get(1)?,favorite:r.get(2)?,day:r.get(3)?,game:r.get(4)?,seconds:r.get(5)?}))?.collect::<Result<Vec<_>,_>>()?;
         Ok(rows)
@@ -72,6 +72,14 @@ pub fn favorite(state: State<Session>, id: i64) -> Result<(), String> {
 pub async fn index_library(state: State<'_, Session>) -> Result<String, String> {
     let library = root(&state).map_err(|e| e.to_string())?;
     let data = state.data.clone();
+    // Videos still waiting in a capture folder belong to the sorter, not the index.
+    let waiting = state
+        .preview
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|p| p.sources.clone())
+        .unwrap_or_default();
     tauri::async_runtime::spawn_blocking(move || -> Result<String> {
         let db = clip_core::open_db(&data.join("library.sqlite"))?;
         let mut dirs = vec![library];
@@ -93,6 +101,9 @@ pub async fn index_library(state: State<'_, Session>) -> Result<String, String> 
                     continue;
                 }
                 let p = e.path();
+                if p.parent().is_some_and(|d| waiting.iter().any(|s| s == d)) {
+                    continue;
+                }
                 let path = p.to_str().context("Unsupported path")?;
                 if db.query_row(
                     "SELECT EXISTS(SELECT 1 FROM clips WHERE path=?)",
@@ -113,7 +124,7 @@ pub async fn index_library(state: State<'_, Session>) -> Result<String, String> 
                     "INSERT OR IGNORE INTO clips(source,path,digest) VALUES (?1,?1,?2)",
                     params![path, hash],
                 )?;
-                if inserted>0{db.execute("INSERT INTO identities(clip,file_key) VALUES (?,?)",params![db.last_insert_rowid(),identity])?;added+=1;}
+                if inserted>0{let clip=db.last_insert_rowid();db.execute("INSERT INTO identities(clip,file_key) VALUES (?,?)",params![clip,identity])?;let day:chrono::DateTime<chrono::Local>=f.metadata()?.modified()?.into();db.execute("INSERT OR IGNORE INTO details VALUES (?,?,'',0)",params![clip,day.format("%Y-%m-%d").to_string()])?;added+=1;}
             }
         }
         Ok(format!("Indexed {added} existing videos."))

@@ -27,7 +27,10 @@ pub async fn export_clip(
     CANCEL.store(false, std::sync::atomic::Ordering::Release);
     PROGRESS.store(0, std::sync::atomic::Ordering::Release);
     let input = library::selected(&state, id).map_err(|e| e.to_string())?;
-    let dir = library::root(&state).map_err(|e| e.to_string())?;
+    let dir = library::root(&state)
+        .map_err(|e| e.to_string())?
+        .join("Exports");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let ffmpeg = app
         .path()
         .resource_dir()

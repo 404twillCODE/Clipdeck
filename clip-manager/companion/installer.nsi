@@ -46,10 +46,14 @@ Function DesktopShortcut
 FunctionEnd
 
 Section
+ ; A running copy would keep the old file locked.
+ nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /f /im splicewren-companion.exe'
+ Pop $0
+ Sleep 500
  SetOutPath "$INSTDIR"
  File "..\target\release\splicewren-companion.exe"
  ${If} $EnableStartup == 1
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SpliceWren Companion" '"$INSTDIR\splicewren-companion.exe"'
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SpliceWren Companion" '"$INSTDIR\splicewren-companion.exe" --autostart'
  ${Else}
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SpliceWren Companion"
  ${EndIf}
@@ -59,6 +63,9 @@ Section
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\SpliceWrenCompanion" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd
 Section "Uninstall"
+ nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /f /im splicewren-companion.exe'
+ Pop $0
+ Sleep 500
  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SpliceWren Companion"
  Delete "$DESKTOP\SpliceWren Companion.lnk"
  Delete "$SMPROGRAMS\SpliceWren Companion.lnk"
