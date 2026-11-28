@@ -12,7 +12,7 @@ RequestExecutionLevel user
 !insertmacro MUI_PAGE_DIRECTORY
 Page custom StartupPage StartupLeave
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "$INSTDIR\clip-companion.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\splicewren-companion.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Launch SpliceWren Companion"
 !define MUI_FINISHPAGE_SHOWREADME
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "Create desktop shortcut"
@@ -42,19 +42,19 @@ Function StartupLeave
 FunctionEnd
 
 Function DesktopShortcut
- CreateShortcut "$DESKTOP\SpliceWren Companion.lnk" "$INSTDIR\clip-companion.exe"
+ CreateShortcut "$DESKTOP\SpliceWren Companion.lnk" "$INSTDIR\splicewren-companion.exe"
 FunctionEnd
 
 Section
  SetOutPath "$INSTDIR"
- File "..\target\release\clip-companion.exe"
+ File "..\target\release\splicewren-companion.exe"
  ${If} $EnableStartup == 1
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SpliceWren Companion" '"$INSTDIR\clip-companion.exe"'
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SpliceWren Companion" '"$INSTDIR\splicewren-companion.exe"'
  ${Else}
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SpliceWren Companion"
  ${EndIf}
  WriteUninstaller "$INSTDIR\Uninstall.exe"
- CreateShortcut "$SMPROGRAMS\SpliceWren Companion.lnk" "$INSTDIR\clip-companion.exe"
+ CreateShortcut "$SMPROGRAMS\SpliceWren Companion.lnk" "$INSTDIR\splicewren-companion.exe"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\SpliceWrenCompanion" "DisplayName" "SpliceWren Companion"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\SpliceWrenCompanion" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd
@@ -70,7 +70,7 @@ Section "Uninstall"
  Delete "$LOCALAPPDATA\dev.404twill.splicewren.companion\streaming-pc.txt"
  RMDir "$LOCALAPPDATA\dev.404twill.splicewren.companion"
  keep_data:
- Delete "$INSTDIR\clip-companion.exe"
+ Delete "$INSTDIR\splicewren-companion.exe"
  Delete "$INSTDIR\Uninstall.exe"
  RMDir "$INSTDIR"
  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\SpliceWrenCompanion"

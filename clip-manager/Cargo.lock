@@ -723,19 +723,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "clip-companion"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clip-core",
- "image",
- "rfd",
- "splice-peer",
- "tray-icon",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "clip-core"
 version = "0.1.0"
 dependencies = [
@@ -746,40 +733,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "clip-manager"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "blake3",
- "chrono",
- "clip-core",
- "clip-media",
- "clip-obs",
- "clip-watcher",
- "clipboard-win",
- "drag",
- "dunce",
- "futures-util",
- "image",
- "obws",
- "rfd",
- "rusqlite",
- "serde",
- "serde_json",
- "splice-peer",
- "tauri",
- "tauri-build",
- "tauri-plugin-notification",
- "tauri-plugin-single-instance",
- "tempfile",
- "tokio",
- "trash",
- "windows-sys 0.61.2",
- "winreg 0.55.0",
 ]
 
 [[package]]
@@ -4980,6 +4933,54 @@ dependencies = [
  "serde_json",
  "snow",
  "tempfile",
+]
+
+[[package]]
+name = "splicewren"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "blake3",
+ "chrono",
+ "clip-core",
+ "clip-media",
+ "clip-obs",
+ "clip-watcher",
+ "clipboard-win",
+ "drag",
+ "dunce",
+ "futures-util",
+ "image",
+ "obws",
+ "rfd",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "splice-peer",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-notification",
+ "tauri-plugin-single-instance",
+ "tempfile",
+ "tokio",
+ "trash",
+ "windows-sys 0.61.2",
+ "winreg 0.55.0",
+]
+
+[[package]]
+name = "splicewren-companion"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clip-core",
+ "image",
+ "rfd",
+ "splice-peer",
+ "tauri-winres",
+ "tray-icon",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

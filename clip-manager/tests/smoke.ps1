@@ -15,7 +15,7 @@ $listener.Stop()
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=$port"
 $env:WEBVIEW2_USER_DATA_FOLDER="$root/webview"
 $env:CLIP_MANAGER_SMOKE_DATA=$data.FullName
-$app=Start-Process "$bin/clip-manager.exe" -PassThru -WindowStyle Hidden
+$app=Start-Process "$bin/splicewren.exe" -PassThru -WindowStyle Hidden
 try {
  node --experimental-websocket "$PSScriptRoot/smoke.mjs" $port $source.FullName $library.FullName
 } finally {

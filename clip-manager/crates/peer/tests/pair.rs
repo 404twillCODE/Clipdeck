@@ -63,3 +63,24 @@ fn two_processes_confirm_then_reconnect() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn one_decline_leaves_both_devices_untrusted() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let a = temp.path().join("main");
+    let b = temp.path().join("companion");
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let addr = listener.local_addr()?;
+    std::thread::scope(|scope| -> Result<()> {
+        let other = scope.spawn(|| -> Result<()> {
+            let (socket, _) = listener.accept()?;
+            assert!(splice_peer::pair(socket, &a, false, |_| false).is_err());
+            Ok(())
+        });
+        assert!(splice_peer::pair(TcpStream::connect(addr)?, &b, true, |_| true).is_err());
+        other.join().expect("Pairing responder panicked")
+    })?;
+    assert!(!a.join("trusted.peer").exists());
+    assert!(!b.join("trusted.peer").exists());
+    Ok(())
+}

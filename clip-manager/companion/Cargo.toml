@@ -1,5 +1,5 @@
 [package]
-name="clip-companion"
+name="splicewren-companion"
 version="0.1.0"
 edition="2021"
 [dependencies]
@@ -12,3 +12,6 @@ windows-sys={version="0.61",features=["Win32_UI_WindowsAndMessaging","Win32_UI_A
 
 splice-peer={path="../crates/peer"}
 clip-core={path="../crates/core"}
+
+[build-dependencies]
+tauri-winres="0.3"
