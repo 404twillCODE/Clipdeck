@@ -49,7 +49,11 @@ fn Thumbnail(id: i64) -> impl IntoView {
             });
         }
     };
-    view! {<div class="poster" on:mouseenter=enter on:mouseleave=move |_|set_over.set(false)>{move||{let img=src.get();(!img.is_empty()).then(||view!{<img alt="" src=img/>})}}<Show when=move||over.get()&&!preview.get().is_empty()><video muted preload="metadata" src=preview on:mousemove=move|e|{use wasm_bindgen::JsCast;if let Some(v)=e.target().and_then(|t|t.dyn_into::<web_sys::HtmlVideoElement>().ok()){if v.duration().is_finite()&&!v.seeking(){v.set_current_time(v.duration()*(e.offset_x()as f64/v.client_width().max(1)as f64).clamp(0.0,0.99));}}}></video></Show></div>}
+    view! {<div class="poster" on:mouseenter=enter on:mouseleave=move |_|set_over.set(false)>{move||{let img=src.get();(!img.is_empty()).then(||view!{<img alt="" src=img/>})}}<Show when=move||over.get()&&!preview.get().is_empty()>
+    <video muted preload="metadata" src=preview on:mousemove=move|e|{use wasm_bindgen::JsCast;if let Some(v)=e.target().and_then(|t|t.dyn_into::<web_sys::HtmlVideoElement>().ok()){if v.duration().is_finite()&&!v.seeking(){v.set_current_time(v.duration()*(e.offset_x()as f64/v.client_width().max(1)as f64).clamp(0.0,0.99));}}}>
+    </video>
+    </Show>
+    </div>}
 }
 #[component]
 pub fn Gallery() -> impl IntoView {
@@ -135,6 +139,7 @@ pub fn Gallery() -> impl IntoView {
             }
         })
     };
+    refresh();
     let (value, set_value) = signal(String::new());
     let manage = move |action: &'static str| {
         #[derive(Serialize)]
@@ -199,5 +204,88 @@ pub fn Gallery() -> impl IntoView {
             set_status.set(format!("{done} completed."));
         });
     };
-    view! {<section id="library"><h2>"Library"</h2><nav>{["All","New","Clips","Recordings","Vault","Favorites","Duplicates"].into_iter().map(|name|view!{<button aria-pressed=move||filter.get()==name on:click=move |_|{set_filter.set(name.into());set_page.set(0);refresh()}>{name}</button>}).collect_view()}</nav><input aria-label="Filter by filename" placeholder="Filter by filename, game folder, or tag" bind:value=(query,set_query)/><button on:click=move |_|{set_page.set(0);refresh()}>"Search / refresh"</button><button on:click=move |_|{set_page.update(|v|*v=v.saturating_sub(1));refresh()}>"Previous"</button><button on:click=move |_|{set_page.update(|v|*v+=1);refresh()}>"Next"</button><div class="grid">{move||items.get().into_iter().map(|entry|{let name=entry.path.rsplit('\\').next().unwrap_or(&entry.path).to_owned();view!{<article draggable="true" on:dragstart=move|e|{e.prevent_default();spawn_local(async move{if let Err(error)=request("drag_clip",Id{id:entry.id}).await{set_status.set(error);}})}><input type="checkbox" aria-label=format!("Select {name}") prop:checked=move||batch.get().contains(&entry.id) on:change=move |_|set_batch.update(|v|if v.contains(&entry.id){v.retain(|n|*n!=entry.id)}else{v.push(entry.id)})/><button on:click=move |_|spawn_local(async move{match request("playback",Id{id:entry.id}).await{Ok(v)=>{set_audio.set(Vec::new());set_id.set(entry.id);set_url.set(file_url(&v.as_string().unwrap_or_default()))},Err(e)=>set_status.set(e)}})><Thumbnail id=entry.id/>{if entry.favorite{"Favorite: "}else{""}}{name}</button></article>}}).collect_view()}</div><Show when=move||{!batch.get().is_empty()}><label>"Bulk name template, category or tag"<input bind:value=(value,set_value)/></label>{["rename","category","tag","vault","favorite","recycle"].map(|action|view!{<button on:click=move |_|bulk(action)>{action}</button>})}</Show><Show when=move ||{id.get()>0}><video id="clip-player" prop:muted=move||!audio.get().is_empty() on:timeupdate=move |_|crate::mixer::sync(audio.get_untracked().len()) on:play=move |_|crate::mixer::sync(audio.get_untracked().len()) on:pause=move |_|crate::mixer::sync(audio.get_untracked().len()) on:seeking=move |_|crate::mixer::sync(audio.get_untracked().len()) controls tabindex="0" preload="metadata" src=url on:keydown=move|e|{use wasm_bindgen::JsCast;if let Some(v)=e.target().and_then(|t|t.dyn_into::<web_sys::HtmlVideoElement>().ok()){match e.key().as_str(){" "|"k"|"K"=>{if v.paused(){let _=v.play();}else{let _=v.pause();}},"j"|"J"=>v.set_current_time((v.current_time()-5.0).max(0.0)),"l"|"L"=>v.set_current_time(v.current_time()+5.0),"ArrowLeft"=>v.set_current_time((v.current_time()-1.0).max(0.0)),"ArrowRight"=>v.set_current_time(v.current_time()+1.0),","|"."=>{let _=v.pause();v.set_current_time((v.current_time()+if e.key()=="."{1.0/30.0}else{-1.0/30.0}).max(0.0))},_=>return}e.prevent_default()}}></video><button on:click=mix>"Mix audio tracks"</button><crate::mixer::Mixer paths=audio/><button on:click=move |_|spawn_local(async move{if let Err(e)=request("favorite",Id{id:id.get_untracked()}).await{set_status.set(e)}else{refresh()}})>"Toggle favorite"</button><label>"New name, tag, or marker time"<input bind:value=(value,set_value)/></label><button on:click=move |_|manage("rename")>"Rename"</button><button on:click=move |_|manage("category")>"Move to category"</button><button on:click=move |_|manage("tag")>"Tag"</button><button on:click=move |_|manage("marker")>"Add marker"</button><button on:click=move |_|manage("vault")>"Copy to Vault"</button><button on:click=move |_|manage("clipboard")>"Copy file"</button><button on:click=move |_|manage("reveal")>"Show in Explorer"</button><button on:click=move |_|manage("recycle")>"Move to Recycle Bin"</button><label>"In (seconds)"<input bind:value=(start,set_start)/></label><label>"Out (seconds)"<input bind:value=(end,set_end)/></label><button on:click=move |_|export("trim")>"Lossless trim"</button><button on:click=move |_|export("precise")>"Precise trim"</button><button on:click=move |_|export("remux")>"Remux to MP4"</button><button on:click=move |_|export("vertical")>"Vertical 9:16"</button><button on:click=move |_|export("gif")>"GIF"</button><button on:click=move |_|export("webm")>"WebM"</button><button on:click=move |_|progress(false)>"Export progress"</button><button on:click=move |_|progress(true)>"Cancel active export"</button></Show><p role="status">{status}</p></section>}
+    view! {<section id="library">
+                <h2>"Library"</h2>
+                <nav>{["All","New","Clips","Recordings","Vault","Favorites","Duplicates"].into_iter().map(|name|view!{<button aria-pressed=move||filter.get()==name on:click=move |_|{set_filter.set(name.into());set_page.set(0);refresh()}>{name}</button>
+    }).collect_view()}</nav>
+                <input aria-label="Filter by filename" placeholder="Filter by filename, game folder, or tag" bind:value=(query,set_query)/>
+                <button on:click=move |_|{set_page.set(0);refresh()}>"Search / refresh"</button>
+
+                <button on:click=move |_|{set_page.update(|v|*v=v.saturating_sub(1));refresh()}>"Previous"</button>
+
+                <button on:click=move |_|{set_page.update(|v|*v+=1);refresh()}>"Next"</button>
+
+                <Show when=move||items.get().is_empty()&&status.get().is_empty()>
+                <div class="empty">
+                <h3>"No clips to show"</h3>
+                <p>"Save a replay in a watched folder, or try another filter."</p>
+                </div>
+                </Show>
+                <div class="grid">{move||items.get().into_iter().map(|entry|{let name=entry.path.rsplit('\\').next().unwrap_or(&entry.path).to_owned();view!{<article draggable="true" on:dragstart=move|e|{e.prevent_default();spawn_local(async move{if let Err(error)=request("drag_clip",Id{id:entry.id}).await{set_status.set(error);}})}>
+                <input type="checkbox" aria-label=format!("Select {name}") prop:checked=move||batch.get().contains(&entry.id) on:change=move |_|set_batch.update(|v|if v.contains(&entry.id){v.retain(|n|*n!=entry.id)}else{v.push(entry.id)})/>
+                <button on:click=move |_|spawn_local(async move{match request("playback",Id{id:entry.id}).await{Ok(v)=>{set_audio.set(Vec::new());set_id.set(entry.id);set_url.set(file_url(&v.as_string().unwrap_or_default()))},Err(e)=>set_status.set(e)}})>
+                <Thumbnail id=entry.id/>{if entry.favorite{"Favorite: "}else{""}}{name}</button>
+
+                </article>}}).collect_view()}</div>
+                <Show when=move||{!batch.get().is_empty()}>
+                <label>"Bulk name template, category or tag"<input bind:value=(value,set_value)/>
+                </label>
+    {["rename","category","tag","vault","favorite","recycle"].map(|action|view!{<button on:click=move |_|bulk(action)>{action}</button>
+    })}</Show>
+                <Show when=move ||{id.get()>0}>
+                <aside class="inspector">
+                <button on:click=move |_|{set_id.set(0);set_url.set(String::new())}>"Close inspector"</button>
+
+                <video id="clip-player" prop:muted=move||!audio.get().is_empty() on:timeupdate=move |_|crate::mixer::sync(audio.get_untracked().len()) on:play=move |_|crate::mixer::sync(audio.get_untracked().len()) on:pause=move |_|crate::mixer::sync(audio.get_untracked().len()) on:seeking=move |_|crate::mixer::sync(audio.get_untracked().len()) controls tabindex="0" preload="metadata" src=url on:keydown=move|e|{use wasm_bindgen::JsCast;if let Some(v)=e.target().and_then(|t|t.dyn_into::<web_sys::HtmlVideoElement>().ok()){match e.key().as_str(){" "|"k"|"K"=>{if v.paused(){let _=v.play();}else{let _=v.pause();}},"j"|"J"=>v.set_current_time((v.current_time()-5.0).max(0.0)),"l"|"L"=>v.set_current_time(v.current_time()+5.0),"ArrowLeft"=>v.set_current_time((v.current_time()-1.0).max(0.0)),"ArrowRight"=>v.set_current_time(v.current_time()+1.0),","|"."=>{let _=v.pause();v.set_current_time((v.current_time()+if e.key()=="."{1.0/30.0}else{-1.0/30.0}).max(0.0))},_=>return}e.prevent_default()}}>
+                </video>
+                <button on:click=mix>"Mix audio tracks"</button>
+
+                <crate::mixer::Mixer paths=audio/>
+                <button on:click=move |_|spawn_local(async move{if let Err(e)=request("favorite",Id{id:id.get_untracked()}).await{set_status.set(e)}else{refresh()}})>"Toggle favorite"</button>
+
+                <label>"New name, tag, or marker time"<input bind:value=(value,set_value)/>
+                </label>
+
+                <button on:click=move |_|manage("rename")>"Rename"</button>
+
+                <button on:click=move |_|manage("category")>"Move to category"</button>
+
+                <button on:click=move |_|manage("tag")>"Tag"</button>
+
+                <button on:click=move |_|manage("marker")>"Add marker"</button>
+
+                <button on:click=move |_|manage("vault")>"Copy to Vault"</button>
+
+                <button on:click=move |_|manage("clipboard")>"Copy file"</button>
+
+                <button on:click=move |_|manage("reveal")>"Show in Explorer"</button>
+
+                <button on:click=move |_|manage("recycle")>"Move to Recycle Bin"</button>
+
+                <label>"In (seconds)"<input bind:value=(start,set_start)/>
+                </label>
+
+                <label>"Out (seconds)"<input bind:value=(end,set_end)/>
+                </label>
+
+                <button on:click=move |_|export("trim")>"Lossless trim"</button>
+
+                <button on:click=move |_|export("precise")>"Precise trim"</button>
+
+                <button on:click=move |_|export("remux")>"Remux to MP4"</button>
+
+                <button on:click=move |_|export("vertical")>"Vertical 9:16"</button>
+
+                <button on:click=move |_|export("gif")>"GIF"</button>
+
+                <button on:click=move |_|export("webm")>"WebM"</button>
+
+                <button on:click=move |_|progress(false)>"Export progress"</button>
+
+                <button on:click=move |_|progress(true)>"Cancel active export"</button>
+
+                </aside>
+                </Show>
+                <p role="status">{status}</p>
+                </section>}
 }
