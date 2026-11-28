@@ -55,6 +55,7 @@ pub fn open_db(path: &Path) -> Result<Connection> {
     db.busy_timeout(Duration::from_secs(30))?;
     db.execute_batch("PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS clips(id INTEGER PRIMARY KEY,source TEXT NOT NULL,digest TEXT NOT NULL,path TEXT NOT NULL, favorite INTEGER DEFAULT 0,vault_path TEXT, UNIQUE(source,digest));
+    CREATE TABLE IF NOT EXISTS intents(id INTEGER PRIMARY KEY,source TEXT,digest TEXT,path TEXT,stage TEXT,identity TEXT);
     CREATE TABLE IF NOT EXISTS moves(id INTEGER PRIMARY KEY,source TEXT,digest TEXT,path TEXT,stage TEXT,full INTEGER,state TEXT);
     CREATE TABLE IF NOT EXISTS captures(id INTEGER PRIMARY KEY,path TEXT,game TEXT, captured_at INTEGER DEFAULT(unixepoch()));
     CREATE TABLE IF NOT EXISTS tags(clip_id INTEGER,tag TEXT,PRIMARY KEY(clip_id,tag));
@@ -116,8 +117,16 @@ pub fn copy_numbered(
             && fingerprint(stage.as_file_mut(), full)? == digest,
         "Copy verification failed"
     );
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if let Some(p) = lookup(&tx)? {
+    let gate = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join(".clip-manager.lock"))?;
+    gate.lock()?;
+    // Recover only this library's work while holding its publication lock.
+    journal::recover(db, &dir)?;
+    if let Some(p) = lookup(db)? {
         return Ok(p.into());
     }
     let mut n = next_number(&dir)?;
@@ -126,8 +135,21 @@ pub fn copy_numbered(
             .join(format!("{n:03}"))
             .with_extension(source.extension().unwrap());
         let dest = p.to_str().context("Unsupported destination path")?;
+        db.execute(
+            "INSERT INTO intents(source,digest,path,stage,identity) VALUES (?,?,?,?,?)",
+            params![
+                key,
+                digest,
+                dest,
+                stage.path().to_str().context("Invalid temporary path")?,
+                journal::identity(stage.as_file())?
+            ],
+        )?;
+        let intent = db.last_insert_rowid();
         match stage.persist_noclobber(&p) {
             Ok(_) => {
+                let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                tx.execute("DELETE FROM intents WHERE id=?", [intent])?;
                 tx.execute(
                     "INSERT INTO clips(source,digest,path) VALUES (?,?,?)",
                     params![key, digest, dest],
@@ -140,6 +162,7 @@ pub fn copy_numbered(
                 return Ok(p);
             }
             Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                db.execute("DELETE FROM intents WHERE id=?", [intent])?;
                 stage = e.file;
                 n = n.checked_add(1).context("Number limit reached")?;
             }
@@ -184,4 +207,5 @@ mod tests {
         Ok(())
     }
 }
+pub mod journal;
 pub mod settings;
