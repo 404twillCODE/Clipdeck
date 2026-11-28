@@ -15,7 +15,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: clip-manager
-      - run: cargo install --locked trunk --version 0.21.14
+      - name: Install pinned Trunk binary
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP trunk.zip
+          Invoke-WebRequest https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-x86_64-pc-windows-msvc.zip -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne "CD6AC15B9DAFF0365E5695036791EF2CE3C63F61C014F5A8C532363266E4569C") { throw "Unexpected Trunk checksum" }
+          $tools = Join-Path $env:RUNNER_TEMP clip-tools
+          Expand-Archive $archive $tools
+          $tools >> $env:GITHUB_PATH
       - run: npm install -g @tauri-apps/cli@2
       - shell: pwsh
         run: ./clip-manager/build.ps1 -Tauri tauri.cmd
@@ -24,3 +32,4 @@ jobs:
           name: Clip-Manager-Windows
           path: clip-manager/release/*.exe
           if-no-files-found: error
+

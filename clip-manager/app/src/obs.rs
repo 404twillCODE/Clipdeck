@@ -7,9 +7,11 @@ pub async fn connect_obs(
     host: String,
     password: String,
 ) -> Result<String, String> {
-    let client = obws::Client::connect(&host, 4455, Some(&password))
+    let client = clip_obs::connect(&host, 4455, &password)
         .await
         .map_err(|e| e.to_string())?;
+    let client = std::sync::Arc::new(client);
+    *app.state::<Session>().client.lock().unwrap() = Some(client.clone());
     let mut events = client.events().map_err(|e| e.to_string())?;
     let keeper = app.clone();
     let state = keeper.state::<Session>();
@@ -29,7 +31,12 @@ pub async fn connect_obs(
                     ..
                 } => path.into(),
                 ObsEvent::CustomEvent(v) => {
-                    if let Some(name) = v.get("clipManagerGame").and_then(|v| v.as_str()) {
+                    if let Some(name) = v
+                        .get("eventData")
+                        .unwrap_or(&v)
+                        .get("clipManagerGame")
+                        .and_then(|v| v.as_str())
+                    {
                         game = name.chars().take(128).collect();
                     }
                     continue;
@@ -56,4 +63,34 @@ pub async fn connect_obs(
         }
     }));
     Ok("Connected to OBS.".into())
+}
+
+#[tauri::command]
+pub async fn replay(state: State<'_, Session>, save: bool) -> Result<String, String> {
+    let client = state
+        .client
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or("Connect to OBS first")?;
+    let enabled = client
+        .replay_buffer()
+        .status()
+        .await
+        .map_err(|e| e.to_string())?;
+    if save {
+        if !enabled {
+            return Err("Start the replay buffer in OBS first.".into());
+        }
+        client
+            .replay_buffer()
+            .save()
+            .await
+            .map_err(|e| e.to_string())?;
+        return Ok("Replay requested.".into());
+    }
+    Ok(format!(
+        "OBS connected. Replay buffer {}.",
+        if enabled { "on" } else { "off" }
+    ))
 }

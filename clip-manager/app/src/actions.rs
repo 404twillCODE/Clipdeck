@@ -187,5 +187,77 @@ pub async fn manage(
 }
 #[tauri::command]
 pub fn undo(state: State<Session>) -> Result<String, String> {
-    (||->Result<String>{let root=library::root(&state)?;let mut db=clip_core::open_db(&state.data.join("library.sqlite"))?;let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;let (op,id,kind,original,result):(i64,i64,String,String,String)=tx.query_row("SELECT id,clip,kind,original,result FROM history WHERE undone=0 AND instr(original,?)=1 ORDER BY id DESC LIMIT 1",[format!("{}\\",root.display())],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).context("No operation to undo")?;let dest=PathBuf::from(&original);ensure!(dest.parent().context("Missing parent")?.canonicalize()?.starts_with(root)&&!dest.exists(),"Original path is occupied or unavailable");if kind=="rename"{let raw:String=tx.query_row("SELECT path FROM clips WHERE id=?",[id],|r|r.get(0))?;let p=PathBuf::from(raw).canonicalize()?;ensure!(p==Path::new(&result),"Clip moved since rename");rename_without_replace(&p,&dest)?;tx.execute("UPDATE clips SET path=? WHERE id=?",params![original,id])?;}else{let entry=trash::os_limited::list()?.into_iter().find(|t|t.id==std::ffi::OsStr::new(&result)&&t.original_path()==dunce::simplified(&dest)).context("Item no longer in Recycle Bin")?;trash::os_limited::restore_all([entry])?;}tx.execute("UPDATE history SET undone=1 WHERE id=?",[op])?;tx.commit()?;Ok(format!("Undid {kind}."))})().map_err(|e|e.to_string())
+    undo_in(
+        &state.data,
+        &library::root(&state).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())
+}
+fn undo_in(data: &Path, root: &Path) -> Result<String> {
+    let mut db = clip_core::open_db(&data.join("library.sqlite"))?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let (op,id,kind,original,result):(i64,i64,String,String,String)=tx.query_row(
+        "SELECT id,clip,kind,original,result FROM history WHERE undone=0 AND instr(original,?)=1 ORDER BY id DESC LIMIT 1",
+        [format!("{}\\",root.display())],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).context("No operation to undo")?;
+    let dest = PathBuf::from(&original);
+    ensure!(
+        dest.parent()
+            .context("Missing parent")?
+            .canonicalize()?
+            .starts_with(root)
+            && !dest.exists(),
+        "Original path is occupied or unavailable"
+    );
+    match kind.as_str() {
+        "rename" => {
+            let raw: String =
+                tx.query_row("SELECT path FROM clips WHERE id=?", [id], |r| r.get(0))?;
+            let p = PathBuf::from(raw).canonicalize()?;
+            ensure!(
+                p.starts_with(root) && p == Path::new(&result),
+                "Clip moved since rename"
+            );
+            rename_without_replace(&p, &dest)?;
+            tx.execute("UPDATE clips SET path=? WHERE id=?", params![original, id])?;
+        }
+        "recycle" => {
+            let item = trash::os_limited::list()?
+                .into_iter()
+                .find(|t| {
+                    t.id == std::ffi::OsStr::new(&result)
+                        && t.original_path() == dunce::simplified(&dest)
+                })
+                .context("Item no longer in Recycle Bin")?;
+            trash::os_limited::restore_all([item])?;
+        }
+        _ => anyhow::bail!("Unsupported operation"),
+    }
+    tx.execute("UPDATE history SET undone=1 WHERE id=?", [op])?;
+    tx.commit()?;
+    Ok(format!("Undid {kind}."))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn undo_rename_and_recycle_exact_fixture() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().canonicalize()?;
+        let p = root.join("fixture.mp4");
+        fs::write(&p, b"fixture")?;
+        let db = clip_core::open_db(&root.join("library.sqlite"))?;
+        db.execute(
+            "INSERT INTO clips(source,path,digest) VALUES (?1,?1,'fixture')",
+            [p.to_str()],
+        )?;
+        let id = db.last_insert_rowid();
+        apply(&root, &p, id, "rename", "renamed", "")?;
+        undo_in(&root, &root)?;
+        ensure!(p.exists(), "Rename undo failed");
+        apply(&root, &p, id, "recycle", "", "")?;
+        ensure!(!p.exists(), "Still in library");
+        undo_in(&root, &root)?;
+        assert_eq!(fs::read(p)?, b"fixture");
+        Ok(())
+    }
 }

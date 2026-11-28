@@ -22,6 +22,21 @@ fn App() -> impl IntoView {
     ));
     let (host, set_host) = signal(String::from("127.0.0.1"));
     let (password, set_password) = signal(String::new());
+    let replay = move |save: bool| {
+        #[derive(serde::Serialize)]
+        struct Cmd {
+            save: bool,
+        }
+        spawn_local(async move {
+            let v = invoke(
+                "replay",
+                serde_wasm_bindgen::to_value(&Cmd { save }).unwrap(),
+            )
+            .await
+            .unwrap_or_else(|e| e);
+            set_message.set(v.as_string().unwrap_or_default());
+        });
+    };
     let connect = move |_| {
         #[derive(serde::Serialize)]
         struct Login {
@@ -97,7 +112,7 @@ fn App() -> impl IntoView {
             });
         });
     };
-    view! {<main><h1>"Clip Manager"</h1><section><h2>"Capture folders"</h2><label>"Capture sources (one folder per line)"<textarea bind:value=(source,set_source)></textarea></label><label>"Library"<input bind:value=(library,set_library)/></label><details><summary>"Sorting options"</summary><textarea rows="8" bind:value=(options,set_options)></textarea></details><button on:click=move |_|load(true)>"Import old settings"</button><button on:click=move |_| call("preview")>"Preview"</button><button on:click=move |_| call("start")>"Apply and start"</button><button on:click=move |_| call("stop")>"Pause"</button></section><section><h2>"Activity"</h2><button on:click=move |_|call("undo")>"Undo last library action"</button><button on:click=move |_|call("index_library")>"Index existing library"</button><button on:click=move |_|call("recent")>"Recent clips"</button><pre role="status">{message}</pre></section><gallery::Gallery/><details><summary>"Startup and logs"</summary><button on:click=move |_|startup(true)>"Start with Windows"</button><button on:click=move |_|startup(false)>"Disable startup"</button><button on:click=move |_|call("logs")>"View watcher log"</button></details><section><h2>"OBS connection"</h2><label>"Host"<input bind:value=(host,set_host)/></label><label>"Password"<input type="password" bind:value=(password,set_password)/></label><button on:click=connect>"Connect to OBS"</button></section></main>}
+    view! {<main><h1>"Clip Manager"</h1><section><h2>"Capture folders"</h2><label>"Capture sources (one folder per line)"<textarea bind:value=(source,set_source)></textarea></label><label>"Library"<input bind:value=(library,set_library)/></label><details><summary>"Sorting options"</summary><textarea rows="8" bind:value=(options,set_options)></textarea></details><button on:click=move |_|load(true)>"Import old settings"</button><button on:click=move |_| call("preview")>"Preview"</button><button on:click=move |_| call("start")>"Apply and start"</button><button on:click=move |_| call("stop")>"Pause"</button></section><section><h2>"Activity"</h2><button on:click=move |_|call("undo")>"Undo last library action"</button><button on:click=move |_|call("index_library")>"Index existing library"</button><button on:click=move |_|call("overview")>"Storage and history"</button><button on:click=move |_|call("recent")>"Recent clips"</button><pre role="status">{message}</pre></section><gallery::Gallery/><details><summary>"Startup and logs"</summary><button on:click=move |_|startup(true)>"Start with Windows"</button><button on:click=move |_|startup(false)>"Disable startup"</button><button on:click=move |_|call("logs")>"View watcher log"</button></details><section><h2>"OBS connection"</h2><label>"Host"<input bind:value=(host,set_host)/></label><label>"Password"<input type="password" bind:value=(password,set_password)/></label><button on:click=connect>"Connect to OBS"</button><button on:click=move |_|replay(false)>"OBS status"</button><button on:click=move |_|replay(true)>"Save replay"</button></section></main>}
 }
 fn main() {
     leptos::mount::mount_to_body(App);

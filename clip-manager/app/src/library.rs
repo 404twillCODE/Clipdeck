@@ -102,10 +102,15 @@ pub async fn index_library(state: State<'_, Session>) -> Result<String, String> 
                     continue;
                 };
                 let hash = clip_core::fingerprint(&mut f, false)?;
-                added += db.execute(
+                let identity=clip_core::journal::identity(&f)?;
+                let mut matches=db.prepare("SELECT c.id,c.path FROM clips c JOIN identities i ON i.clip=c.id WHERE c.digest=? AND i.file_key=?")?;
+                let missing=matches.query_map(params![hash,identity],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?)))?.collect::<Result<Vec<_>,_>>()?.into_iter().filter(|(_,p)|!Path::new(p).exists()).collect::<Vec<_>>();
+                if let [(id,_)]=missing.as_slice(){db.execute("UPDATE clips SET path=? WHERE id=?",params![path,id])?;continue}
+                let inserted = db.execute(
                     "INSERT OR IGNORE INTO clips(source,path,digest) VALUES (?1,?1,?2)",
                     params![path, hash],
                 )?;
+                if inserted>0{db.execute("INSERT INTO identities(clip,file_key) VALUES (?,?)",params![db.last_insert_rowid(),identity])?;added+=1;}
             }
         }
         Ok(format!("Indexed {added} existing videos."))
@@ -113,4 +118,16 @@ pub async fn index_library(state: State<'_, Session>) -> Result<String, String> 
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn overview(state: State<'_, Session>) -> Result<String, String> {
+    let root = root(&state).map_err(|e| e.to_string())?;
+    let dbpath = state.data.join("library.sqlite");
+    tauri::async_runtime::spawn_blocking(move||->Result<String>{let db=clip_core::open_db(&dbpath)?;
+let mut rows=db.prepare("SELECT path FROM clips WHERE instr(path,?)=1")?;let mut bytes=0;let mut count=0;let mut missing=0;
+for p in rows.query_map([format!("{}\\",root.display())],|r|r.get::<_,String>(0))?{match fs::metadata(p?){Ok(m)=>{count+=1;bytes+=m.len()},Err(_)=>missing+=1}}
+let mut history=db.prepare("SELECT kind,original,undone FROM history WHERE instr(original,?)=1 ORDER BY id DESC LIMIT 12")?;
+let events=history.query_map([format!("{}\\",root.display())],|r|Ok(format!("{} {}{}",r.get::<_,String>(0)?,r.get::<_,String>(1)?,if r.get::<_,bool>(2)?{" (undone)"}else{""})))?.collect::<Result<Vec<_>,_>>()?;
+Ok(format!("{count} videos · {:.2} GiB · {missing} unavailable\n{}",bytes as f64/1073741824.0,events.join("\n"))) }).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())
 }

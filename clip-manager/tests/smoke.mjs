@@ -6,7 +6,7 @@ const target=await until(async()=> (await(await fetch("http://127.0.0.1:"+port+"
 const ws=new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject});
 const pending=new Map();let next=0;
-ws.onmessage=e=>{const message=JSON.parse(e.data);if(message.id)pending.get(message.id)?.(message);};
+ws.onmessage=e=>{const message=JSON.parse(e.data);if(["Log.entryAdded","Runtime.exceptionThrown"].includes(message.method)) console.error(JSON.stringify(message.params).slice(0,1600));if(message.id)pending.get(message.id)?.(message);};
 function send(method,params){const id=++next;return new Promise(resolve=>{pending.set(id,m=>{pending.delete(id);resolve(m)});ws.send(JSON.stringify({method,params,id}));});}
 async function evaluate(expression){const m=await send("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true});if(m.result?.exceptionDetails)throw Error(m.result.exceptionDetails.exception?.description||m.result.exceptionDetails.text);return m.result?.result?.value;}
 const click=label=>evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent==="+JSON.stringify(label)+").click()");
@@ -22,7 +22,7 @@ try {
  await until(()=>evaluate("document.querySelector('video')?.readyState>=1"),"Metadata");
  await evaluate("document.querySelector('video').currentTime=1");
  assert(await until(()=>evaluate("document.querySelector('video').currentTime>=0.9 && !document.querySelector('video').seeking"),"Video seek"));
- await click("Copy to Vault").catch(()=>{}); // No Vault is configured in this fixture.
  await click("Pause");console.log("UI smoke passed: preview, watcher copy, gallery, playback and seek.");
 } finally {ws.close();}
+
 

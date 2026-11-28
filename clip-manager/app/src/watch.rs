@@ -267,6 +267,38 @@ fn monitor(
                 fs::create_dir_all(&d)?;
                 let dest =
                     clip_core::copy_named(&mut db, &p, &d, profile.options.full_hash, &pattern)?;
+                if profile
+                    .options
+                    .extra
+                    .get("auto_remux")
+                    .and_then(Value::as_bool)
+                    == Some(true)
+                    && p.extension().is_some_and(|s| s.eq_ignore_ascii_case("mkv"))
+                {
+                    let raw = dest.to_string_lossy();
+                    let done: bool = db.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM renditions WHERE original=?)",
+                        [raw.as_ref()],
+                        |r| r.get(0),
+                    )?;
+                    if !done {
+                        let message = edit::render(
+                            &probe.with_file_name("ffmpeg.exe"),
+                            &dest,
+                            dest.parent().context("Missing folder")?,
+                            0.0,
+                            0.0,
+                            "remux",
+                        )?;
+                        db.execute(
+                            "INSERT OR IGNORE INTO renditions VALUES (?,?)",
+                            rusqlite::params![
+                                raw,
+                                message.strip_prefix("Saved ").unwrap_or(&message)
+                            ],
+                        )?;
+                    }
+                }
                 desktop::sorted(app, &dest);
                 if profile.options.move_files {
                     clip_core::journal::finish_move(&p, &dest, profile.options.full_hash)?;

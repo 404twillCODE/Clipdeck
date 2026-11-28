@@ -1,6 +1,19 @@
 use super::*;
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
+static QUEUE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+static CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PROGRESS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[tauri::command]
+pub fn export_status(cancel: bool) -> String {
+    if cancel {
+        CANCEL.store(true, std::sync::atomic::Ordering::Release);
+    }
+    format!(
+        "Processed {:.1} seconds",
+        PROGRESS.load(std::sync::atomic::Ordering::Acquire) as f64 / 1000000.0
+    )
+}
 #[tauri::command]
 pub async fn export_clip(
     app: tauri::AppHandle,
@@ -10,6 +23,9 @@ pub async fn export_clip(
     end: f64,
     mode: String,
 ) -> Result<String, String> {
+    let _permit = QUEUE.acquire().await.map_err(|e| e.to_string())?;
+    CANCEL.store(false, std::sync::atomic::Ordering::Release);
+    PROGRESS.store(0, std::sync::atomic::Ordering::Release);
     let input = library::selected(&state, id).map_err(|e| e.to_string())?;
     let dir = library::root(&state).map_err(|e| e.to_string())?;
     let ffmpeg = app
@@ -22,7 +38,7 @@ pub async fn export_clip(
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("{e:#}"))
 }
-fn render(
+pub(crate) fn render(
     ffmpeg: &Path,
     input: &Path,
     dir: &Path,
@@ -31,7 +47,10 @@ fn render(
     mode: &str,
 ) -> Result<String> {
     ensure!(
-        matches!(mode, "trim" | "precise" | "remux"),
+        matches!(
+            mode,
+            "trim" | "precise" | "remux" | "vertical" | "gif" | "webm"
+        ),
         "Unsupported export mode"
     );
     ensure!(
@@ -43,7 +62,16 @@ fn render(
         .suffix(".partial")
         .tempfile_in(dir)?
         .into_temp_path();
-    let encoders: &[&str] = if mode == "precise" {
+    let container = match mode {
+        "gif" => "gif",
+        "webm" => "webm",
+        _ => "mp4",
+    };
+    let encoders: &[&str] = if mode == "gif" {
+        &["gif"]
+    } else if mode == "webm" {
+        &["libaom-av1"]
+    } else if matches!(mode, "precise" | "vertical") {
         &["h264_nvenc", "h264_amf", "h264_qsv", "libopenh264"]
     } else {
         &["copy"]
@@ -63,33 +91,76 @@ fn render(
         }
         cmd.args(["-protocol_whitelist", "file,pipe", "-i"])
             .arg(input);
-        if mode == "precise" {
+        if !matches!(mode, "trim" | "remux") {
             cmd.args(["-ss", &start.to_string()]);
         }
         if mode != "remux" {
             cmd.args(["-t", &(end - start).to_string()]);
         }
-        cmd.args([
-            "-map",
-            "0:v:0",
-            "-map",
-            "0:a?",
-            "-c:v",
-            encoder,
-            "-c:a",
-            if mode == "precise" { "aac" } else { "copy" },
-            "-movflags",
-            "+faststart",
-            "-f",
-            "mp4",
-        ])
-        .arg(&stage);
-        let out = cmd.output().context("Could not launch bundled FFmpeg")?;
-        if !out.status.success() {
-            last = String::from_utf8_lossy(&out.stderr)
-                .chars()
-                .take(1200)
-                .collect();
+        cmd.args(["-map", "0:v:0", "-c:v", encoder]);
+        if mode == "gif" {
+            cmd.args(["-an", "-vf", "fps=12,scale=480:-2"]);
+        } else {
+            cmd.args([
+                "-map",
+                "0:a?",
+                "-c:a",
+                match mode {
+                    "precise" | "vertical" => "aac",
+                    "webm" => "libopus",
+                    _ => "copy",
+                },
+            ]);
+        }
+        if mode == "vertical" {
+            cmd.args([
+                "-vf",
+                "crop=min(iw\\,ih*9/16):min(ih\\,iw*16/9),scale=720:1280",
+            ]);
+        }
+        if mode == "webm" {
+            cmd.args(["-cpu-used", "8"]);
+        }
+        if container == "mp4" {
+            cmd.args(["-movflags", "+faststart"]);
+        }
+        cmd.args(["-progress", "pipe:1", "-f", container])
+            .arg(&stage);
+        use std::io::{BufRead, Read, Seek};
+        let mut errors = tempfile::tempfile()?;
+        cmd.stdout(Stdio::piped()).stderr(errors.try_clone()?);
+        let mut child = cmd.spawn().context("Could not launch bundled FFmpeg")?;
+        let stream = child.stdout.take().unwrap();
+        let reader = thread::spawn(move || {
+            for line in std::io::BufReader::new(stream)
+                .lines()
+                .map_while(Result::ok)
+            {
+                if let Some(n) = line
+                    .strip_prefix("out_time_us=")
+                    .and_then(|t| t.parse().ok())
+                {
+                    PROGRESS.store(n, std::sync::atomic::Ordering::Release);
+                }
+            }
+        });
+        let status = loop {
+            if CANCEL.load(std::sync::atomic::Ordering::Acquire) {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                anyhow::bail!("Export cancelled");
+            }
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            thread::sleep(Duration::from_millis(150));
+        };
+        let _ = reader.join();
+        if !status.success() {
+            errors.rewind()?;
+            last.clear();
+            errors.take(1600).read_to_string(&mut last)?;
             continue;
         }
         let stem = input.file_stem().unwrap_or_default().to_string_lossy();
@@ -102,7 +173,7 @@ fn render(
             } else {
                 format!(" ({index})")
             };
-            let path = dir.join(format!("{name}{suffix}.mp4"));
+            let path = dir.join(format!("{name}{suffix}.{container}"));
             match temp.persist_noclobber(&path) {
                 Ok(()) => return Ok(format!("Saved {}", path.display())),
                 Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {

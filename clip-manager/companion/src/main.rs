@@ -94,7 +94,7 @@ async fn main() -> Result<()> {
     });
     let mut last_game = String::new();
     loop {
-        match obws::Client::connect(host.trim(), 4455, Some(&pass)).await {
+        match clip_obs::connect(host.trim(), 4455, &pass).await {
             Ok(client) => {
                 println!("Connected. Alt+Shift+F10 saves a replay.");
                 loop {

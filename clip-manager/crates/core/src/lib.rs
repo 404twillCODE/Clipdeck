@@ -58,6 +58,8 @@ pub fn open_db(path: &Path) -> Result<Connection> {
     CREATE TABLE IF NOT EXISTS intents(id INTEGER PRIMARY KEY,source TEXT,digest TEXT,path TEXT,stage TEXT,identity TEXT);
     CREATE TABLE IF NOT EXISTS moves(id INTEGER PRIMARY KEY,source TEXT,digest TEXT,path TEXT,stage TEXT,full INTEGER,state TEXT);
     CREATE TABLE IF NOT EXISTS captures(id INTEGER PRIMARY KEY,path TEXT,game TEXT, captured_at INTEGER DEFAULT(unixepoch()));
+    CREATE TABLE IF NOT EXISTS identities(clip INTEGER PRIMARY KEY, file_key TEXT);
+    CREATE TABLE IF NOT EXISTS renditions(original TEXT PRIMARY KEY,path TEXT);
     CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY,clip INTEGER,kind TEXT,original TEXT,result TEXT,undone INTEGER DEFAULT 0);
     CREATE TABLE IF NOT EXISTS tags(clip_id INTEGER,tag TEXT,PRIMARY KEY(clip_id,tag));
     CREATE TABLE IF NOT EXISTS markers(id INTEGER PRIMARY KEY,clip_id INTEGER,time_ms INTEGER,label TEXT);")?;
@@ -107,7 +109,12 @@ pub fn copy_named(
     let dir = dir.canonicalize()?;
     separate(source.parent().context("Missing parent")?, &dir)?;
     let mut input = exclusive(&source)?;
-    let digest = fingerprint(&mut input, full)?;
+    let digest = fingerprint(&mut input, false)?;
+    let verify_digest = if full {
+        fingerprint(&mut input, true)?
+    } else {
+        digest.clone()
+    };
     let key = source.to_str().context("Unsupported source path")?;
     let lookup = |db: &Connection| -> rusqlite::Result<Option<String>> {
         db.query_row(
@@ -129,7 +136,7 @@ pub fn copy_named(
     stage.as_file().sync_all()?;
     ensure!(
         stage.as_file().metadata()?.len() == input.metadata()?.len()
-            && fingerprint(stage.as_file_mut(), full)? == digest,
+            && fingerprint(stage.as_file_mut(), full)? == verify_digest,
         "Copy verification failed"
     );
     let gate = File::options()
@@ -170,12 +177,16 @@ pub fn copy_named(
         )?;
         let intent = db.last_insert_rowid();
         match stage.persist_noclobber(&p) {
-            Ok(_) => {
+            Ok(published) => {
                 let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 tx.execute("DELETE FROM intents WHERE id=?", [intent])?;
                 tx.execute(
                     "INSERT INTO clips(source,digest,path) VALUES (?,?,?)",
                     params![key, digest, dest],
+                )?;
+                tx.execute(
+                    "INSERT INTO identities(clip,file_key) VALUES (?,?)",
+                    params![tx.last_insert_rowid(), journal::identity(&published)?],
                 )?;
                 tx.execute(
                     "INSERT INTO moves(source,digest,path,full,state) VALUES (?,?,?,?,'copied')",

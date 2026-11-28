@@ -18,6 +18,7 @@ use std::{
 };
 use tauri::{Manager, State};
 struct Session {
+    client: Mutex<Option<std::sync::Arc<obws::Client>>>,
     obs: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     data: PathBuf,
     preview: Mutex<Option<clip_core::profile::Profile>>,
@@ -72,6 +73,7 @@ fn main() {
             };
             fs::create_dir_all(&data)?;
             app.manage(Session {
+                client: Mutex::new(None),
                 obs: Mutex::new(None),
                 data,
                 preview: Mutex::new(None),
@@ -104,10 +106,13 @@ fn main() {
             actions::manage,
             actions::undo,
             library::browse,
+            library::overview,
             library::playback,
             library::favorite,
             library::index_library,
             edit::export_clip,
+            edit::export_status,
+            obs::replay,
             obs::connect_obs
         ])
         .run(tauri::generate_context!())
