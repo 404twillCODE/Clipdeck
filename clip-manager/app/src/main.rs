@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod library;
 use anyhow::{ensure, Context, Result};
 use notify::{RecursiveMode, Watcher};
 use std::{
@@ -172,7 +173,16 @@ fn main() {
                 .build(app)?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![preview, start, stop, recent])
+        .invoke_handler(tauri::generate_handler![
+            preview,
+            start,
+            stop,
+            recent,
+            library::browse,
+            library::playback,
+            library::favorite,
+            library::index_library
+        ])
         .run(tauri::generate_context!())
         .expect("Could not start Clip Manager");
 }

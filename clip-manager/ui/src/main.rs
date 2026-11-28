@@ -1,3 +1,4 @@
+mod gallery;
 use leptos::prelude::*;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
@@ -32,7 +33,7 @@ fn App() -> impl IntoView {
             });
         });
     };
-    view! {<main><h1>"Clip Manager"</h1><section><h2>"Capture folders"</h2><label>"Capture source"<input bind:value=(source,set_source)/></label><label>"Library"<input bind:value=(library,set_library)/></label><button on:click=move |_| call("preview")>"Preview"</button><button on:click=move |_| call("start")>"Start copying"</button><button on:click=move |_| call("stop")>"Pause"</button></section><section><h2>"Activity"</h2><button on:click=move |_|call("recent")>"Recent clips"</button><pre role="status">{message}</pre></section></main>}
+    view! {<main><h1>"Clip Manager"</h1><section><h2>"Capture folders"</h2><label>"Capture source"<input bind:value=(source,set_source)/></label><label>"Library"<input bind:value=(library,set_library)/></label><button on:click=move |_| call("preview")>"Preview"</button><button on:click=move |_| call("start")>"Start copying"</button><button on:click=move |_| call("stop")>"Pause"</button></section><section><h2>"Activity"</h2><button on:click=move |_|call("index_library")>"Index existing library"</button><button on:click=move |_|call("recent")>"Recent clips"</button><pre role="status">{message}</pre></section><gallery::Gallery/></main>}
 }
 fn main() {
     leptos::mount::mount_to_body(App);

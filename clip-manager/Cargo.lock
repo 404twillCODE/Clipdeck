@@ -598,8 +598,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clip-core",
+ "dunce",
  "notify",
  "rusqlite",
+ "serde",
  "serde_json",
  "tauri",
  "tauri-build",
