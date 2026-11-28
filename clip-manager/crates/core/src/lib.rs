@@ -1,0 +1,185 @@
+use anyhow::{ensure, Context, Result};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use std::os::windows::fs::OpenOptionsExt;
+use std::{
+    fs::{self, File},
+    io::{Read, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use tempfile::Builder;
+
+pub fn exclusive(path: &Path) -> std::io::Result<File> {
+    File::options().read(true).share_mode(0).open(path)
+}
+pub fn video(path: &Path) -> bool {
+    path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
+        matches!(
+            s.to_ascii_lowercase().as_str(),
+            "mp4" | "mkv" | "mov" | "m4v" | "avi" | "ts" | "webm"
+        )
+    })
+}
+pub fn separate(a: &Path, b: &Path) -> Result<()> {
+    let a = a.canonicalize()?.to_string_lossy().to_lowercase();
+    let b = b.canonicalize()?.to_string_lossy().to_lowercase();
+    ensure!(
+        !Path::new(&a).starts_with(&b) && !Path::new(&b).starts_with(&a),
+        "Source and destination overlap"
+    );
+    Ok(())
+}
+pub fn fingerprint(f: &mut File, full: bool) -> Result<String> {
+    let size = f.metadata()?.len();
+    let mut hash = blake3::Hasher::new();
+    hash.update(&size.to_le_bytes());
+    f.rewind()?;
+    if full {
+        std::io::copy(f, &mut hash)?;
+    } else {
+        const SAMPLE: u64 = 65536;
+        for pos in [
+            0,
+            size.saturating_sub(SAMPLE) / 2,
+            size.saturating_sub(SAMPLE),
+        ] {
+            f.seek(SeekFrom::Start(pos))?;
+            std::io::copy(&mut f.take(SAMPLE), &mut hash)?;
+        }
+    }
+    f.rewind()?;
+    Ok(hash.finalize().to_hex().to_string())
+}
+pub fn open_db(path: &Path) -> Result<Connection> {
+    let db = Connection::open(path)?;
+    db.busy_timeout(Duration::from_secs(30))?;
+    db.execute_batch("PRAGMA journal_mode=WAL;
+    CREATE TABLE IF NOT EXISTS clips(id INTEGER PRIMARY KEY,source TEXT NOT NULL,digest TEXT NOT NULL,path TEXT NOT NULL, favorite INTEGER DEFAULT 0,vault_path TEXT, UNIQUE(source,digest));
+    CREATE TABLE IF NOT EXISTS moves(id INTEGER PRIMARY KEY,source TEXT,digest TEXT,path TEXT,stage TEXT,full INTEGER,state TEXT);
+    CREATE TABLE IF NOT EXISTS tags(clip_id INTEGER,tag TEXT,PRIMARY KEY(clip_id,tag));
+    CREATE TABLE IF NOT EXISTS markers(id INTEGER PRIMARY KEY,clip_id INTEGER,time_ms INTEGER,label TEXT);")?;
+    Ok(db)
+}
+fn next_number(dir: &Path) -> Result<u64> {
+    let mut largest = 0;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let p = entry.path();
+        if entry.file_type()?.is_file() && video(&p) {
+            if let Some(n) = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .filter(|s| s.len() >= 3 && s.bytes().all(|c| c.is_ascii_digit()))
+                .and_then(|s| s.parse::<u64>().ok())
+            {
+                largest = largest.max(n);
+            }
+        }
+    }
+    largest.checked_add(1).context("Number limit reached")
+}
+/// Stage with a non-video extension, verify, then publish without replacement.
+pub fn copy_numbered(
+    db: &mut Connection,
+    source: &Path,
+    dir: &Path,
+    full: bool,
+) -> Result<PathBuf> {
+    ensure!(video(source), "Unsupported recording extension");
+    let source = source.canonicalize()?;
+    let dir = dir.canonicalize()?;
+    separate(source.parent().context("Missing parent")?, &dir)?;
+    let mut input = exclusive(&source)?;
+    let digest = fingerprint(&mut input, full)?;
+    let key = source.to_str().context("Unsupported source path")?;
+    let lookup = |db: &Connection| -> rusqlite::Result<Option<String>> {
+        db.query_row(
+            "SELECT path FROM clips WHERE source=? AND digest=?",
+            params![key, digest],
+            |r| r.get(0),
+        )
+        .optional()
+    };
+    if let Some(p) = lookup(db)? {
+        return Ok(p.into());
+    }
+    let mut stage = Builder::new()
+        .prefix(".clip-manager-")
+        .suffix(".partial")
+        .tempfile_in(&dir)?;
+    std::io::copy(&mut input, stage.as_file_mut())?;
+    stage.flush()?;
+    stage.as_file().sync_all()?;
+    ensure!(
+        stage.as_file().metadata()?.len() == input.metadata()?.len()
+            && fingerprint(stage.as_file_mut(), full)? == digest,
+        "Copy verification failed"
+    );
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if let Some(p) = lookup(&tx)? {
+        return Ok(p.into());
+    }
+    let mut n = next_number(&dir)?;
+    loop {
+        let p = dir
+            .join(format!("{n:03}"))
+            .with_extension(source.extension().unwrap());
+        let dest = p.to_str().context("Unsupported destination path")?;
+        match stage.persist_noclobber(&p) {
+            Ok(_) => {
+                tx.execute(
+                    "INSERT INTO clips(source,digest,path) VALUES (?,?,?)",
+                    params![key, digest, dest],
+                )?;
+                tx.execute(
+                    "INSERT INTO moves(source,digest,path,full,state) VALUES (?,?,?,?,'copied')",
+                    params![key, digest, dest, full],
+                )?;
+                tx.commit()?;
+                return Ok(p);
+            }
+            Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                stage = e.file;
+                n = n.checked_add(1).context("Number limit reached")?;
+            }
+            Err(e) => return Err(e.error.into()),
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn copies_once_and_numbers_only_videos() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let a = temp.path().join("source");
+        let b = temp.path().join("library");
+        fs::create_dir(&a)?;
+        fs::create_dir(&b)?;
+        fs::create_dir(b.join("The Vault"))?;
+        fs::write(b.join("999.txt"), "ignore")?;
+        let mut db = open_db(&temp.path().join("test.sqlite"))?;
+        let file = a.join("test.mp4");
+        fs::write(&file, b"first")?;
+        let first = copy_numbered(&mut db, &file, &b, false)?;
+        assert_eq!(first.file_name().unwrap(), "001.mp4");
+        assert_eq!(first, copy_numbered(&mut db, &file, &b, false)?);
+        fs::write(&file, b"second")?;
+        assert_eq!(
+            copy_numbered(&mut db, &file, &b, false)?
+                .file_name()
+                .unwrap(),
+            "002.mp4"
+        );
+        assert_eq!(fs::read(first)?, b"first");
+        Ok(())
+    }
+    #[test]
+    fn writer_blocks_processing() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let p = dir.path().join("live.mp4");
+        let _writer = File::create(&p)?;
+        assert!(exclusive(&p).is_err());
+        Ok(())
+    }
+}
