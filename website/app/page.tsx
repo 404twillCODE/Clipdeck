@@ -1,6 +1,6 @@
 import Image from "next/image";
 import RulePlayground from "../components/RulePlayground";
-import { assetPath, DOWNLOAD_URL, REPOSITORY } from "../lib/paths";
+import { assetPath, REPOSITORY } from "../lib/paths";
 
 const features = [
   { number: "01", title: "Two folders. A fresh start.", text: "Choose where recordings arrive and where your library should live. Quick setup builds the category folders for you.", icon: "folder" },
@@ -32,16 +32,16 @@ export default function HomePage() {
     <header className="site-header"><nav className="container navigation" aria-label="Main navigation">
       <a href="#" className="brand" aria-label="OBS File Sorter home"><Mark/><span>OBS File Sorter</span></a>
       <div className="nav-links"><a href="#how-it-works">How it works</a><a href="#your-rules">Your rules</a><a href="#help">Help</a></div>
-      <a className="button button-small" href={DOWNLOAD_URL} download><Arrow/> Download <span className="nav-platform">for Windows</span></a>
+      <a className="button button-small" href={REPOSITORY}><Arrow/> View project</a>
     </nav></header>
     <main id="main">
       <section className="hero container">
         <div className="hero-copy"><span className="eyebrow"><span className="status-dot"/> BUILT FOR YOUR RECORDING WORKFLOW</span>
           <h1>Your recordings.<br/><span>Finally organized.</span></h1>
           <p className="hero-description">Keep the highlights. Find the full sessions.<br className="desktop-break"/> Give every recording a place, with rules that fit you.</p>
-          <div className="hero-actions"><a href={DOWNLOAD_URL} download className="button button-primary"><Arrow/>Download for Windows</a><a href="#how-it-works" className="text-link">See how it works <span aria-hidden="true">↗</span></a></div>
-          <p className="download-meta">Windows 10 / 11 · x64 · Portable ZIP</p>
-          <div className="hero-facts"><span><span aria-hidden="true">✓</span> Free to download</span><span><span aria-hidden="true">✓</span> Files stay local</span><span><span aria-hidden="true">✓</span> Review before sorting</span></div>
+          <div className="hero-actions"><a href={REPOSITORY} className="button button-primary"><Arrow/>View project</a><a href="#how-it-works" className="text-link">See how it works <span aria-hidden="true">↗</span></a></div>
+          <p className="download-meta">Archived Windows edition · Rust successor in development</p>
+          <div className="hero-facts"><span><span aria-hidden="true">✓</span> Archived version</span><span><span aria-hidden="true">✓</span> Files stay local</span><span><span aria-hidden="true">✓</span> Review before sorting</span></div>
         </div>
         <div className="hero-visual"><div className="visual-topline"><span className="micro">A LITTLE ORDER. A LOT MORE ROOM.</span><span className="visual-label">WINDOWS APP</span></div>
           <div className="app-preview"><Image src={assetPath("media/workspace.png")} alt="OBS File Sorter workspace showing example recordings, their categories, and the action to organize them." width={1280} height={820} priority sizes="(max-width: 900px) 100vw, 720px"/></div>
@@ -53,10 +53,10 @@ export default function HomePage() {
         <div className="feature-grid">{features.map((feature) => <article className="feature" key={feature.number}><div className="feature-top"><FeatureIcon kind={feature.icon}/><span>{feature.number}</span></div><h3>{feature.title}</h3><p>{feature.text}</p></article>)}</div>
         <div className="setup-strip"><div><span className="micro">GUIDED SETUP, BUILT IN</span><p>Choose your folders. Pick a layout.<br/><strong>Preview your files before anything changes.</strong></p></div><div className="setup-flow"><span>01 <b>Folders</b></span><i aria-hidden="true">→</i><span>02 <b>Rules</b></span><i aria-hidden="true">→</i><span>03 <b>Review</b></span></div></div>
       </section>
-      <section className="rules-section" id="your-rules"><div className="container rules-layout"><div className="rules-copy"><span className="eyebrow">YOUR FILES DON’T ALL LOOK THE SAME</span><h2>So your rules<br/>shouldn’t have to.</h2><p>Start with one category, split clips from sessions, or keep vertical and replay recordings separate.</p><p>Then choose your own keywords and destinations. The first matching rule wins.</p><a href={DOWNLOAD_URL} download className="text-link">Make room for your workflow <span aria-hidden="true">↗</span></a><div className="quiet-note"><span aria-hidden="true">↳</span> Keep original names. Add date folders. Copy or move. You choose.</div></div><RulePlayground/></div></section>
+      <section className="rules-section" id="your-rules"><div className="container rules-layout"><div className="rules-copy"><span className="eyebrow">YOUR FILES DON’T ALL LOOK THE SAME</span><h2>So your rules<br/>shouldn’t have to.</h2><p>Start with one category, split clips from sessions, or keep vertical and replay recordings separate.</p><p>Then choose your own keywords and destinations. The first matching rule wins.</p><a href={REPOSITORY} className="text-link">Make room for your workflow <span aria-hidden="true">↗</span></a><div className="quiet-note"><span aria-hidden="true">↳</span> Keep original names. Add date folders. Copy or move. You choose.</div></div><RulePlayground/></div></section>
       <section className="section container" id="inside"><div className="section-heading"><div><span className="eyebrow">LESS GUESSING</span><h2>Know where each clip goes.</h2></div><p>Examples when you set up.<br/>Real destinations when you review.</p></div><div className="screenshot-grid"><figure><div className="screenshot-frame"><Image src={assetPath("media/presets.png")} alt="The setup assistant offers three starter layouts and shows how example filenames match their categories." width={1280} height={820} sizes="(max-width: 700px) 100vw, 600px"/></div><figcaption><strong>A starting point that makes sense.</strong><span>Pick a preset and try your keywords.</span></figcaption></figure><figure><div className="screenshot-frame"><Image src={assetPath("media/rule-editor.png")} alt="The guided rule editor explains category names, keywords, destinations, and provides a live filename test." width={1280} height={820} sizes="(max-width: 700px) 100vw, 600px"/></div><figcaption><strong>Your next rule, without the guesswork.</strong><span>A name, a match, and a destination.</span></figcaption></figure></div></section>
       <section className="help-section container" id="help"><div><span className="eyebrow">GOOD TO KNOW</span><h2>A few answers<br/>before you start.</h2><a className="text-link" href={`${REPOSITORY}/issues`}>Have another question? <span aria-hidden="true">↗</span></a></div><div className="faq-list">{faqs.map((faq) => <details key={faq.question}><summary>{faq.question}<span aria-hidden="true">+</span></summary><p>{faq.answer}</p></details>)}</div></section>
-      <section className="download-section container" id="download"><div className="download-panel"><div><span className="eyebrow">READY FOR YOUR NEXT RECORDING</span><h2>A cleaner library<br/>starts with two folders.</h2><p>Download. Extract the whole ZIP. Open <strong>OBS File Sorter.exe</strong>.</p><p className="fine-print">Windows x64. Python and .NET are bundled. Keep the app’s accompanying folders together.</p></div><div className="download-panel-action"><a href={DOWNLOAD_URL} download className="button button-primary"><Arrow/>Download for Windows</a><span>Portable ZIP · no separate runtime setup</span><a href={assetPath("download/SHA256.txt")} className="checksum">Download checksum</a></div></div></section>
+      <section className="download-section container" id="download"><h2>Windows edition archive</h2><p>The Rust clip manager is in development.</p><a href={REPOSITORY}>Follow development on GitHub</a></section>
     </main>
     <footer className="site-footer container"><a href="#" className="brand"><Mark/><span>OBS File Sorter</span></a><p>A place for every recording.</p><div><a href={REPOSITORY}>Source on GitHub ↗</a><a href={`${REPOSITORY}/releases`}>Previous releases ↗</a></div></footer>
   </>;

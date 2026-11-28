@@ -5,3 +5,8 @@ release/
 website/public/download/
 *.log
 .DS_Store
+
+/dist/
+/old/build/
+/old/python-tkinter/build/
+/clip-manager/target/

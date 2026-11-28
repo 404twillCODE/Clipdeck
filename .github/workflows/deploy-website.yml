@@ -3,7 +3,7 @@ name: Deploy website to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['website/**', 'windows/**', '.github/workflows/deploy-website.yml']
+    paths: ['website/**', '.github/workflows/deploy-website.yml']
   workflow_dispatch:
 
 permissions:
@@ -16,28 +16,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  windows-download:
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.x'
-      - name: Build tested app, download, and screenshots
-        shell: pwsh
-        run: ./windows/prepare-website.ps1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: website-app-assets
-          path: |
-            website/public/download/
-            website/public/media/
-          if-no-files-found: error
-          retention-days: 7
-
   build:
-    needs: windows-download
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,10 +25,6 @@ jobs:
           node-version: '20'
           cache: npm
           cache-dependency-path: website/package-lock.json
-      - uses: actions/download-artifact@v4
-        with:
-          name: website-app-assets
-          path: website/public
       - name: Install website dependencies
         working-directory: website
         run: npm ci
