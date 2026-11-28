@@ -39,7 +39,8 @@
         "headerImage": "icons/header.bmp",
         "sidebarImage": "icons/sidebar.bmp",
         "installerIcon": "icons/icon.ico",
-        "installerHooks": "windows/installer-hooks.nsh"
+        "installerHooks": "windows/installer-hooks.nsh",
+        "installMode": "perMachine"
       }
     }
   }

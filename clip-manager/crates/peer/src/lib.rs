@@ -1,0 +1,168 @@
+use anyhow::{ensure, Context, Result};
+use snow::{Builder, TransportState};
+use std::{
+    fs,
+    io::{Read, Write},
+    net::{Ipv4Addr, TcpStream, UdpSocket},
+    path::Path,
+    time::Duration,
+};
+
+pub const PORT: u16 = 39741;
+const PROTOCOL: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
+const DISCOVER: &[u8] = b"SpliceWren discovery 1";
+pub fn local_name() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".into())
+}
+
+pub fn private_addresses() -> Result<Vec<Ipv4Addr>> {
+    use std::os::windows::process::CommandExt;
+    let output=std::process::Command::new("powershell.exe").creation_flags(0x08000000)
+ .args(["-NoProfile","-NonInteractive","-Command","Get-NetConnectionProfile -NetworkCategory Private | ForEach-Object { (Get-NetIPAddress -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4).IPAddress }"]).output()?;
+    ensure!(
+        output.status.success(),
+        "Could not read Windows network profiles"
+    );
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|l| l.trim().parse().ok())
+        .collect())
+}
+pub fn reply(socket: UdpSocket) -> Result<()> {
+    loop {
+        let mut buf = [0; 256];
+        let (n, peer) = socket.recv_from(&mut buf)?;
+        if &buf[..n] == DISCOVER {
+            socket.send_to(format!("SpliceWren/1 {}", local_name()).as_bytes(), peer)?;
+        }
+    }
+}
+pub fn discover(ip: Ipv4Addr) -> Result<Vec<(Ipv4Addr, String)>> {
+    let socket = UdpSocket::bind((ip, 0))?;
+    socket.set_broadcast(true)?;
+    socket.set_read_timeout(Some(Duration::from_millis(900)))?;
+    socket.send_to(DISCOVER, (Ipv4Addr::BROADCAST, PORT))?;
+    let start = std::time::Instant::now();
+    let mut peers = Vec::new();
+    while start.elapsed() < Duration::from_secs(2) {
+        let mut data = [0; 256];
+        let Ok((size, from)) = socket.recv_from(&mut data) else {
+            break;
+        };
+        if let std::net::IpAddr::V4(addr) = from.ip() {
+            if let Some(name) = std::str::from_utf8(&data[..size])
+                .ok()
+                .and_then(|s| s.strip_prefix("SpliceWren/1 "))
+            {
+                peers.push((
+                    addr,
+                    name.chars()
+                        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+                        .take(63)
+                        .collect(),
+                ));
+            }
+        }
+    }
+    peers.sort();
+    peers.dedup();
+    Ok(peers)
+}
+fn persist(dir: &Path, name: &str, data: &[u8]) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    let mut f = tempfile::NamedTempFile::new_in(dir)?;
+    f.write_all(data)?;
+    f.as_file().sync_all()?;
+    f.persist_noclobber(dir.join(name))?;
+    Ok(())
+}
+fn packet(s: &mut TcpStream) -> Result<Vec<u8>> {
+    let mut n = [0; 2];
+    s.read_exact(&mut n)?;
+    let size = u16::from_be_bytes(n) as usize;
+    ensure!(size > 0 && size <= 2048, "Invalid peer packet");
+    let mut buf = vec![0; size];
+    s.read_exact(&mut buf)?;
+    Ok(buf)
+}
+fn send(s: &mut TcpStream, data: &[u8]) -> Result<()> {
+    s.write_all(&(data.len() as u16).to_be_bytes())?;
+    s.write_all(data)?;
+    Ok(())
+}
+pub struct Channel {
+    socket: TcpStream,
+    noise: TransportState,
+}
+impl Channel {
+    pub fn write(&mut self, data: &[u8]) -> Result<()> {
+        let mut b = [0; 2048];
+        let n = self.noise.write_message(data, &mut b)?;
+        send(&mut self.socket, &b[..n])
+    }
+    pub fn read(&mut self) -> Result<Vec<u8>> {
+        let data = packet(&mut self.socket)?;
+        let mut out = [0; 2048];
+        let n = self.noise.read_message(&data, &mut out)?;
+        Ok(out[..n].to_vec())
+    }
+}
+pub fn pair(
+    mut socket: TcpStream,
+    dir: &Path,
+    initiator: bool,
+    approve: impl FnOnce(&str) -> bool,
+) -> Result<Channel> {
+    socket.set_read_timeout(Some(Duration::from_secs(120)))?;
+    socket.set_write_timeout(Some(Duration::from_secs(8)))?;
+    let builder = Builder::new(PROTOCOL.parse()?);
+    let path = dir.join("identity.key");
+    if !path.exists() {
+        let key = builder.generate_keypair()?;
+        persist(dir, "identity.key", &key.private)?;
+    }
+    let key = fs::read(path)?;
+    let builder = builder.local_private_key(&key);
+    let mut state = if initiator {
+        builder.build_initiator()?
+    } else {
+        builder.build_responder()?
+    };
+    let mut buf = [0; 2048];
+    while !state.is_handshake_finished() {
+        if state.is_my_turn() {
+            let size = state.write_message(&[], &mut buf)?;
+            send(&mut socket, &buf[..size])?;
+        } else {
+            state.read_message(&packet(&mut socket)?, &mut buf)?;
+        }
+    }
+    let remote = state
+        .get_remote_static()
+        .context("Missing peer identity")?
+        .to_vec();
+    let hash = state.get_handshake_hash();
+    let code = u32::from_be_bytes(hash[..4].try_into()?) % 1_000_000;
+    let trusted = dir.join("trusted.peer");
+    let known = match fs::read(&trusted) {
+        Ok(old) => {
+            ensure!(old == remote, "The peer identity changed");
+            true
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e.into()),
+    };
+    let mut chan = Channel {
+        socket,
+        noise: state.into_transport_mode()?,
+    };
+    ensure!(known || approve(&format!("{code:06}")), "Pairing declined");
+    chan.write(b"approved")?;
+    ensure!(chan.read()? == b"approved", "Peer did not approve");
+    if !known {
+        persist(dir, "trusted.peer", &remote)?;
+    }
+    chan.socket
+        .set_read_timeout(Some(Duration::from_secs(75)))?;
+    Ok(chan)
+}

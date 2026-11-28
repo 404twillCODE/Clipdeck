@@ -1,9 +1,14 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use anyhow::{ensure, Context, Result};
 use std::{
-    io::{self, Write},
-    sync::OnceLock,
+    net::{SocketAddr, TcpStream},
+    path::PathBuf,
+    sync::{
+        mpsc::{channel, Receiver, RecvTimeoutError, Sender},
+        Arc, Mutex, OnceLock,
+    },
+    time::Duration,
 };
-use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HWND},
     System::Threading::*,
@@ -13,7 +18,7 @@ enum Action {
     Game(String),
     Save,
 }
-static EVENTS: OnceLock<UnboundedSender<Action>> = OnceLock::new();
+static EVENTS: OnceLock<Sender<Action>> = OnceLock::new();
 unsafe extern "system" fn foreground(
     _: HWINEVENTHOOK,
     _: u32,
@@ -78,50 +83,122 @@ fn observe() -> Result<()> {
     }
     Ok(())
 }
-#[tokio::main]
-async fn main() -> Result<()> {
-    print!("Streaming PC hostname or IP: ");
-    io::stdout().flush()?;
-    let mut host = String::new();
-    io::stdin().read_line(&mut host)?;
-    let pass = rpassword::prompt_password("OBS WebSocket password: ")?;
-    let (tx, mut rx) = unbounded_channel();
-    EVENTS.set(tx).ok().context("Already started")?;
-    std::thread::spawn(|| {
-        if let Err(e) = observe() {
-            eprintln!("{e}");
-        }
-    });
-    let mut last_game = String::new();
-    loop {
-        match clip_obs::connect(host.trim(), 4455, &pass).await {
-            Ok(client) => {
-                println!("Connected. Alt+Shift+F10 saves a replay.");
-                loop {
-                    let action = rx.recv().await.context("Foreground observer stopped")?;
-                    let result = match action {
-                        Action::Game(game) => {
-                            last_game = game;
-                            client
-                                .general()
-                                .broadcast_custom_event(
-                                    &serde_json::json!({"clipManagerGame":last_game}),
-                                )
-                                .await
-                        }
-                        Action::Save => {
-                            println!("Saving replay for {last_game}");
-                            client.replay_buffer().save().await
-                        }
-                    };
-                    if let Err(e) = result {
-                        eprintln!("{e}");
-                        break;
-                    }
-                }
-            }
-            Err(e) => eprintln!("Connection failed: {e}"),
-        }
-        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+
+fn connect(data: &std::path::Path, state: &Mutex<String>) -> Result<splice_peer::Channel> {
+    let addresses = splice_peer::private_addresses()?;
+    ensure!(
+        !addresses.is_empty(),
+        "Set your home network to Private in Windows Settings"
+    );
+    let mut peers = Vec::new();
+    for ip in &addresses {
+        peers.extend(splice_peer::discover(*ip)?);
     }
+    if let Ok(addr) = std::fs::read_to_string(data.join("streaming-pc.txt")) {
+        if let Ok(ip) = addr.trim().parse() {
+            peers.push((ip, "Streaming PC".into()));
+        }
+    }
+    for (ip, name) in peers {
+        let addr = SocketAddr::from((ip, splice_peer::PORT));
+        let Ok(socket) = TcpStream::connect_timeout(&addr, Duration::from_secs(3)) else {
+            continue;
+        };
+        ensure!(
+            addresses
+                .iter()
+                .any(|ip| std::net::IpAddr::V4(*ip) == socket.local_addr().unwrap().ip()),
+            "Connection is outside your Private network"
+        );
+        let chan = splice_peer::pair(socket, data, true, |code| {
+            rfd::MessageDialog::new()
+                .set_title("Pair streaming PC")
+                .set_description(format!("Does {name} show this code?\n\n{code}"))
+                .set_buttons(rfd::MessageButtons::YesNo)
+                .show()
+                == rfd::MessageDialogResult::Yes
+        })?;
+        std::fs::write(data.join("streaming-pc.txt"), ip.to_string())?;
+        *state.lock().unwrap() = format!("Connected to {name} ({ip})");
+        return Ok(chan);
+    }
+    anyhow::bail!("Waiting for the streaming PC. Open Settings and choose Discover gaming PC.")
+}
+fn relay(rx: Receiver<Action>, state: Arc<Mutex<String>>, data: PathBuf) {
+    loop {
+        let result = (|| -> Result<()> {
+            let mut chan = connect(&data, &state)?;
+            let mut current = clip_core::events::foreground_game().unwrap_or_default();
+            chan.write(format!("game:{current}").as_bytes())?;
+            chan.read()?;
+            loop {
+                let payload = match rx.recv_timeout(Duration::from_secs(30)) {
+                    Ok(Action::Game(game)) => {
+                        current = game;
+                        format!("game:{current}")
+                    }
+                    Ok(Action::Save) => "save".into(),
+                    Err(RecvTimeoutError::Timeout) => "ping".into(),
+                    Err(RecvTimeoutError::Disconnected) => anyhow::bail!("Observer stopped"),
+                };
+                chan.write(payload.as_bytes())?;
+                chan.read()?;
+            }
+        })();
+        if let Err(e) = result {
+            *state.lock().unwrap() = e.to_string();
+        }
+        std::thread::sleep(Duration::from_secs(8));
+        while rx.try_recv().is_ok() {}
+    }
+}
+fn main() -> Result<()> {
+    use tray_icon::{
+        menu::{Menu, MenuEvent, MenuItem},
+        TrayIconBuilder,
+    };
+    let data =
+        PathBuf::from(std::env::var_os("LOCALAPPDATA").context("Missing local data folder")?)
+            .join("dev.404twill.splicewren.companion");
+    let state = Arc::new(Mutex::new(String::from("Looking for streaming PCs")));
+    let (tx, rx) = channel();
+    EVENTS.set(tx.clone()).ok().context("Already running")?;
+    let live = state.clone();
+    std::thread::spawn(move || relay(rx, live, data));
+    std::thread::spawn(observe);
+    let menu = Menu::new();
+    let status = MenuItem::with_id("status", "Connection status", true, None);
+    let save = MenuItem::with_id("save", "Save replay", true, None);
+    let quit = MenuItem::with_id("quit", "Quit", true, None);
+    menu.append_items(&[&status, &save, &quit])?;
+    let img = image::load_from_memory(include_bytes!("../../app/icons/tray-dark-ready.png"))?
+        .into_rgba8();
+    let icon = tray_icon::Icon::from_rgba(img.into_raw(), 32, 32)?;
+    let _tray = TrayIconBuilder::new()
+        .with_menu(Box::new(menu))
+        .with_tooltip("SpliceWren Companion")
+        .with_icon(icon)
+        .build()?;
+    MenuEvent::set_event_handler(Some(move |ev: MenuEvent| match ev.id.as_ref() {
+        "status" => {
+            let msg = state.lock().unwrap().clone();
+            rfd::MessageDialog::new()
+                .set_title("SpliceWren Companion")
+                .set_description(msg)
+                .show();
+        }
+        "save" => {
+            let _ = tx.send(Action::Save);
+        }
+        "quit" => unsafe { PostQuitMessage(0) },
+        _ => {}
+    }));
+    unsafe {
+        let mut msg = std::mem::zeroed();
+        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    Ok(())
 }

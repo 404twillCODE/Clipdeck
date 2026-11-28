@@ -1,0 +1,9 @@
+[package]
+name="splice-peer"
+version="0.1.0"
+edition="2021"
+[dependencies]
+anyhow="1"
+snow="0.9"
+tempfile="3"
+serde_json="1"

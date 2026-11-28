@@ -54,7 +54,14 @@ pub async fn connect_obs(
                         rusqlite::params![
                             path.to_string_lossy(),
                             if game.is_empty() {
-                                clip_core::events::foreground_game().unwrap_or_default()
+                                {
+                                    let companion = s.peer.game.lock().unwrap().clone();
+                                    if companion.is_empty() {
+                                        clip_core::events::foreground_game().unwrap_or_default()
+                                    } else {
+                                        companion
+                                    }
+                                }
                             } else {
                                 game.clone()
                             }

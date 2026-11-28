@@ -4,6 +4,7 @@ mod desktop;
 mod edit;
 mod library;
 mod obs;
+mod peer;
 mod retention;
 mod thumbnail;
 mod tracks;
@@ -20,6 +21,7 @@ use std::{
 };
 use tauri::{Manager, State};
 struct Session {
+    peer: peer::Service,
     retention: Mutex<Option<Vec<retention::Candidate>>>,
     client: Mutex<Option<std::sync::Arc<obws::Client>>>,
     obs: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
@@ -81,7 +83,9 @@ fn main() {
                 }
             };
             fs::create_dir_all(&data)?;
+            let paired = data.join("peer/trusted.peer").is_file();
             app.manage(Session {
+                peer: Default::default(),
                 retention: Mutex::new(None),
                 client: Mutex::new(None),
                 obs: Mutex::new(None),
@@ -90,6 +94,9 @@ fn main() {
                 worker: Mutex::new(None),
             });
             desktop::tray(app)?;
+            if paired {
+                peer::enable(app.handle().clone());
+            }
             {
                 let state = app.state::<Session>();
                 let cfg = clip_core::settings::load(&state.data);
@@ -127,6 +134,8 @@ fn main() {
             library::index_library,
             edit::export_clip,
             edit::export_status,
+            peer::enable,
+            peer::status,
             obs::replay,
             obs::connect_obs
         ])

@@ -62,6 +62,13 @@ Section "Uninstall"
  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SpliceWren Companion"
  Delete "$DESKTOP\SpliceWren Companion.lnk"
  Delete "$SMPROGRAMS\SpliceWren Companion.lnk"
+ IfSilent keep_data
+ MessageBox MB_YESNO|MB_DEFBUTTON1 "Keep your companion pairing data?" IDYES keep_data
+ Delete "$LOCALAPPDATA\dev.404twill.splicewren.companion\trusted.peer"
+ Delete "$LOCALAPPDATA\dev.404twill.splicewren.companion\identity.key"
+ Delete "$LOCALAPPDATA\dev.404twill.splicewren.companion\streaming-pc.txt"
+ RMDir "$LOCALAPPDATA\dev.404twill.splicewren.companion"
+ keep_data:
  Delete "$INSTDIR\clip-companion.exe"
  Delete "$INSTDIR\Uninstall.exe"
  RMDir "$INSTDIR"
