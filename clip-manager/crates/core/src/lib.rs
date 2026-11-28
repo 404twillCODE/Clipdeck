@@ -55,6 +55,7 @@ pub fn open_db(path: &Path) -> Result<Connection> {
     db.busy_timeout(Duration::from_secs(30))?;
     db.execute_batch("PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS clips(id INTEGER PRIMARY KEY,source TEXT NOT NULL,digest TEXT NOT NULL,path TEXT NOT NULL, favorite INTEGER DEFAULT 0,vault_path TEXT, UNIQUE(source,digest));
+    CREATE TABLE IF NOT EXISTS details(clip INTEGER PRIMARY KEY,day TEXT,game TEXT,duration INTEGER);
     CREATE TABLE IF NOT EXISTS intents(id INTEGER PRIMARY KEY,source TEXT,digest TEXT,path TEXT,stage TEXT,identity TEXT);
     CREATE TABLE IF NOT EXISTS moves(id INTEGER PRIMARY KEY,source TEXT,digest TEXT,path TEXT,stage TEXT,full INTEGER,state TEXT);
     CREATE TABLE IF NOT EXISTS restored_sources(source TEXT,digest TEXT,PRIMARY KEY(source,digest));
@@ -62,6 +63,7 @@ pub fn open_db(path: &Path) -> Result<Connection> {
     CREATE TABLE IF NOT EXISTS identities(clip INTEGER PRIMARY KEY, file_key TEXT);
     CREATE TABLE IF NOT EXISTS renditions(original TEXT PRIMARY KEY,path TEXT);
     CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY,clip INTEGER,kind TEXT,original TEXT,result TEXT,undone INTEGER DEFAULT 0);
+    CREATE INDEX IF NOT EXISTS history_clip_kind ON history(clip,kind,undone);
     CREATE TABLE IF NOT EXISTS tags(clip_id INTEGER,tag TEXT,PRIMARY KEY(clip_id,tag));
     CREATE TABLE IF NOT EXISTS markers(id INTEGER PRIMARY KEY,clip_id INTEGER,time_ms INTEGER,label TEXT);")?;
     Ok(db)

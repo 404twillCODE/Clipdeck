@@ -187,7 +187,17 @@ pub fn category(
     let cat = if height > width || lower.contains("vertical") {
         "Vertical clips"
     } else if lower.contains("replay")
-        || lower.contains("highlight")
+        || [
+            "highlight",
+            "instant replay",
+            "gameclip",
+            "medalclip",
+            "-clip-",
+            "outplayed",
+            "backtrack",
+        ]
+        .iter()
+        .any(|token| lower.contains(token))
         || (duration > 0.0 && duration <= opts.clip_seconds as f64)
     {
         "Clips"

@@ -13,7 +13,7 @@ try {
     Push-Location app
     try { & $Tauri build --bundles nsis } finally { Pop-Location }
     New-Item -ItemType Directory -Force release | Out-Null
-    Copy-Item target/release/bundle/nsis/*.exe release/
+    Copy-Item target/release/bundle/nsis/SpliceWren*.exe release/
     cargo build -p clip-companion --release --locked
     & "$env:LOCALAPPDATA/tauri/NSIS/makensis.exe" companion/installer.nsi
 } finally { Pop-Location }

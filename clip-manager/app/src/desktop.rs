@@ -1,6 +1,31 @@
 use super::*;
 use tauri::{menu::MenuBuilder, AppHandle};
 use tauri_plugin_notification::NotificationExt;
+pub fn update_icon(app: &AppHandle, mode: &str) {
+    if let Some(tray) = app.tray_by_id("main") {
+        if let Some(icon) = tray_icon(mode) {
+            let _ = tray.set_icon(Some(icon));
+        }
+    }
+}
+fn tray_icon(mode: &str) -> Option<tauri::image::Image<'static>> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let light = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|k| k.get_value::<u32, _>("SystemUsesLightTheme"))
+        .unwrap_or(0)
+        != 0;
+    let bytes: &[u8] = match (light, mode) {
+        (true, "paused") => include_bytes!("../icons/tray-light-paused.png"),
+        (false, "paused") => include_bytes!("../icons/tray-dark-paused.png"),
+        (true, "error") => include_bytes!("../icons/tray-light-error.png"),
+        (false, "error") => include_bytes!("../icons/tray-dark-error.png"),
+        (true, _) => include_bytes!("../icons/tray-light-ready.png"),
+        (false, _) => include_bytes!("../icons/tray-dark-ready.png"),
+    };
+    let rgba = image::load_from_memory(bytes).ok()?.into_rgba8();
+    Some(tauri::image::Image::new_owned(rgba.into_raw(), 32, 32))
+}
 pub fn tray(app: &tauri::App) -> tauri::Result<()> {
     let menu = MenuBuilder::new(app)
         .text("open", "Open SpliceWren")
@@ -8,8 +33,8 @@ pub fn tray(app: &tauri::App) -> tauri::Result<()> {
         .separator()
         .text("quit", "Quit")
         .build()?;
-    tauri::tray::TrayIconBuilder::new()
-        .icon(app.default_window_icon().unwrap().clone())
+    tauri::tray::TrayIconBuilder::with_id("main")
+        .icon(tray_icon("paused").unwrap_or_else(|| app.default_window_icon().unwrap().clone()))
         .tooltip("SpliceWren")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -20,7 +45,7 @@ pub fn tray(app: &tauri::App) -> tauri::Result<()> {
                 }
             }
             "pause" => {
-                super::stop(app.state::<Session>());
+                super::stop(app.clone(), app.state::<Session>());
             }
             "quit" => app.exit(0),
             _ => {}
@@ -54,6 +79,10 @@ pub fn startup(enable: bool) -> Result<String, String> {
     .map_err(|e| e.to_string())
 }
 pub fn sorted(app: &AppHandle, p: &Path) {
+    notify_state(app);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.eval("window.dispatchEvent(new Event('librarychange'))");
+    }
     let _ = app
         .notification()
         .builder()
@@ -89,5 +118,87 @@ pub fn record(data: &Path, message: &str) {
     }
     if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(log) {
         let _ = writeln!(file, "{} {}", chrono::Local::now().to_rfc3339(), message);
+    }
+}
+
+pub fn notify_state(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.eval("window.dispatchEvent(new Event('splicestate'))");
+    }
+}
+#[tauri::command]
+pub fn health(app: AppHandle, state: State<Session>) -> Vec<String> {
+    let watching = state.worker.lock().unwrap().is_some();
+    let connected = state.client.lock().unwrap().is_some();
+    let latest = clip_core::open_db(&state.data.join("library.sqlite"))
+        .ok()
+        .and_then(|db| {
+            db.query_row("SELECT path FROM clips ORDER BY id DESC LIMIT 1", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .ok()
+        })
+        .and_then(|p| {
+            Path::new(&p)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+        });
+    vec![
+        if watching {
+            "Watching"
+        } else {
+            "Watcher paused"
+        }
+        .into(),
+        if connected {
+            "OBS connected"
+        } else {
+            "OBS offline"
+        }
+        .into(),
+        super::peer::status(app),
+        latest.unwrap_or_else(|| "No recent clip".into()),
+    ]
+}
+
+#[tauri::command]
+pub fn capture_folders() -> Vec<String> {
+    let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
+        return Vec::new();
+    };
+    [
+        "Videos/Captures",
+        "Videos/Radeon ReLive",
+        "Videos/Medal/Clips",
+        "Videos/Overwolf/Outplayed",
+        "Videos/NVIDIA",
+        "Videos/ShadowPlay",
+        "Videos/OBS",
+    ]
+    .iter()
+    .map(|relative| home.join(relative))
+    .filter(|p| p.is_dir())
+    .map(|p| p.display().to_string())
+    .collect()
+}
+
+#[cfg(test)]
+mod packaging_tests {
+    #[test]
+    fn installer_choices_match_the_desktop_defaults() {
+        let main = include_str!("../windows/installer-hooks.nsh");
+        for option in ["MB_DEFBUTTON2", "profile=private", "remoteip=LocalSubnet"] {
+            assert!(main.contains(option));
+        }
+        let companion = include_str!("../../companion/installer.nsi");
+        for option in [
+            "MUI_PAGE_FINISH",
+            "MUI_FINISHPAGE_RUN",
+            "Create desktop shortcut",
+            "Start with Windows",
+            "NSD_Check",
+        ] {
+            assert!(companion.contains(option));
+        }
     }
 }

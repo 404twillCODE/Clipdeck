@@ -23,6 +23,7 @@ fn message(app: &tauri::AppHandle, text: String) {
     let state = app.state::<Session>();
     desktop::record(&state.data, &text);
     *state.peer.message.lock().unwrap() = text;
+    desktop::notify_state(app);
 }
 #[tauri::command]
 pub fn enable(app: tauri::AppHandle) -> String {

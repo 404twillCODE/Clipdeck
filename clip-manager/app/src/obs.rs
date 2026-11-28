@@ -12,6 +12,7 @@ pub async fn connect_obs(
         .map_err(|e| e.to_string())?;
     let client = std::sync::Arc::new(client);
     *app.state::<Session>().client.lock().unwrap() = Some(client.clone());
+    desktop::notify_state(&app);
     let initial_events = client.events().map_err(|e| e.to_string())?;
     let keeper = app.clone();
     let state = keeper.state::<Session>();
@@ -74,15 +75,18 @@ pub async fn connect_obs(
                 &app.state::<Session>().data,
                 "OBS disconnected. Reconnecting.",
             );
+            desktop::notify_state(&app);
             game.clear();
             loop {
-                tokio::time::sleep(Duration::from_secs(5)).await;
-                if let Ok(next) = clip_obs::connect(&host, 4455, &password).await {
+                let next =
+                    clip_obs::reconnect(&host, 4455, &password, Duration::from_secs(5)).await;
+                {
                     if let Ok(stream) = next.events() {
                         events = stream;
                         *app.state::<Session>().client.lock().unwrap() =
                             Some(std::sync::Arc::new(next));
                         desktop::record(&app.state::<Session>().data, "Reconnected to OBS");
+                        desktop::notify_state(&app);
                         break;
                     }
                 }

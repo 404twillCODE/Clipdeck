@@ -286,7 +286,7 @@ fn undo_in(data: &Path, root: &Path) -> Result<String> {
                 params![source, digest],
             )?;
             tx.execute("DELETE FROM identities WHERE clip=?", [id])?;
-            tx.execute("DELETE FROM clips WHERE id=?", [id])?;
+            tx.execute("UPDATE clips SET path=source WHERE id=?", [id])?;
         }
         "vault" => {
             let (copy, identity, digest): (PathBuf, String, String) =

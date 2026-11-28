@@ -96,7 +96,7 @@ fn connect(data: &std::path::Path, state: &Mutex<String>) -> Result<splice_peer:
     }
     if let Ok(addr) = std::fs::read_to_string(data.join("streaming-pc.txt")) {
         if let Ok(ip) = addr.trim().parse() {
-            peers.push((ip, "Streaming PC".into()));
+            peers.insert(0, (ip, "Streaming PC".into()));
         }
     }
     for (ip, name) in peers {
@@ -110,6 +110,7 @@ fn connect(data: &std::path::Path, state: &Mutex<String>) -> Result<splice_peer:
                 .any(|ip| std::net::IpAddr::V4(*ip) == socket.local_addr().unwrap().ip()),
             "Connection is outside your Private network"
         );
+        *state.lock().unwrap() = format!("Pairing with {name} ({ip})");
         let chan = splice_peer::pair(socket, data, true, |code| {
             rfd::MessageDialog::new()
                 .set_title("Pair streaming PC")
@@ -163,6 +164,20 @@ fn main() -> Result<()> {
     let state = Arc::new(Mutex::new(String::from("Looking for streaming PCs")));
     let (tx, rx) = channel();
     EVENTS.set(tx.clone()).ok().context("Already running")?;
+    std::fs::create_dir_all(&data)?;
+    use std::os::windows::fs::OpenOptionsExt;
+    let _instance = match std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(data.join("instance.lock"))
+    {
+        Ok(lock) => lock,
+        Err(e) if e.raw_os_error() == Some(32) => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    let address_file = data.join("streaming-pc.txt");
     let live = state.clone();
     std::thread::spawn(move || relay(rx, live, data));
     std::thread::spawn(observe);
@@ -170,7 +185,8 @@ fn main() -> Result<()> {
     let status = MenuItem::with_id("status", "Connection status", true, None);
     let save = MenuItem::with_id("save", "Save replay", true, None);
     let quit = MenuItem::with_id("quit", "Quit", true, None);
-    menu.append_items(&[&status, &save, &quit])?;
+    let manual = MenuItem::with_id("manual", "Advanced: streaming PC address", true, None);
+    menu.append_items(&[&status, &save, &manual, &quit])?;
     let img = image::load_from_memory(include_bytes!("../../app/icons/tray-dark-ready.png"))?
         .into_rgba8();
     let icon = tray_icon::Icon::from_rgba(img.into_raw(), 32, 32)?;
@@ -180,6 +196,15 @@ fn main() -> Result<()> {
         .with_icon(icon)
         .build()?;
     MenuEvent::set_event_handler(Some(move |ev: MenuEvent| match ev.id.as_ref() {
+        "manual" => {
+            let _ = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&address_file);
+            let _ = std::process::Command::new("notepad.exe")
+                .arg(&address_file)
+                .spawn();
+        }
         "status" => {
             let msg = state.lock().unwrap().clone();
             rfd::MessageDialog::new()

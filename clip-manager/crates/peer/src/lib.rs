@@ -38,10 +38,13 @@ pub fn reply(socket: UdpSocket) -> Result<()> {
     }
 }
 pub fn discover(ip: Ipv4Addr) -> Result<Vec<(Ipv4Addr, String)>> {
+    discover_at(ip, (Ipv4Addr::BROADCAST, PORT))
+}
+pub fn discover_at(ip: Ipv4Addr, target: (Ipv4Addr, u16)) -> Result<Vec<(Ipv4Addr, String)>> {
     let socket = UdpSocket::bind((ip, 0))?;
     socket.set_broadcast(true)?;
     socket.set_read_timeout(Some(Duration::from_millis(900)))?;
-    socket.send_to(DISCOVER, (Ipv4Addr::BROADCAST, PORT))?;
+    socket.send_to(DISCOVER, target)?;
     let start = std::time::Instant::now();
     let mut peers = Vec::new();
     while start.elapsed() < Duration::from_secs(2) {

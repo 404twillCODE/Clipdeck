@@ -728,13 +728,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clip-core",
- "clip-obs",
  "image",
- "obws",
  "rfd",
- "serde_json",
  "splice-peer",
- "tokio",
  "tray-icon",
  "windows-sys 0.61.2",
 ]
@@ -758,6 +754,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "blake3",
  "chrono",
  "clip-core",
  "clip-media",
@@ -767,6 +764,7 @@ dependencies = [
  "drag",
  "dunce",
  "futures-util",
+ "image",
  "obws",
  "rfd",
  "rusqlite",

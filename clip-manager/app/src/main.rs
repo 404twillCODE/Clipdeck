@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod actions;
+mod art;
 mod desktop;
 mod edit;
 mod library;
@@ -34,10 +35,12 @@ enum Event {
     Stop,
 }
 #[tauri::command]
-fn stop(state: State<Session>) -> String {
+fn stop(app: tauri::AppHandle, state: State<Session>) -> String {
     if let Some(tx) = state.worker.lock().unwrap().take() {
         let _ = tx.send(Event::Stop);
     }
+    desktop::update_icon(&app, "paused");
+    desktop::notify_state(&app);
     "Pausing after the current scan.".into()
 }
 #[tauri::command]
@@ -114,13 +117,17 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             watch::configuration,
             watch::preview,
+            watch::test_filename,
             watch::start,
             stop,
             recent,
             desktop::logs,
+            desktop::health,
+            art::game_icon,
             retention::retention,
             desktop::startup,
             desktop::pick_folder,
+            desktop::capture_folders,
             thumbnail::thumbnail,
             tracks::track_mix,
             actions::manage,

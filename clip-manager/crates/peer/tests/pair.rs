@@ -10,6 +10,11 @@ fn peer_process() -> Result<()> {
     let Some(addr) = env::var_os("SPLICE_TEST_PEER") else {
         return Ok(());
     };
+    let ip = std::net::Ipv4Addr::LOCALHOST;
+    let port = env::var("SPLICE_TEST_DISCOVERY")?.parse()?;
+    assert!(splice_peer::discover_at(ip, (ip, port))?
+        .iter()
+        .any(|(addr, _)| *addr == ip));
     let dir = PathBuf::from(env::var_os("SPLICE_TEST_DIR").unwrap());
     let mut peer = splice_peer::pair(
         TcpStream::connect(addr.to_str().unwrap())?,
@@ -30,11 +35,15 @@ fn two_processes_confirm_then_reconnect() -> Result<()> {
     let local = tmp.path().join("main");
     let other = tmp.path().join("companion");
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let udp = std::net::UdpSocket::bind(("127.0.0.1", 0))?;
+    let port = udp.local_addr()?.port();
+    std::thread::spawn(move || splice_peer::reply(udp));
     for first in [true, false] {
         let mut child = Command::new(env::current_exe()?)
             .args(["--exact", "peer_process"])
             .env("SPLICE_TEST_PEER", listener.local_addr()?.to_string())
             .env("SPLICE_TEST_DIR", &other)
+            .env("SPLICE_TEST_DISCOVERY", port.to_string())
             .spawn()?;
         let (socket, _) = listener.accept()?;
         let mut displayed = None;

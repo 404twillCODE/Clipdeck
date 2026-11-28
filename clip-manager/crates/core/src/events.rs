@@ -1,7 +1,4 @@
-use std::{
-    path::{Path, PathBuf},
-    time::SystemTime,
-};
+use std::{path::PathBuf, time::SystemTime};
 pub enum CaptureEvent {
     Saved {
         path: PathBuf,
@@ -21,6 +18,11 @@ pub trait Detector: Send + Sync {
     fn observe(&self, event: &CaptureEvent) -> Vec<Moment>;
 }
 pub fn foreground_game() -> Option<String> {
+    foreground_executable()?
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+}
+pub fn foreground_executable() -> Option<PathBuf> {
     use windows_sys::Win32::{
         Foundation::CloseHandle,
         System::Threading::{
@@ -45,8 +47,8 @@ pub fn foreground_game() -> Option<String> {
         if ok == 0 {
             return None;
         }
-        Path::new(&String::from_utf16_lossy(&path[..len as usize]))
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
+        Some(PathBuf::from(String::from_utf16_lossy(
+            &path[..len as usize],
+        )))
     }
 }

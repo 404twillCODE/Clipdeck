@@ -9,8 +9,8 @@ tauri-build= { version = "2", features = [] }
 tauri= {version="2",features= ["tray-icon", "protocol-asset"] }
 tauri-plugin-single-instance="2"
 clip-core= {path="../crates/core"}
-clip-watcher={path="../crates/watcher"}
-clip-media={path="../crates/media"}
+clip-watcher= {path="../crates/watcher"}
+clip-media= {path="../crates/media"}
 anyhow="1"
 rusqlite= {version="0.32",features= ["bundled"] }
 serde_json="1"
@@ -22,7 +22,7 @@ futures-util="0.3"
 obws= {version="0.15",features= ["events"] }
 chrono="0.4"
 trash="5"
-windows-sys= {version="0.61",features= ["Win32_Storage_FileSystem", "Win32_Foundation"] }
+windows-sys= {version="0.61",features= ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Storage_FileSystem", "Win32_Foundation"] }
 base64="0.22"
 tokio= {version="1",features= ["sync"] }
 tauri-plugin-notification="2"
@@ -33,4 +33,6 @@ clip-obs= {path="../crates/obs"}
 rfd="0.15"
 drag="2.1.1"
 
-splice-peer={path="../crates/peer"}
+splice-peer= {path="../crates/peer"}
+image= {version="0.25",default-features=false,features= ["png"] }
+blake3="1"

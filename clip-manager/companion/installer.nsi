@@ -64,6 +64,7 @@ Section "Uninstall"
  Delete "$SMPROGRAMS\SpliceWren Companion.lnk"
  IfSilent keep_data
  MessageBox MB_YESNO|MB_DEFBUTTON1 "Keep your companion pairing data?" IDYES keep_data
+ Delete "$LOCALAPPDATA\dev.404twill.splicewren.companion\instance.lock"
  Delete "$LOCALAPPDATA\dev.404twill.splicewren.companion\trusted.peer"
  Delete "$LOCALAPPDATA\dev.404twill.splicewren.companion\identity.key"
  Delete "$LOCALAPPDATA\dev.404twill.splicewren.companion\streaming-pc.txt"

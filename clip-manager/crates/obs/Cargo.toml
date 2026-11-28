@@ -3,6 +3,7 @@ name="clip-obs"
 version="0.1.0"
 edition="2021"
 [dependencies]
+tokio={version="1",features=["time"]}
 obws={version="0.15",features=["events"]}
 [dev-dependencies]
 tokio={version="1",features=["net","macros","rt","time","sync"]}

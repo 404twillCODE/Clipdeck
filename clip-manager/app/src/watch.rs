@@ -4,12 +4,19 @@ use clip_core::profile::{category, expand, Options, Profile};
 use serde_json::{json, Value};
 
 use std::time::Instant;
+struct Route {
+    dir: PathBuf,
+    name: String,
+    date: String,
+    game: String,
+    seconds: i64,
+}
 fn route(
     profile: &Profile,
     p: &Path,
     probe: &Path,
     db: Option<&rusqlite::Connection>,
-) -> Result<(PathBuf, String)> {
+) -> Result<Route> {
     let name = p
         .file_stem()
         .and_then(|s| s.to_str())
@@ -54,9 +61,9 @@ fn route(
         .filter(|s| clip_core::profile::valid_label(s))
         .or_else(clip_core::events::foreground_game)
         .unwrap_or_else(|| "Unknown game".into());
-    Ok((
+    Ok(Route {
         dir,
-        expand(
+        name: expand(
             &profile.options.template,
             &game,
             &cat,
@@ -64,7 +71,13 @@ fn route(
             &date,
             &time.format("%H-%M-%S").to_string(),
         ),
-    ))
+        seconds: meta["format"]["duration"]
+            .as_str()
+            .and_then(|s| s.parse::<f64>().ok())
+            .unwrap_or_default() as i64,
+        date,
+        game,
+    })
 }
 #[tauri::command]
 pub async fn preview(
@@ -97,7 +110,7 @@ pub async fn preview(
                 lines.push(format!("Processing: {}", p.display()));
                 continue;
             }
-            let (d, name) = route(&plan, p, &probe, None)?;
+            let Route { dir: d, name, .. } = route(&plan, p, &probe, None)?;
             lines.push(format!(
                 "{} → {}.{}",
                 p.display(),
@@ -172,6 +185,8 @@ pub fn start(
         let data = state.data.clone();
         let probe = app.path().resource_dir()?.join("media/ffprobe.exe");
         thread::spawn(move || loop {
+            desktop::update_icon(&app, "ready");
+            desktop::notify_state(&app);
             desktop::record(&data, "Starting capture watcher");
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 monitor(&profile, &probe, &data, &rx, &tx, &app)
@@ -180,6 +195,7 @@ pub fn start(
             match result {
                 Ok(()) => break,
                 Err(e) => {
+                    desktop::update_icon(&app, "error");
                     desktop::record(&data, &format!("Watcher stopped: {e:#}. Retrying."));
                     if matches!(
                         rx.recv_timeout(Duration::from_secs(30)),
@@ -246,7 +262,13 @@ fn monitor(
                         return Ok(());
                     }
                 }
-                let (d, pattern) = route(profile, &p, probe, Some(&db))?;
+                let Route {
+                    dir: d,
+                    name: pattern,
+                    date,
+                    game,
+                    seconds,
+                } = route(profile, &p, probe, Some(&db))?;
                 let mut ancestor = d.as_path();
                 while !ancestor.exists() {
                     ancestor = ancestor.parent().context("Destination unavailable")?;
@@ -258,6 +280,10 @@ fn monitor(
                 fs::create_dir_all(&d)?;
                 let dest =
                     clip_core::copy_named(&mut db, &p, &d, profile.options.full_hash, &pattern)?;
+                if std::env::var_os("CLIP_MANAGER_SMOKE_DATA").is_none() {
+                    super::art::remember(data, &game);
+                }
+                db.execute("INSERT OR IGNORE INTO details(clip,day,game,duration) SELECT id,?,?,? FROM clips WHERE path=?",rusqlite::params![date,game,seconds,dest.to_str()])?;
                 if profile
                     .options
                     .extra
@@ -315,4 +341,10 @@ fn monitor(
             _ => {}
         }
     }
+}
+
+#[tauri::command]
+pub fn test_filename(options: String, name: String) -> Result<String, String> {
+    let rules: Options = serde_json::from_str(&options).map_err(|e| e.to_string())?;
+    Ok(category(&rules, &name, 0, 0, 0.0).0)
 }
