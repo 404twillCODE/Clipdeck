@@ -3,6 +3,7 @@ $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location $PSScriptRoot
 try {
+    $env:NO_COLOR = "true"
     & ./prepare-media.ps1
     Push-Location ui
     try { trunk build --release } finally { Pop-Location }
@@ -13,4 +14,7 @@ try {
     try { & $Tauri build --bundles nsis } finally { Pop-Location }
     New-Item -ItemType Directory -Force release | Out-Null
     Copy-Item target/release/bundle/nsis/*.exe release/
+    cargo build -p clip-companion --release --locked
+    & "$env:LOCALAPPDATA/tauri/NSIS/makensis.exe" companion/installer.nsi
 } finally { Pop-Location }
+

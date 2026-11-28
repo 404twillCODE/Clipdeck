@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod edit;
 mod library;
+mod obs;
 use anyhow::{ensure, Context, Result};
 use notify::{RecursiveMode, Watcher};
 use std::{
@@ -13,6 +14,7 @@ use std::{
 };
 use tauri::{Manager, State};
 struct Session {
+    obs: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
     data: PathBuf,
     preview: Mutex<Option<(PathBuf, PathBuf)>>,
     worker: Mutex<Option<mpsc::Sender<Event>>>,
@@ -163,6 +165,7 @@ fn main() {
             let data = app.path().app_local_data_dir()?;
             fs::create_dir_all(&data)?;
             app.manage(Session {
+                obs: Mutex::new(None),
                 data,
                 preview: Mutex::new(None),
                 worker: Mutex::new(None),
@@ -183,7 +186,8 @@ fn main() {
             library::playback,
             library::favorite,
             library::index_library,
-            edit::export_clip
+            edit::export_clip,
+            obs::connect_obs
         ])
         .run(tauri::generate_context!())
         .expect("Could not start Clip Manager");
