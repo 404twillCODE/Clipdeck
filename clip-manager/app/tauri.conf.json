@@ -1,7 +1,7 @@
 {
-  "productName": "Clip Manager",
+  "productName": "SpliceWren",
   "version": "0.1.0",
-  "identifier": "dev.404twill.clipmanager",
+  "identifier": "dev.404twill.splicewren",
   "build": {
     "frontendDist": "../ui/dist"
   },
@@ -9,7 +9,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Clip Manager",
+        "title": "SpliceWren",
         "dragDropEnabled": false,
         "width": 1080,
         "height": 720

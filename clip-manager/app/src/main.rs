@@ -72,7 +72,11 @@ fn main() {
                     }
                     path
                 }
-                None => app.path().app_local_data_dir()?,
+                None => {
+                    let path = app.path().app_local_data_dir()?;
+                    clip_core::migration::migrate(path.parent().context("Missing data parent")?)?;
+                    path
+                }
             };
             fs::create_dir_all(&data)?;
             app.manage(Session {
@@ -124,5 +128,5 @@ fn main() {
             obs::connect_obs
         ])
         .run(tauri::generate_context!())
-        .expect("Could not start Clip Manager");
+        .expect("Could not start SpliceWren");
 }

@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
-if(Get-Process clip-manager -ErrorAction SilentlyContinue){throw 'Close Clip Manager before running the isolated UI smoke test.'}
+if(Get-Process clip-manager -ErrorAction SilentlyContinue){throw 'Close SpliceWren before running the isolated UI smoke test.'}
 $dir=New-TemporaryFile
 Remove-Item -LiteralPath $dir.FullName
 $root=New-Item -Type Directory -Path $dir.FullName

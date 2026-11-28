@@ -3,14 +3,14 @@ use tauri::{menu::MenuBuilder, AppHandle};
 use tauri_plugin_notification::NotificationExt;
 pub fn tray(app: &tauri::App) -> tauri::Result<()> {
     let menu = MenuBuilder::new(app)
-        .text("open", "Open Clip Manager")
+        .text("open", "Open SpliceWren")
         .text("pause", "Pause sorting")
         .separator()
         .text("quit", "Quit")
         .build()?;
     tauri::tray::TrayIconBuilder::new()
         .icon(app.default_window_icon().unwrap().clone())
-        .tooltip("Clip Manager")
+        .tooltip("SpliceWren")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => {
@@ -36,10 +36,10 @@ pub fn startup(enable: bool) -> Result<String, String> {
             .create_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Run")?;
         if enable {
             key.set_value(
-                "Clip Manager",
+                "SpliceWren",
                 &format!("\"{}\" --autostart", std::env::current_exe()?.display()),
             )?;
-        } else if let Err(e) = key.delete_value("Clip Manager") {
+        } else if let Err(e) = key.delete_value("SpliceWren") {
             if e.kind() != std::io::ErrorKind::NotFound {
                 return Err(e.into());
             }

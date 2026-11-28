@@ -246,3 +246,4 @@ pub mod profile;
 pub mod settings;
 
 pub mod events;
+pub mod migration;

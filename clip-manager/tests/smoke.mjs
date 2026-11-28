@@ -11,7 +11,7 @@ function send(method,params){const id=++next;return new Promise(resolve=>{pendin
 async function evaluate(expression){const m=await send("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true});if(m.result?.exceptionDetails)throw Error(m.result.exceptionDetails.exception?.description||m.result.exceptionDetails.text);return m.result?.result?.value;}
 const click=label=>evaluate("Array.from(document.querySelectorAll('button')).find(b=>b.textContent==="+JSON.stringify(label)+").click()");
 try {
- await until(()=>evaluate("document.querySelector('h1')?.textContent==='Clip Manager'"),"Rust UI mount");
+ await until(()=>evaluate("document.querySelector('h1')?.textContent==='SpliceWren'"),"Rust UI mount");
  await evaluate("(()=>{let s=document.querySelector('textarea'),l=document.querySelector('#library-folder');s.value="+JSON.stringify(source)+";s.dispatchEvent(new Event('input',{bubbles:true}));l.value="+JSON.stringify(library)+";l.dispatchEvent(new Event('input',{bubbles:true}));})()");
  await click("Preview");
  await until(()=>evaluate("document.querySelector('pre').textContent.includes('replay.mp4')"),"Dry run");

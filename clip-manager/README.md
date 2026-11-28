@@ -1,10 +1,10 @@
-# Clip Manager for Windows
+# SpliceWren for Windows
 
-Install **Clip Manager** on the PC that writes your videos. For a two-PC setup, install **Clip Manager Companion** on the gaming PC as well. The companion is optional. Both x64 installers are unsigned. Local builds land in `release/`. The feature-branch [Windows workflow](https://github.com/404twillCODE/OBS-File-Sorter/actions/workflows/clip-manager.yml) distributes them together as the **Clip-Manager-Windows** artifact.
+Install **SpliceWren** on the PC that writes your videos. For a two-PC setup, install **SpliceWren Companion** on the gaming PC as well. The companion is optional. Both x64 installers are unsigned. Local builds land in `release/`. The feature-branch [Windows workflow](https://github.com/404twillCODE/OBS-File-Sorter/actions/workflows/clip-manager.yml) distributes them together as the **SpliceWren-Windows** artifact.
 
 ## First run
 
-1. Open Clip Manager from Start. Add existing capture folders, one per line, and choose a separate library folder. **Import old settings** reads the legacy settings and recovery copies into the setup form. Review the proposed folders and rules.
+1. Open SpliceWren from Start. Add existing capture folders, one per line, and choose a separate library folder. **Import old settings** reads the legacy settings and recovery copies into the setup form. Review the proposed folders and rules.
 2. Choose **Preview**. Review the proposed destinations, then **Apply and start**. The default makes verified copies. Numbered names are assigned at publication. A number in a preview is represented by its template token.
 3. Choose **Search / refresh** in the library. **Index existing library** adds existing recordings in place. Select a thumbnail to play the clip. Use **Mix audio tracks** to prepare separate local audio previews. Exports are new files. Index again to see an export.
 4. To keep the watcher running while you play, minimize the app. The tray menu opens the window, pauses sorting, or quits. **Start with Windows** enables startup for the current Windows user and restores the last applied capture configuration.
@@ -19,9 +19,9 @@ For two PCs, point the companion at the streaming PC's LAN address and enter the
 
 ## Data and removal
 
-The main app stores `settings.json`, `settings.last-good.json`, `library.sqlite` (including its WAL files), watcher diagnostics, and cached JPEG thumbnails in `%LOCALAPPDATA%\dev.404twill.clipmanager`. Open **View watcher log** for the latest watcher error. The optional track mixer creates disposable audio previews in `.clip-manager-preview` under the library. Vault copies are normal video files in the configured Vault directory. Previewing legacy settings leaves the original settings file untouched.
+The main app stores `settings.json`, `settings.last-good.json`, `library.sqlite` (including its WAL files), watcher diagnostics, and cached JPEG thumbnails in `%LOCALAPPDATA%\dev.404twill.splicewren`. Open **View watcher log** for the latest watcher error. The optional track mixer creates disposable audio previews in `.clip-manager-preview` under the library. Vault copies are normal video files in the configured Vault directory. Previewing legacy settings leaves the original settings file untouched.
 
-To uninstall, disable **Start with Windows**, quit from the tray, and remove Clip Manager and, if installed, Clip Manager Companion through Windows Settings → Apps. Keep the application data folder to retain tags, favorites, settings, and operation history. For a clean removal, delete that specific application data folder after quitting and remove the optional preview cache from your library. Clips and Vault copies are user media.
+To uninstall, disable **Start with Windows**, quit from the tray, and remove SpliceWren and, if installed, SpliceWren Companion through Windows Settings → Apps. Keep the application data folder to retain tags, favorites, settings, and operation history. For a clean removal, delete that specific application data folder after quitting and remove the optional preview cache from your library. Clips and Vault copies are user media.
 
 ## Build and verify
 
@@ -35,7 +35,7 @@ npm install -g @tauri-apps/cli@2
 pwsh -File tests/smoke.ps1
 ```
 
-The build prepares pinned LGPL FFmpeg/ffprobe binaries, checks the asset SHA-256, builds Leptos, runs formatting, Clippy and workspace tests, and packages both installers. The UI smoke test uses temporary capture, library, settings, and WebView2 directories. Node 20.19 or later is needed for the smoke driver. Keep Clip Manager closed when running it. See [TESTING.md](TESTING.md) for hardware checks and [DECISIONS.md](DECISIONS.md) for limitations.
+The build prepares pinned LGPL FFmpeg/ffprobe binaries, checks the asset SHA-256, builds Leptos, runs formatting, Clippy and workspace tests, and packages both installers. The UI smoke test uses temporary capture, library, settings, and WebView2 directories. Node 20.19 or later is needed for the smoke driver. Keep SpliceWren closed when running it. See [TESTING.md](TESTING.md) for hardware checks and [DECISIONS.md](DECISIONS.md) for limitations.
 
 The main installer includes the FFmpeg license, build configuration, and matching FFmpeg source archive alongside the media executables. Precise H.264 export tries NVENC, AMF, QSV, and finally OpenH264. [FFmpeg source build](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-27-12-42) · [FFmpeg licensing](https://ffmpeg.org/legal.html)
 

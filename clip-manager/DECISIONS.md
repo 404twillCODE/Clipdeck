@@ -25,3 +25,4 @@
 - The companion is a console app with an OS hotkey. Real dual-PC authentication, anti-cheat compatibility, timing, SMB interruptions and GPU/codec combinations require hardware checks. The main app may need its OBS Connect button again after a disconnect. Toast quick actions, controller/Stream Deck integration and an automatic highlight plugin are outstanding.
 - The watcher retries recoverable errors and records its latest error. A rotating detailed log and full worker panic supervision are outstanding. Tests cover mocked OBS and synthetic videos. The 20 GB case, all installer/uninstaller interactions, multi-monitor DPI and real gaming sessions are manual checks.
 
+Naming review: SpliceWren, Shelflick, Cutwarren, FrameHearth, Takeburrow. Web searches found no well-known app using SpliceWren; FrameHearth already appears in video editing examples. SpliceWren connects editing with a recognizable bird silhouette.
