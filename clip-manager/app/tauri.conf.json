@@ -33,7 +33,13 @@
     ],
     "resources": [
       "media/*"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "headerImage": "icons/header.bmp",
+        "sidebarImage": "icons/sidebar.bmp",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
   }
 }
-

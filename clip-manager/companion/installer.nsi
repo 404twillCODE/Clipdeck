@@ -4,6 +4,11 @@ Name "SpliceWren Companion"
 OutFile "..\release\SpliceWren-Companion-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\SpliceWren Companion"
 RequestExecutionLevel user
+!define MUI_ICON "..\app\icons\icon.ico"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_BITMAP "..\app\icons\header.bmp"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "..\app\icons\sidebar.bmp"
+!insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
