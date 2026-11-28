@@ -1,0 +1,14 @@
+<UserControl x:Class="OBSFileSorter.RuleEditor" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Background="#202329">
+ <Grid Margin="36,24" MaxWidth="740" HorizontalAlignment="Stretch"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <StackPanel><TextBlock x:Name="EditorTitle" Text="Add a sorting rule" FontSize="25" FontWeight="SemiBold"/><TextBlock Text="Give this category a name, a match, and a home." FontSize="12" Foreground="#9096A6" Margin="0,9,0,0"/></StackPanel>
+  <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,24,0,16"><StackPanel>
+   <TextBlock Text="What should this category be called?" FontSize="13" Margin="0,0,0,8"/><TextBox Text="{Binding Name,UpdateSourceTrigger=PropertyChanged}"/><TextBlock Text="For example: Highlights, YouTube clips, or Full sessions." FontSize="11" Foreground="#9096A6" Margin="0,7,0,19"/>
+   <CheckBox x:Name="CatchAll" Content="Catch files that no earlier rule matched" Checked="MatchModeChanged" Unchecked="MatchModeChanged" Margin="0,0,0,17"/>
+   <StackPanel x:Name="KeywordsPanel"><TextBlock Text="Match a filename containing any of these words" FontSize="13" Margin="0,0,0,8"/><TextBox Text="{Binding Keywords,UpdateSourceTrigger=PropertyChanged}"/><TextBlock Text="Separate alternatives with commas, such as replay, highlight. Matching ignores capital letters." TextWrapping="Wrap" FontSize="11" Foreground="#9096A6" Margin="0,7,0,19"/></StackPanel>
+   <TextBlock Text="Where should matching videos go?" FontSize="13" Margin="0,0,0,8"/><DockPanel><Button DockPanel.Dock="Right" Content="Browse" Click="Browse" Margin="9,0,0,0"/><TextBox Text="{Binding Destination,UpdateSourceTrigger=PropertyChanged}"/></DockPanel>
+   <TextBlock Text="This folder can be created when you sort. It must be separate from the recording folder." FontSize="11" Foreground="#9096A6" TextWrapping="Wrap" Margin="0,7,0,22"/>
+   <Border Background="#191C22" CornerRadius="8" Padding="16"><StackPanel><TextBlock Text="TRY A FILENAME" FontSize="10" Foreground="#A89AFF" Margin="0,0,0,10"/><TextBox x:Name="SampleName" Text="Replay example.mp4" TextChanged="TestChanged"/><TextBlock x:Name="TestResult" FontSize="12" Foreground="#B9BDCA" TextWrapping="Wrap" Margin="0,10,0,0"/></StackPanel></Border>
+  </StackPanel></ScrollViewer>
+  <StackPanel Grid.Row="2"><TextBlock x:Name="ErrorText" Foreground="#F0A0A9" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,12"/><StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="Cancel" Click="Cancel" Background="Transparent" Margin="0,0,10,0"/><Button Content="Apply rule" Click="Apply" Style="{StaticResource Primary}" Padding="22,10"/></StackPanel></StackPanel>
+ </Grid>
+</UserControl>

@@ -10,6 +10,8 @@ public partial class App:Application {
     public static bool Preview;
     protected override void OnStartup(StartupEventArgs e){
         base.OnStartup(e);
+        if(e.Args.Contains("--test-setup")){OnboardingChecks.Run();Shutdown();return;}
+        if(e.Args.Contains("--render-check")){DesignPreview.Render(e.Args.Last());Shutdown();return;}
         Directory.CreateDirectory(DataFolder);
         if(e.Args.Contains("--make-icon")){Branding.SaveIcon(e.Args.Last());Shutdown();return;}
         Preview=e.Args.Contains("--preview");

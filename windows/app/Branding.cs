@@ -11,10 +11,7 @@ internal static class Branding {
             var visual=new DrawingVisual();
             using(var dc=visual.RenderOpen()){
                 dc.PushTransform(new ScaleTransform(size/64.0,size/64.0));
-                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromRgb(29,25,54)),null,new Rect(1,1,62,62),15,15);
-                var folder=Geometry.Parse("M12,19 L27,19 L32,24 L53,24 L53,47 Q53,51 49,51 L15,51 Q11,51 11,47 L11,23 Q11,19 12,19 Z");
-                dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(174,151,255)),null,folder);
-                dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(49,211,191)),null,Geometry.Parse("M29,29 L37,29 L37,36 L43,36 L33,46 L23,36 L29,36 Z"));
+                dc.DrawDrawing(((DrawingImage)Application.Current.FindResource("BrandMark")).Drawing);
                 dc.Pop();
             }
             var bitmap=new RenderTargetBitmap(size,size,96,96,PixelFormats.Pbgra32);bitmap.Render(visual);

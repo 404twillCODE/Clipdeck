@@ -1,4 +1,4 @@
-param([string]$OutputDirectory=(Join-Path $PSScriptRoot 'out\portable'))
+param([string]$OutputDirectory=(Join-Path $PSScriptRoot 'out\portable'),[switch]$FrameworkDependent)
 $ErrorActionPreference='Stop'
 $output=[IO.Path]::GetFullPath($OutputDirectory)
 $cache=Join-Path $PSScriptRoot 'out\downloads'
@@ -9,10 +9,14 @@ function Get-VerifiedDownload([string]$Url,[string]$Path,[string]$SHA256) {
     if((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $SHA256){throw "Checksum mismatch: $Path"}
 }
 
-dotnet publish (Join-Path $PSScriptRoot 'app\OBSFileSorter.csproj') -c Release --self-contained false -o $output --nologo
+$selfContained='true'
+if($FrameworkDependent){$selfContained='false'}
+dotnet publish (Join-Path $PSScriptRoot 'app\OBSFileSorter.csproj') -c Release -r win-x64 --self-contained $selfContained -o $output --nologo
 if($LASTEXITCODE -ne 0){throw 'Windows application build failed'}
+dotnet (Join-Path $output 'OBS File Sorter.dll') --test-setup
+if($LASTEXITCODE -ne 0){throw 'First-run setup checks failed'}
 New-Item -ItemType Directory -Force -Path (Join-Path $output 'engine'),(Join-Path $output 'runtime') | Out-Null
-foreach($name in @('backend.py','legacy_engine.py','original_methods.marshal','original-methods.json')){
+foreach($name in @('backend.py','sorter.py','legacy_engine.py','original_methods.marshal','original-methods.json')){
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "engine\$name") -Destination (Join-Path $output 'engine') -Force
 }
 
@@ -31,6 +35,8 @@ $env:OBS_SORTER_ROOT=$output
 try {
     & (Join-Path $output 'runtime\python.exe') (Join-Path $PSScriptRoot 'tests\test_sorter.py')
     if($LASTEXITCODE -ne 0){throw 'Processing engine tests failed'}
+    & (Join-Path $output 'runtime\python.exe') (Join-Path $PSScriptRoot 'tests\test_rules.py')
+    if($LASTEXITCODE -ne 0){throw 'Custom rule tests failed'}
 } finally {Remove-Item Env:\OBS_SORTER_ROOT -ErrorAction SilentlyContinue}
 $archive=Join-Path (Split-Path $output -Parent) 'OBS-File-Sorter-Windows.zip'
 Compress-Archive -Path (Join-Path $output '*') -DestinationPath $archive -Force

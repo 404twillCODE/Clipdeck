@@ -1,7 +1,7 @@
 from pathlib import Path
 import json,logging,os,queue,re,sys,threading,time
 from logging.handlers import RotatingFileHandler
-from legacy_engine import make_engine
+from sorter import make_engine, VIDEO_TYPES
 
 sys.stdout.reconfigure(encoding='utf-8');sys.stdin.reconfigure(encoding='utf-8-sig')
 TEST='--test' in sys.argv
@@ -51,14 +51,23 @@ def launch_feature(name,target):
     thread=threading.Thread(target=target,daemon=True,name=name);threads[name]=thread;thread.start()
 
 def start_features():
-    launch_feature('vault',engine.monitor_vault_folders)
-    if config.get('auto_delete'):launch_feature('short-recordings',engine.auto_delete_files)
-    if config.get('auto_delete_folders'):launch_feature('old-folders',engine.delete_old_folders)
+    launch_feature('maintenance',maintenance)
+
+def maintenance():
+    while not stopped.wait(30):
+        jobs.put(maintain)
+
+def maintain():
+    if stopped.is_set():return
+    if not config.get('source_folder'):return
+    try:
+        engine.sync_vault()
+        engine.cleanup_old_folders()
+    except (ValueError,OSError):pass
 
 def hotkeys():
     try:
         import keyboard
-        engine._globals['keyboard']=keyboard
         engine.listen_for_hotkeys()
     except Exception:
         logger.exception('Global hotkeys are unavailable')
@@ -68,7 +77,8 @@ def snapshot():
     while not stopped.is_set():
         source=config.get('source_folder','')
         exists=Path(source).is_dir() if source else False
-        try:pending=sum(p.is_file() and p.suffix.lower()=='.mp4' for p in Path(source).iterdir()) if exists else 0
+        extensions={'.'+e.strip().lower().lstrip('.') for e in config.get('extensions','mp4').split(',')}
+        try:pending=sum(p.is_file() and p.suffix.lower() in extensions for p in Path(source).iterdir()) if exists else 0
         except OSError:pending=0
         emit({'type':'snapshot','pending':pending,'source_available':exists,'vault':bool(config.get('vault_destination_folder'))})
         stopped.wait(3)
@@ -82,14 +92,22 @@ try:
         except ValueError:continue
         action=command.get('action')
         if action=='shutdown':break
-        if action in ('save','sort'):
-            settings=command.get('settings')
-            if settings:
-                # Keep the same configuration keys and values used by the old app.
-                config.update(settings);engine.save_configurations()
-                if not TEST:start_features()
-                emit({'type':'saved'})
-            if action=='sort':jobs.put(engine.run_sorter)
+        if action in ('save','sort','preview'):
+            # Serialize settings and operations so background work cannot see half an edit.
+            def request(command=command,action=action):
+                settings=command.get('settings')
+                if action=='preview':
+                    candidate=dict(config);candidate.update(settings or {})
+                    try:make_engine(candidate,CONFIG,emit,stopped).preview()
+                    except (ValueError,OSError) as error:emit({'type':'notice','level':'error','message':str(error)})
+                    return
+                if settings:
+                    config.update(settings);engine.save_configurations()
+                    emit({'type':'saved'})
+                if action=='sort':
+                    try:engine.run_sorter()
+                    except (ValueError,OSError) as error:emit({'type':'notice','level':'error','message':str(error)})
+            jobs.put(request)
 except Exception:logger.exception('Backend input failed')
 finally:
     stopped.set()
