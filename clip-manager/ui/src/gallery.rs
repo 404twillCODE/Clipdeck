@@ -36,6 +36,30 @@ pub fn Gallery() -> impl IntoView {
     let (url, set_url) = signal(String::new());
     let (status, set_status) = signal(String::new());
     let (id, set_id) = signal(0i64);
+    let (start, set_start) = signal(String::from("0"));
+    let (end, set_end) = signal(String::from("10"));
+    #[derive(Serialize)]
+    struct Export {
+        id: i64,
+        start: f64,
+        end: f64,
+        mode: String,
+    }
+    let export = move |mode: &'static str| {
+        let args = Export {
+            id: id.get_untracked(),
+            start: start.get_untracked().parse().unwrap_or(-1.0),
+            end: end.get_untracked().parse().unwrap_or(-1.0),
+            mode: mode.into(),
+        };
+        set_status.set("Exporting...".into());
+        spawn_local(async move {
+            match request("export_clip", args).await {
+                Ok(v) => set_status.set(v.as_string().unwrap_or_default()),
+                Err(e) => set_status.set(e),
+            }
+        });
+    };
     let refresh = move || {
         spawn_local(async move {
             match request(
@@ -56,5 +80,5 @@ pub fn Gallery() -> impl IntoView {
             }
         })
     };
-    view! {<section><h2>"Library"</h2><input aria-label="Filter by filename" placeholder="Filter by filename" bind:value=(query,set_query)/><button on:click=move |_|{set_page.set(0);refresh()}>"Search / refresh"</button><button on:click=move |_|{set_page.update(|v|*v=v.saturating_sub(1));refresh()}>"Previous"</button><button on:click=move |_|{set_page.update(|v|*v+=1);refresh()}>"Next"</button><div class="grid">{move||items.get().into_iter().map(|entry|{let name=entry.path.rsplit('\\').next().unwrap_or(&entry.path).to_owned();view!{<button on:click=move |_|spawn_local(async move{match request("playback",Id{id:entry.id}).await{Ok(v)=>{set_id.set(entry.id);set_url.set(file_url(&v.as_string().unwrap_or_default()))},Err(e)=>set_status.set(e)}})>{if entry.favorite{"★ "}else{""}}{name}</button>}}).collect_view()}</div><Show when=move ||{id.get()>0}><video controls preload="metadata" src=url></video><button on:click=move |_|spawn_local(async move{if let Err(e)=request("favorite",Id{id:id.get_untracked()}).await{set_status.set(e)}else{refresh()}})>"Toggle favorite"</button></Show><p role="status">{status}</p></section>}
+    view! {<section><h2>"Library"</h2><input aria-label="Filter by filename" placeholder="Filter by filename" bind:value=(query,set_query)/><button on:click=move |_|{set_page.set(0);refresh()}>"Search / refresh"</button><button on:click=move |_|{set_page.update(|v|*v=v.saturating_sub(1));refresh()}>"Previous"</button><button on:click=move |_|{set_page.update(|v|*v+=1);refresh()}>"Next"</button><div class="grid">{move||items.get().into_iter().map(|entry|{let name=entry.path.rsplit('\\').next().unwrap_or(&entry.path).to_owned();view!{<button on:click=move |_|spawn_local(async move{match request("playback",Id{id:entry.id}).await{Ok(v)=>{set_id.set(entry.id);set_url.set(file_url(&v.as_string().unwrap_or_default()))},Err(e)=>set_status.set(e)}})>{if entry.favorite{"Favorite: "}else{""}}{name}</button>}}).collect_view()}</div><Show when=move ||{id.get()>0}><video controls preload="metadata" src=url></video><button on:click=move |_|spawn_local(async move{if let Err(e)=request("favorite",Id{id:id.get_untracked()}).await{set_status.set(e)}else{refresh()}})>"Toggle favorite"</button><label>"In (seconds)"<input bind:value=(start,set_start)/></label><label>"Out (seconds)"<input bind:value=(end,set_end)/></label><button on:click=move |_|export("trim")>"Lossless trim"</button><button on:click=move |_|export("precise")>"Precise trim"</button><button on:click=move |_|export("remux")>"Remux to MP4"</button></Show><p role="status">{status}</p></section>}
 }

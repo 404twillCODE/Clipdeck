@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod edit;
 mod library;
 use anyhow::{ensure, Context, Result};
 use notify::{RecursiveMode, Watcher};
@@ -181,7 +182,8 @@ fn main() {
             library::browse,
             library::playback,
             library::favorite,
-            library::index_library
+            library::index_library,
+            edit::export_clip
         ])
         .run(tauri::generate_context!())
         .expect("Could not start Clip Manager");
