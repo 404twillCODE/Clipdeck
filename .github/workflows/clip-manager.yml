@@ -1,0 +1,26 @@
+name: Clip Manager Windows installers
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/rust-clip-manager]
+    paths: ['clip-manager/**', '.github/workflows/clip-manager.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: clip-manager
+      - run: cargo install --locked trunk --version 0.21.14
+      - run: npm install -g @tauri-apps/cli@2
+      - shell: pwsh
+        run: ./clip-manager/build.ps1 -Tauri tauri.cmd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Clip-Manager-Windows
+          path: clip-manager/release/*.exe
+          if-no-files-found: error
