@@ -32,17 +32,12 @@ pub(crate) fn selected(state: &Session, id: i64) -> Result<PathBuf> {
     Ok(p)
 }
 #[tauri::command]
-pub fn browse(
-    state: State<Session>,
-    query: String,
-    view: String,
-    page: u32,
-) -> Result<Vec<Entry>, String> {
+pub fn browse(state: State<Session>, query: String, view: String) -> Result<Vec<Entry>, String> {
     (|| -> Result<_>{
         let db=clip_core::open_db(&state.data.join("library.sqlite"))?;
-        let mut q=db.prepare("SELECT id,path,favorite FROM clips WHERE instr(path,?1)=1 AND NOT EXISTS (SELECT 1 FROM history WHERE clip=clips.id AND kind='recycle' AND undone=0) AND (instr(lower(path),lower(?2))>0 OR EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND instr(lower(tag),lower(?2))>0)) AND CASE ?3 WHEN 'Favorites' THEN favorite=1 WHEN 'Vault' THEN vault_path IS NOT NULL WHEN 'New' THEN NOT EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND tag='reviewed') WHEN 'Clips' THEN instr(lower(path),'\\clips\\')>0 WHEN 'Recordings' THEN instr(lower(path),'\\recordings\\')>0 WHEN 'Duplicates' THEN digest IN(SELECT digest FROM clips GROUP BY digest HAVING count(*)>1) ELSE 1 END ORDER BY id DESC LIMIT 60 OFFSET ?4")?;
+        let mut q=db.prepare("SELECT id,path,favorite FROM clips WHERE instr(path,?1)=1 AND NOT EXISTS (SELECT 1 FROM history WHERE clip=clips.id AND kind='recycle' AND undone=0) AND (instr(lower(path),lower(?2))>0 OR EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND instr(lower(tag),lower(?2))>0)) AND CASE ?3 WHEN 'Favorites' THEN favorite=1 WHEN 'Vault' THEN vault_path IS NOT NULL WHEN 'New' THEN NOT EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND tag='reviewed') WHEN 'Clips' THEN instr(lower(path),'\\clips\\')>0 WHEN 'Recordings' THEN instr(lower(path),'\\recordings\\')>0 WHEN 'Duplicates' THEN digest IN(SELECT digest FROM clips GROUP BY digest HAVING count(*)>1) ELSE 1 END ORDER BY id DESC")?;
         let prefix=format!("{}\\",root(&state)?.display());
-        let rows=q.query_map(params![prefix,query,view,i64::from(page)*60],|r|Ok(Entry{id:r.get(0)?,path:r.get(1)?,favorite:r.get(2)?}))?.collect::<Result<Vec<_>,_>>()?;
+        let rows=q.query_map(params![prefix,query,view],|r|Ok(Entry{id:r.get(0)?,path:r.get(1)?,favorite:r.get(2)?}))?.collect::<Result<Vec<_>,_>>()?;
         Ok(rows)
     })().map_err(|e|e.to_string())
 }

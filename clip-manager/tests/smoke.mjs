@@ -1,5 +1,7 @@
-import {mkdir,writeFile} from "node:fs/promises";
+import {link,mkdir,writeFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
+import path from "node:path";
+import {DatabaseSync} from "node:sqlite";
 import assert from "node:assert/strict";
 import {setTimeout as delay} from "node:timers/promises";
 const [port,source,library]=process.argv.slice(2);
@@ -41,13 +43,39 @@ try {
  await click("Library");
  await click("Search / refresh");await until(()=>evaluate("document.querySelector('.grid button')?.textContent.includes('001.mp4')"),"Gallery");
  await until(()=>evaluate("document.querySelector('.poster img')?.complete"),"Thumbnail");
+ const db=new DatabaseSync(path.join(process.env.CLIP_MANAGER_SMOKE_DATA,"library.sqlite"));
+ const original=db.prepare("SELECT path FROM clips ORDER BY id LIMIT 1").get().path;
+ const insert=db.prepare("INSERT INTO clips(source,path,digest) VALUES(?,?,?)");
+ for (const name of ["Night Circuit","Pine Valley","Breakwater","Last Light","Ridge Run","Overtime"]) {
+    const clip=path.join(path.dirname(original),name+".mp4");
+    await link(original,clip);
+    insert.run(clip,clip,"fictional");
+ }
+ await click("Search / refresh");
+ await until(()=>evaluate("document.querySelectorAll('.grid article').length===7"),"Sample library");
  await screenshot("library");
  await evaluate("document.querySelector('.grid button').click()");
  await until(()=>evaluate("document.querySelector('#clip-player')?.readyState>=1"),"Metadata");
  await evaluate("document.querySelector('#clip-player').currentTime=1");
  assert(await until(()=>evaluate("document.querySelector('#clip-player').currentTime>=0.9 && !document.querySelector('#clip-player').seeking"),"Video seek"));
  await screenshot("inspector");
+ await click("Player");await screenshot("player");
+ await click("Editor");await screenshot("editor");
  await click("Mix audio tracks");await until(()=>evaluate("document.querySelectorAll('audio').length===2"),"Two independent audio tracks");
+ await click("Details"); await click("Close inspector");
+ db.exec("BEGIN");
+ for(let i=0;i<10000;i++) {
+   const clip=path.join(path.dirname(original),"Fixture "+i+".mp4");
+   insert.run(clip,clip,"synthetic");
+ }
+ db.exec("COMMIT"); db.close();
+ const before=performance.now();
+ await click("Search / refresh");
+ await until(()=>evaluate("document.querySelector('.grid button')?.textContent.includes('Fixture')"),"Large library");
+ const loaded=performance.now();
+ await evaluate("(()=>{const e=document.querySelector('.scroll-grid');e.scrollTop=e.scrollHeight/2;e.dispatchEvent(new Event('scroll'));})()");
+ await until(()=>evaluate("!document.querySelector('.grid button').textContent.includes('9999')"),"Virtual scroll");
+ console.log("10,007 indexed entries. First rendered window:",Math.round(loaded-before),"ms. Scroll and render:",Math.round(performance.now()-loaded),"ms. Mounted tiles:",await evaluate("document.querySelectorAll('.grid article').length"));
  await click("Settings");
  await click("Pause");console.log("UI smoke passed: preview, watcher copy, gallery, playback and seek.");
 } finally {ws.close();}

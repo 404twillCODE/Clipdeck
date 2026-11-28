@@ -118,6 +118,13 @@ pub(crate) fn apply(
                 "UPDATE clips SET vault_path=? WHERE id=?",
                 params![dest.to_str(), id],
             )?;
+            let mut copy = clip_core::exclusive(&dest)?;
+            let identity = clip_core::journal::identity(&copy)?;
+            let digest = clip_core::fingerprint(&mut copy, false)?;
+            tx.execute(
+                "INSERT INTO history(clip,kind,original,result) VALUES (?,'vault',?,?)",
+                params![id, key, serde_json::to_string(&(dest, identity, digest))?],
+            )?;
         }
         "tag" => {
             ensure!(!value.trim().is_empty(), "Enter a tag");
@@ -209,12 +216,13 @@ pub async fn manage(
     .map_err(|e| e.to_string())
 }
 #[tauri::command]
-pub fn undo(state: State<Session>) -> Result<String, String> {
-    undo_in(
-        &state.data,
-        &library::root(&state).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())
+pub async fn undo(state: State<'_, Session>) -> Result<String, String> {
+    let data = state.data.clone();
+    let root = library::root(&state).map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || undo_in(&data, &root))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 fn undo_in(data: &Path, root: &Path) -> Result<String> {
     let mut db = clip_core::open_db(&data.join("library.sqlite"))?;
@@ -228,7 +236,7 @@ fn undo_in(data: &Path, root: &Path) -> Result<String> {
             .context("Missing parent")?
             .canonicalize()?
             .starts_with(root)
-            && !dest.exists(),
+            && (matches!(kind.as_str(), "vault" | "capture") || !dest.exists()),
         "Original path is occupied or unavailable"
     );
     match kind.as_str() {
@@ -242,6 +250,61 @@ fn undo_in(data: &Path, root: &Path) -> Result<String> {
             );
             rename_without_replace(&p, &dest)?;
             tx.execute("UPDATE clips SET path=? WHERE id=?", params![original, id])?;
+        }
+        "capture" => {
+            let (digest,source,file_id):(String,String,String)=tx.query_row(
+                "SELECT digest,source,file_key FROM clips JOIN identities ON clip=clips.id WHERE clips.id=? AND path=?",
+                params![id,original],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+            ensure!(source == result, "Capture history changed");
+            let target = Path::new(&source);
+            let parent = target.parent().context("Missing capture folder")?;
+            ensure!(
+                !target.exists() && parent.canonicalize()? == parent,
+                "Capture path occupied or unavailable"
+            );
+            let mut input = clip_core::exclusive(&dest)?;
+            ensure!(
+                clip_core::journal::identity(&input)? == file_id
+                    && clip_core::fingerprint(&mut input, false)? == digest,
+                "Library clip changed since capture"
+            );
+            let mut stage = tempfile::Builder::new()
+                .prefix(".clip-manager-")
+                .suffix(".partial")
+                .tempfile_in(parent)?;
+            std::io::copy(&mut input, &mut stage)?;
+            stage.as_file().sync_all()?;
+            ensure!(
+                clip_core::fingerprint(stage.as_file_mut(), false)? == digest,
+                "Restored copy verification failed"
+            );
+            drop(input);
+            stage.persist_noclobber(target)?;
+            clip_core::journal::finish_move(&dest, target, false)?;
+            tx.execute(
+                "INSERT OR IGNORE INTO restored_sources VALUES(?,?)",
+                params![source, digest],
+            )?;
+            tx.execute("DELETE FROM identities WHERE clip=?", [id])?;
+            tx.execute("DELETE FROM clips WHERE id=?", [id])?;
+        }
+        "vault" => {
+            let (copy, identity, digest): (PathBuf, String, String) =
+                serde_json::from_str(&result)?;
+            let recorded: String =
+                tx.query_row("SELECT vault_path FROM clips WHERE id=?", [id], |r| {
+                    r.get(0)
+                })?;
+            ensure!(Path::new(&recorded) == copy, "Vault location changed");
+            let mut file = clip_core::exclusive(&copy)?;
+            ensure!(
+                clip_core::journal::identity(&file)? == identity
+                    && clip_core::fingerprint(&mut file, false)? == digest,
+                "Vault copy changed. Review it before removing it."
+            );
+            drop(file);
+            trash::delete(dunce::simplified(&copy))?;
+            tx.execute("UPDATE clips SET vault_path=NULL WHERE id=?", [id])?;
         }
         "recycle" => {
             let item = trash::os_limited::list()?
@@ -263,6 +326,29 @@ fn undo_in(data: &Path, root: &Path) -> Result<String> {
 mod tests {
     use super::*;
     #[test]
+    fn restore_capture_without_reimporting() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().canonicalize()?;
+        let library = root.join("Library");
+        fs::create_dir(&library)?;
+        fs::create_dir(root.join("Capture"))?;
+        let source = root.join("Capture/source.mp4");
+        fs::write(&source, b"synthetic")?;
+        let mut db = clip_core::open_db(&root.join("library.sqlite"))?;
+        let out = clip_core::copy_named(&mut db, &source, &library, false, "{n:3}")?;
+        clip_core::journal::finish_move(&source, &out, false)?;
+        db.execute("INSERT INTO history(clip,kind,original,result) SELECT id,'capture',path,source FROM clips",[])?;
+        undo_in(&root, &library)?;
+        assert_eq!(fs::read(source)?, b"synthetic");
+        assert!(!out.exists());
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM restored_sources", [], |r| r
+                .get::<_, i64>(0))?,
+            1
+        );
+        Ok(())
+    }
+    #[test]
     fn undo_rename_and_recycle_exact_fixture() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let root = temp.path().canonicalize()?;
@@ -274,6 +360,13 @@ mod tests {
             [p.to_str()],
         )?;
         let id = db.last_insert_rowid();
+        let vault_dir = root.join("vault");
+        fs::create_dir(&vault_dir)?;
+        apply(&root, &p, id, "vault", "", vault_dir.to_str().unwrap())?;
+        assert_eq!(fs::read(vault_dir.join("fixture.mp4"))?, b"fixture");
+        undo_in(&root, &root)?;
+        assert!(!vault_dir.join("fixture.mp4").exists());
+        assert!(p.exists());
         apply(&root, &p, id, "rename", "renamed", "")?;
         undo_in(&root, &root)?;
         ensure!(p.exists(), "Rename undo failed");

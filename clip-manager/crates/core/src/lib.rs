@@ -57,6 +57,7 @@ pub fn open_db(path: &Path) -> Result<Connection> {
     CREATE TABLE IF NOT EXISTS clips(id INTEGER PRIMARY KEY,source TEXT NOT NULL,digest TEXT NOT NULL,path TEXT NOT NULL, favorite INTEGER DEFAULT 0,vault_path TEXT, UNIQUE(source,digest));
     CREATE TABLE IF NOT EXISTS intents(id INTEGER PRIMARY KEY,source TEXT,digest TEXT,path TEXT,stage TEXT,identity TEXT);
     CREATE TABLE IF NOT EXISTS moves(id INTEGER PRIMARY KEY,source TEXT,digest TEXT,path TEXT,stage TEXT,full INTEGER,state TEXT);
+    CREATE TABLE IF NOT EXISTS restored_sources(source TEXT,digest TEXT,PRIMARY KEY(source,digest));
     CREATE TABLE IF NOT EXISTS captures(id INTEGER PRIMARY KEY,path TEXT,game TEXT, captured_at INTEGER DEFAULT(unixepoch()));
     CREATE TABLE IF NOT EXISTS identities(clip INTEGER PRIMARY KEY, file_key TEXT);
     CREATE TABLE IF NOT EXISTS renditions(original TEXT PRIMARY KEY,path TEXT);

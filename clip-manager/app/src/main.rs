@@ -90,7 +90,7 @@ fn main() {
                 worker: Mutex::new(None),
             });
             desktop::tray(app)?;
-            if std::env::args().any(|s| s == "--autostart") {
+            {
                 let state = app.state::<Session>();
                 let cfg = clip_core::settings::load(&state.data);
                 if let (Some(src), Some(lib)) = (cfg["source"].as_str(), cfg["library"].as_str()) {

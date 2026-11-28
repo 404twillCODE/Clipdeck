@@ -15,7 +15,6 @@ struct Entry {
 struct Browse {
     view: String,
     query: String,
-    page: u32,
 }
 #[derive(Serialize)]
 struct Id {
@@ -59,8 +58,21 @@ fn Thumbnail(id: i64) -> impl IntoView {
 pub fn Gallery() -> impl IntoView {
     let (filter, set_filter) = signal(String::from("All"));
     let (query, set_query) = signal(String::new());
-    let (page, set_page) = signal(0u32);
+    let (row, set_row) = signal(0usize);
+    let (columns, set_columns) = signal(4usize);
+    let (visible, set_visible) = signal(8usize);
+    let viewport = NodeRef::<leptos::html::Div>::new();
+    let measure = move || {
+        if let Some(el) = viewport.get_untracked() {
+            if el.client_width() > 0 {
+                set_columns.set(((el.client_width() + 16) / 240).max(1) as usize);
+                set_row.set((el.scroll_top().max(0) / 176) as usize);
+                set_visible.set(el.client_height().max(0) as usize / 176 + 3);
+            }
+        }
+    };
     let (items, set_items) = signal(Vec::<Entry>::new());
+    let (mode, set_mode) = signal("Details");
     let (interval, set_interval) = signal(None::<f64>);
     let (url, set_url) = signal(String::new());
     let (status, set_status) = signal(String::new());
@@ -126,7 +138,6 @@ pub fn Gallery() -> impl IntoView {
                 Browse {
                     view: filter.get_untracked(),
                     query: query.get_untracked(),
-                    page: page.get_untracked(),
                 },
             )
             .await
@@ -207,14 +218,12 @@ pub fn Gallery() -> impl IntoView {
     };
     view! {<section id="library">
                 <h2>"Library"</h2>
-                <nav>{["All","New","Clips","Recordings","Vault","Favorites","Duplicates"].into_iter().map(|name|view!{<button aria-pressed=move||filter.get()==name on:click=move |_|{set_filter.set(name.into());set_page.set(0);refresh()}>{name}</button>
+                <nav>{["All","New","Clips","Recordings","Vault","Favorites","Duplicates"].into_iter().map(|name|view!{<button aria-pressed=move||filter.get()==name on:click=move |_|{set_filter.set(name.into());if let Some(el)=viewport.get_untracked(){el.set_scroll_top(0);}set_row.set(0);refresh()}>{name}</button>
     }).collect_view()}</nav>
                 <input aria-label="Filter by filename" placeholder="Filter by filename, game folder, or tag" bind:value=(query,set_query)/>
-                <button on:click=move |_|{set_page.set(0);refresh()}>"Search / refresh"</button>
+                <button on:click=move |_|{if let Some(el)=viewport.get_untracked(){el.set_scroll_top(0);}set_row.set(0);refresh()}>"Search / refresh"</button>
 
-                <button on:click=move |_|{set_page.update(|v|*v=v.saturating_sub(1));refresh()}>"Previous"</button>
 
-                <button on:click=move |_|{set_page.update(|v|*v+=1);refresh()}>"Next"</button>
 
                 <Show when=move||items.get().is_empty()&&status.get().is_empty()>
                 <div class="empty">
@@ -222,19 +231,23 @@ pub fn Gallery() -> impl IntoView {
                 <p>"Save a replay in a watched folder, or try another filter."</p>
                 </div>
                 </Show>
-                <div class="grid">{move||items.get().into_iter().map(|entry|{let name=entry.path.rsplit('\\').next().unwrap_or(&entry.path).to_owned();view!{<article draggable="true" on:dragstart=move|e|{e.prevent_default();spawn_local(async move{if let Err(error)=request("drag_clip",Id{id:entry.id}).await{set_status.set(error);}})}>
+                <div class="scroll-grid" node_ref=viewport on:scroll=move |_|measure() on:mouseenter=move |_|measure()>
+                <div style:height=move||format!("{}px",row.get().min(items.with(|v|v.len().div_ceil(columns.get())))*176)></div>
+                <div class="grid" style:grid-template-columns=move||format!("repeat({},minmax(0,1fr))",columns.get())>{move||items.with(|entries|entries.iter().skip(row.get()*columns.get()).take(visible.get()*columns.get()).cloned().collect::<Vec<_>>()).into_iter().map(|entry|{let name=entry.path.rsplit('\\').next().unwrap_or(&entry.path).to_owned();view!{<article draggable="true" on:dragstart=move|e|{e.prevent_default();spawn_local(async move{if let Err(error)=request("drag_clip",Id{id:entry.id}).await{set_status.set(error);}})}>
                 <input type="checkbox" aria-label=format!("Select {name}") prop:checked=move||batch.get().contains(&entry.id) on:change=move |_|set_batch.update(|v|if v.contains(&entry.id){v.retain(|n|*n!=entry.id)}else{v.push(entry.id)})/>
                 <button on:click=move |_|spawn_local(async move{match request("playback",Id{id:entry.id}).await{Ok(v)=>{set_audio.set(Vec::new());set_id.set(entry.id);set_interval.set(None);spawn_local(async move {if let Ok(v)=request("frame_interval",Id{id:entry.id}).await {if id.get_untracked()==entry.id {set_interval.set(v.as_f64());}}});set_url.set(file_url(&v.as_string().unwrap_or_default()))},Err(e)=>set_status.set(e)}})>
                 <Thumbnail id=entry.id/>{if entry.favorite{"Favorite: "}else{""}}{name}</button>
 
                 </article>}}).collect_view()}</div>
+                <div style:height=move||format!("{}px",items.with(|v|v.len().div_ceil(columns.get())).saturating_sub(row.get()+visible.get())*176)></div></div>
                 <Show when=move||{!batch.get().is_empty()}>
                 <label>"Bulk name template, category or tag"<input bind:value=(value,set_value)/>
                 </label>
     {["rename","category","tag","vault","favorite","recycle"].map(|action|view!{<button on:click=move |_|bulk(action)>{action}</button>
     })}</Show>
                 <Show when=move ||{id.get()>0}>
-                <aside class="inspector">
+                <aside class="inspector" class:expanded=move||mode.get()!="Details">
+                <nav>{["Details","Player","Editor"].map(|m|view!{<button aria-pressed=move||mode.get()==m on:click=move |_|set_mode.set(m)>{m}</button>})}</nav>
                 <button on:click=move |_|{set_id.set(0);set_url.set(String::new())}>"Close inspector"</button>
 
                 <video id="clip-player" prop:muted=move||!audio.get().is_empty() on:timeupdate=move |_|crate::mixer::sync(audio.get_untracked().len()) on:play=move |_|crate::mixer::sync(audio.get_untracked().len()) on:pause=move |_|crate::mixer::sync(audio.get_untracked().len()) on:seeking=move |_|crate::mixer::sync(audio.get_untracked().len()) controls tabindex="0" preload="metadata" src=url on:keydown=move|e|{use wasm_bindgen::JsCast;if let Some(v)=e.target().and_then(|t|t.dyn_into::<web_sys::HtmlVideoElement>().ok()){match e.key().as_str(){" "|"k"|"K"=>{if v.paused(){let _=v.play();}else{let _=v.pause();}},"j"|"J"=>v.set_current_time((v.current_time()-5.0).max(0.0)),"l"|"L"=>v.set_current_time(v.current_time()+5.0),"ArrowLeft"=>v.set_current_time((v.current_time()-1.0).max(0.0)),"ArrowRight"=>v.set_current_time(v.current_time()+1.0),","|"."=>{if let Some(dt)=interval.get_untracked(){let _=v.pause();v.set_current_time((v.current_time()+if e.key()=="."{dt}else{-dt}).max(0.0))}else{set_status.set("Frame rate unavailable.".into())}},_=>return}e.prevent_default()}}>
@@ -242,7 +255,7 @@ pub fn Gallery() -> impl IntoView {
                 <button on:click=mix>"Mix audio tracks"</button>
 
                 <crate::mixer::Mixer paths=audio/>
-                <button on:click=move |_|spawn_local(async move{if let Err(e)=request("favorite",Id{id:id.get_untracked()}).await{set_status.set(e)}else{refresh()}})>"Toggle favorite"</button>
+                <div hidden=move||mode.get()!="Details"><button on:click=move |_|spawn_local(async move{if let Err(e)=request("favorite",Id{id:id.get_untracked()}).await{set_status.set(e)}else{refresh()}})>"Toggle favorite"</button>
 
                 <label>"New name, tag, or marker time"<input bind:value=(value,set_value)/>
                 </label>
@@ -263,7 +276,7 @@ pub fn Gallery() -> impl IntoView {
 
                 <button on:click=move |_|manage("recycle")>"Move to Recycle Bin"</button>
 
-                <label>"In (seconds)"<input bind:value=(start,set_start)/>
+                </div><div hidden=move||mode.get()!="Editor"><label>"In (seconds)"<input bind:value=(start,set_start)/>
                 </label>
 
                 <label>"Out (seconds)"<input bind:value=(end,set_end)/>
@@ -285,7 +298,7 @@ pub fn Gallery() -> impl IntoView {
 
                 <button on:click=move |_|progress(true)>"Cancel active export"</button>
 
-                </aside>
+                </div></aside>
                 </Show>
                 <p role="status">{status}</p>
                 </section>}

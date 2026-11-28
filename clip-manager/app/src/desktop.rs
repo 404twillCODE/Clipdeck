@@ -63,8 +63,8 @@ pub fn sorted(app: &AppHandle, p: &Path) {
 }
 #[tauri::command]
 pub fn logs(state: State<Session>) -> String {
-    let p = state.data.join("watcher-error.log");
-    fs::read_to_string(p).unwrap_or_else(|_| "No watcher errors recorded.".into())
+    fs::read_to_string(state.data.join("activity.log"))
+        .unwrap_or_else(|_| "No activity recorded yet.".into())
 }
 
 #[tauri::command]
@@ -73,4 +73,21 @@ pub async fn pick_folder() -> Option<String> {
         .pick_folder()
         .await
         .map(|d| d.path().display().to_string())
+}
+
+pub fn record(data: &Path, message: &str) {
+    use std::io::Write;
+    static WRITER: Mutex<()> = Mutex::new(());
+    let _guard = WRITER.lock().unwrap_or_else(|e| e.into_inner());
+    let log = data.join("activity.log");
+    if log.metadata().is_ok_and(|m| m.len() >= 1024 * 1024) {
+        let previous = data.join("activity.1.log");
+        if previous.exists() {
+            let _ = fs::remove_file(&previous);
+        }
+        let _ = fs::rename(&log, previous);
+    }
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(log) {
+        let _ = writeln!(file, "{} {}", chrono::Local::now().to_rfc3339(), message);
+    }
 }

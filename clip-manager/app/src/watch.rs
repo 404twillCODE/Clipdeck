@@ -172,10 +172,15 @@ pub fn start(
         let data = state.data.clone();
         let probe = app.path().resource_dir()?.join("media/ffprobe.exe");
         thread::spawn(move || loop {
-            match monitor(&profile, &probe, &data, &rx, &tx, &app) {
+            desktop::record(&data, "Starting capture watcher");
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                monitor(&profile, &probe, &data, &rx, &tx, &app)
+            }))
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("Watcher panicked")));
+            match result {
                 Ok(()) => break,
                 Err(e) => {
-                    let _ = fs::write(data.join("watcher-error.log"), e.to_string());
+                    desktop::record(&data, &format!("Watcher stopped: {e:#}. Retrying."));
                     if matches!(
                         rx.recv_timeout(Duration::from_secs(30)),
                         Ok(Event::Stop) | Err(mpsc::RecvTimeoutError::Disconnected)
@@ -226,6 +231,21 @@ fn monitor(
                 continue;
             }
             let result = (|| -> Result<()> {
+                let restored: bool = db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM restored_sources WHERE source=?)",
+                    [p.to_str()],
+                    |r| r.get(0),
+                )?;
+                if restored {
+                    let digest = clip_core::fingerprint(&mut clip_core::exclusive(&p)?, false)?;
+                    if db.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM restored_sources WHERE source=? AND digest=?)",
+                        rusqlite::params![p.to_str(), digest],
+                        |r| r.get::<_, bool>(0),
+                    )? {
+                        return Ok(());
+                    }
+                }
                 let (d, pattern) = route(profile, &p, probe, Some(&db))?;
                 let mut ancestor = d.as_path();
                 while !ancestor.exists() {
@@ -270,9 +290,14 @@ fn monitor(
                         )?;
                     }
                 }
+                desktop::record(data, &format!("Verified {}", dest.display()));
                 desktop::sorted(app, &dest);
                 if profile.options.move_files {
+                    let tx =
+                        db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
                     clip_core::journal::finish_move(&p, &dest, profile.options.full_hash)?;
+                    tx.execute("INSERT INTO history(clip,kind,original,result) SELECT id,'capture',path,source FROM clips WHERE path=? AND source=?",rusqlite::params![dest.to_str(),p.to_str()])?;
+                    tx.commit()?;
                 }
                 Ok(())
             })();
@@ -281,10 +306,7 @@ fn monitor(
                     processed.insert(p, sig);
                 }
                 Err(e) => {
-                    let _ = fs::write(
-                        data.join("watcher-error.log"),
-                        format!("{}: {e:#}", p.display()),
-                    );
+                    desktop::record(data, &format!("{}: {e:#}", p.display()));
                 }
             }
         }
