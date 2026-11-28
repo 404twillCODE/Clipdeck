@@ -142,6 +142,7 @@ fn main() {
             edit::export_clip,
             edit::export_status,
             peer::enable,
+            peer::devices,
             peer::status,
             obs::replay,
             obs::connect_obs

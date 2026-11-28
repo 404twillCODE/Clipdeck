@@ -33,10 +33,30 @@ pub async fn export_clip(
         .resource_dir()
         .map_err(|e| e.to_string())?
         .join("media/ffmpeg.exe");
-    tauri::async_runtime::spawn_blocking(move || render(&ffmpeg, &input, &dir, start, end, &mode))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("{e:#}"))
+    let data = state.data.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let run = || render(&ffmpeg, &input, &dir, start, end, &mode);
+        desktop::record(
+            &data,
+            &format!("Starting {mode} export of {}", input.display()),
+        );
+        let outcome = match std::panic::catch_unwind(run) {
+            Ok(result) => result,
+            Err(_) if !CANCEL.load(std::sync::atomic::Ordering::Acquire) => {
+                desktop::record(&data, "Export worker panicked. Restarting once.");
+                run()
+            }
+            Err(_) => Err(anyhow::anyhow!("Export cancelled")),
+        };
+        match &outcome {
+            Ok(result) => desktop::record(&data, result),
+            Err(e) => desktop::record(&data, &format!("Export failed: {e:#}")),
+        }
+        outcome
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("{e:#}"))
 }
 pub(crate) fn render(
     ffmpeg: &Path,

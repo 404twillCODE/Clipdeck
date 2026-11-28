@@ -29,5 +29,38 @@ pub fn sync(count: usize) {
 }
 #[component]
 pub fn Mixer(paths: ReadSignal<Vec<String>>) -> impl IntoView {
-    view! {<div>{move||paths.get().into_iter().enumerate().map(|(n,path)|view!{<label>{format!("Track {}",n+1)}<input type="range" min="0" max="1" step="0.01" value="1" on:input=move|e|{if let (Some(a),Ok(gain))=(track(n),event_target_value(&e).parse::<f64>()){a.set_volume(gain);}}/></label><audio id=format!("audio-track-{n}") preload="auto" src=path></audio>}).collect_view()}</div>}
+    view! {
+        <div>
+            {move || {
+                paths
+                    .get()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(n, path)| {
+                        view! {
+                            <label>
+                                {format!("Track {}", n + 1)}
+                                <input
+                                    type="range"
+                                    min="0"
+                                    max="1"
+                                    step="0.01"
+                                    value="1"
+                                    on:input=move |e| {
+                                        if let (Some(a), Ok(gain)) = (
+                                            track(n),
+                                            event_target_value(&e).parse::<f64>(),
+                                        ) {
+                                            a.set_volume(gain);
+                                        }
+                                    }
+                                />
+                            </label>
+                            <audio id=format!("audio-track-{n}") preload="auto" src=path></audio>
+                        }
+                    })
+                    .collect_view()
+            }}
+        </div>
+    }
 }

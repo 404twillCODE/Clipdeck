@@ -23,7 +23,20 @@ fn NavIcon(name: &'static str) -> impl IntoView {
         "Activity" => "M2 12h5l3-8 4 16 3-8h5",
         _ => "M3 6h18 M3 12h18 M3 18h18 M8 3v6 M16 9v6 M10 15v6",
     };
-    view! {<svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d=path/></svg>}
+    view! {
+        <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linejoin="round"
+        >
+            <path d=path />
+        </svg>
+    }
 }
 #[derive(serde::Serialize)]
 struct Folders {
@@ -56,6 +69,7 @@ fn App() -> impl IntoView {
     );
     on_cleanup(move || listener.remove());
     update_health();
+    let (section, set_section) = signal("Sorting");
     let (step, set_step) = signal(0usize);
     let setup = move || screen.get() == "Setup";
     let discover = move |_| {
@@ -211,118 +225,213 @@ fn App() -> impl IntoView {
         });
     };
     view! {
-                <main class="workspace" class:setup=setup>
-                <aside class="rail">
-                    <h1>
-                    <img alt="" src="wren.svg"/>"SpliceWren"</h1>
-                    <nav aria-label="Workspace">
-                <span class="nav-label">"Library"</span>
-                {["All","New","Clips","Recordings","Vault","Favorites","By game"].map(|view|view!{
-                  <button aria-pressed=move||screen.get()=="Library"&&filter.get()==view on:click=move |_|{filter.set(view.into());set_screen.set("Library")}><NavIcon name=view/>{view}</button>
-                })}
-                <hr/>
-                {["Editor","Activity","Settings"].map(|name|view!{
-                  <button aria-pressed=move||screen.get()==name on:click=move |_|set_screen.set(name)><NavIcon name=name/>{name}</button>
+        <main
+            class="workspace"
+            class:setup=setup
+            class:settings=move || screen.get() == "Settings"
+            data-section=section
+        >
+            <aside class="rail">
+                <h1>
+                    <img alt="" src="wren.svg" />
+                    "SpliceWren"
+                </h1>
+                <nav aria-label="Workspace">
+                    <span class="nav-label">"Library"</span>
+                    {["All", "New", "Clips", "Recordings", "Vault", "Favorites", "By game"]
+                        .map(|view| {
+                            view! {
+                                <button
+                                    aria-pressed=move || {
+                                        screen.get() == "Library" && filter.get() == view
+                                    }
+                                    on:click=move |_| {
+                                        filter.set(view.into());
+                                        set_screen.set("Library")
+                                    }
+                                >
+                                    <NavIcon name=view />
+                                    {view}
+                                </button>
+                            }
+                        })}
+                    <hr />
+                    {["Editor", "Activity", "Settings"]
+                        .map(|name| {
+                            view! {
+                                <button
+                                    aria-pressed=move || screen.get() == name
+                                    on:click=move |_| set_screen.set(name)
+                                >
+                                    <NavIcon name=name />
+                                    {name}
+                                </button>
 
-                })}
+                            }
+                        })}
                 </nav>
-                    </aside>
-                <div class="content">
-                <div hidden=move||!matches!(screen.get(),"Settings"|"Setup")>
-                <h2>{move||if screen.get()=="Setup" {"Set up your library"}else{"Settings"}}</h2>
-                <section id="capture">
-                    <p class="step-label" hidden=move||!setup()>{move||format!("Step {} of 3",step.get()+1)}</p>
-                    <div hidden=move||setup()&&step.get()!=0>
-                    <h2>"Capture folders"</h2>
-                    <label>"Capture sources (one folder per line)"<textarea bind:value=(source,set_source)>
-                    </textarea>
-                    </label>
+            </aside>
+            <div class="content">
+                <div hidden=move || !matches!(screen.get(), "Settings" | "Setup")>
+                    <h2>
+                        {move || {
+                            if screen.get() == "Setup" { "Set up your library" } else { "Settings" }
+                        }}
+                    </h2>
+                    <nav class="settings-tabs" hidden=setup aria-label="Settings sections">
+                        {[
+                            "Sorting",
+                            "Naming",
+                            "Vault",
+                            "OBS",
+                            "Companion",
+                            "Cleanup",
+                            "Startup",
+                            "Advanced",
+                        ]
+                            .map(|s| {
+                                view! {
+                                    <button
+                                        aria-pressed=move || section.get() == s
+                                        on:click=move |_| set_section.set(s)
+                                    >
+                                        {s}
+                                    </button>
+                                }
+                            })}
+                    </nav>
+                    <section id="capture">
+                        <p class="step-label" hidden=move || !setup()>
+                            {move || format!("Step {} of 3", step.get() + 1)}
+                        </p>
+                        <div data-group="Sorting" hidden=move || setup() && step.get() != 0>
+                            <options::Software raw=options save=set_options />
+                            <h2>"Capture folders"</h2>
+                            <label>
+                                "Capture sources (one folder per line)"
+                                <textarea bind:value=(source, set_source)></textarea>
+                            </label>
 
-                    <button on:click=move |_|pick(true)>"Add source folder"</button>
+                            <button on:click=move |_| pick(true)>"Add source folder"</button>
 
-                    <button on:click=discover>"Find standard capture folders"</button>
-        <button on:click=move |_|load(true)>"Import old settings"</button>
-        </div><div hidden=move||setup()&&step.get()!=1><label>"Library"<input id="library-folder" bind:value=(library,set_library)/>
-                    </label>
+                            <button on:click=discover>"Find standard capture folders"</button>
+                            <button on:click=move |_| load(true)>"Import old settings"</button>
+                        </div>
+                        <div hidden=move || setup() && step.get() != 1>
+                            <label>
+                                "Library"
+                                <input id="library-folder" bind:value=(library, set_library) />
+                            </label>
 
-                    <button on:click=move |_|pick(false)>"Choose library folder"</button>
+                            <button data-group="Sorting" on:click=move |_| pick(false)>
+                                "Choose library folder"
+                            </button>
 
-                    <options::Preset raw=options save=set_options/>
-                    </div><div hidden=move||setup()&&step.get()!=2><options::Rules raw=options save=set_options/>
-                    <details>
-                    <summary>"Advanced JSON"</summary>
-                    <textarea rows="8" bind:value=(options,set_options)>
-                    </textarea>
-                    </details>
+                            <options::Preset raw=options save=set_options />
+                        </div>
+                        <div hidden=move || setup() && step.get() != 2>
+                            <options::Rules raw=options save=set_options />
+                            <details data-group="Advanced">
+                                <summary>"Advanced JSON"</summary>
+                                <textarea rows="8" bind:value=(options, set_options)></textarea>
+                            </details>
 
+                            <button on:click=move |_| call("preview")>"Preview"</button>
 
-                    <button on:click=move |_| call("preview")>"Preview"</button>
+                            <button class="primary" on:click=move |_| call("start")>
+                                "Apply and start"
+                            </button>
 
-                    <button class="primary" on:click=move |_| call("start")>"Apply and start"</button>
-
-                    <button hidden=setup on:click=move |_| call("stop")>"Pause"</button>
-                    </div><div hidden=move||!setup()>
-                      <button hidden=move||step.get()==0 on:click=move |_|set_step.update(|n|*n=n.saturating_sub(1))>"Back"</button>
-                      <button class="primary" hidden=move||{step.get()>=2} on:click=move |_|set_step.update(|n|*n=(*n+1).min(2))>"Continue"</button>
-                    </div>
+                            <button hidden=setup on:click=move |_| call("stop")>
+                                "Pause"
+                            </button>
+                        </div>
+                        <div hidden=move || !setup()>
+                            <button
+                                hidden=move || step.get() == 0
+                                on:click=move |_| set_step.update(|n| *n = n.saturating_sub(1))
+                            >
+                                "Back"
+                            </button>
+                            <button
+                                class="primary"
+                                hidden=move || { step.get() >= 2 }
+                                on:click=move |_| set_step.update(|n| *n = (*n + 1).min(2))
+                            >
+                                "Continue"
+                            </button>
+                        </div>
 
                     </section>
-                    </div>
-                    <section hidden=move||screen.get()!="Activity" id="activity">
+                </div>
+                <section hidden=move || screen.get() != "Activity" id="activity">
                     <h2>"Activity"</h2>
-    <button on:click=move |_|call("logs")>"Open activity log"</button>
-    <pre class="activity-output">{message}</pre>
-                    <button on:click=move |_|call("undo")>"Undo last library action"</button>
+                    <button on:click=move |_| call("logs")>"Open activity log"</button>
+                    <pre class="activity-output">{message}</pre>
+                    <button on:click=move |_| call("undo")>"Undo last library action"</button>
 
-                    <button on:click=move |_|call("index_library")>"Index existing library"</button>
+                    <button on:click=move |_| call(
+                        "index_library",
+                    )>"Index existing library"</button>
 
-                    <button on:click=move |_|call("overview")>"Storage and history"</button>
+                    <button on:click=move |_| call("overview")>"Storage and history"</button>
 
-                    <button on:click=move |_|call("recent")>"Recent clips"</button>
+                    <button on:click=move |_| call("recent")>"Recent clips"</button>
+
+                </section>
+                <div hidden=move || !matches!(screen.get(), "Library" | "Editor")>
+                    <gallery::Gallery filter=filter screen=screen />
+                </div>
+                <div hidden=move || screen.get() != "Settings">
+                    <section data-group="Cleanup">
+                        <h2>"Cleanup"</h2>
+                        <label>
+                            "Keep unreviewed recordings for (days)"
+                            <input bind:value=(days, set_days) />
+                        </label>
+                        <button on:click=move |_| retention(false)>"Preview retention"</button>
+                        <button on:click=move |_| retention(true)>"Recycle previewed files"</button>
+                    </section>
+                    <section data-group="Startup">
+                        <h2>"Startup"</h2>
+                        <button on:click=move |_| startup(true)>"Start with Windows"</button>
+                        <button on:click=move |_| startup(false)>"Disable startup"</button>
+                    </section>
+                    <section data-group="Advanced">
+                        <button on:click=move |_| call("logs")>"View watcher log"</button>
+                    </section>
+                    <section data-group="Companion">
+                        <h2>"Companion"</h2>
+                        <button on:click=move |_| call("enable")>"Discover gaming PC"</button>
+                        <button on:click=move |_| call("devices")>"Connection status"</button>
+                    </section>
+                    <section data-group="OBS">
+                        <h2>"OBS connection"</h2>
+                        <label>"Host"<input bind:value=(host, set_host) /></label>
+
+                        <label>
+                            "Password"<input type="password" bind:value=(password, set_password) />
+                        </label>
+
+                        <button on:click=connect>"Connect to OBS"</button>
+
+                        <button on:click=move |_| replay(false)>"OBS status"</button>
+
+                        <button on:click=move |_| replay(true)>"Save replay"</button>
 
                     </section>
-                    <div hidden=move||!matches!(screen.get(),"Library"|"Editor")>
-                    <gallery::Gallery filter=filter screen=screen/>
-                    </div>
-                    <div hidden=move||screen.get()!="Settings">
-                    <details>
-                    <summary>"Retention, startup and logs"</summary>
-                    <label>"Keep unreviewed recordings for (days)"<input bind:value=(days,set_days)/>
-                    </label>
-
-                    <button on:click=move |_|retention(false)>"Preview retention"</button>
-
-                    <button on:click=move |_|retention(true)>"Recycle previewed files"</button>
-
-                    <button on:click=move |_|startup(true)>"Start with Windows"</button>
-
-                    <button on:click=move |_|startup(false)>"Disable startup"</button>
-
-                    <button on:click=move |_|call("logs")>"View watcher log"</button>
-
-                    </details>
-                    <section>
-                    <h2>"Companion"</h2>
-            <button on:click=move |_|call("enable")>"Discover gaming PC"</button>
-            <button on:click=move |_|call("status")>"Connection status"</button>
-            <h2>"OBS connection"</h2>
-                    <label>"Host"<input bind:value=(host,set_host)/>
-                    </label>
-
-                    <label>"Password"<input type="password" bind:value=(password,set_password)/>
-                    </label>
-
-                    <button on:click=connect>"Connect to OBS"</button>
-
-                    <button on:click=move |_|replay(false)>"OBS status"</button>
-
-                    <button on:click=move |_|replay(true)>"Save replay"</button>
-
-                    </section>
-                    </div>
-                    </div>
-                    <footer role="status"><div class="health">{move||health.get().into_iter().map(|s|view!{<span>{s}</span>}).collect_view()}</div><div class="feedback">{message}</div></footer>
-                    </main>}
+                </div>
+            </div>
+            <footer role="status">
+                <div class="health">
+                    {move || {
+                        health.get().into_iter().map(|s| view! { <span>{s}</span> }).collect_view()
+                    }}
+                </div>
+                <div class="feedback">{message}</div>
+            </footer>
+        </main>
+    }
 }
 fn main() {
     leptos::mount::mount_to_body(App);

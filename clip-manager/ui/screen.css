@@ -34,3 +34,11 @@ select{display:block;color:inherit;background:#2a2b29;border:1px solid #545550;b
 
 .workspace{grid-template-rows:minmax(0,1fr) auto!important}.rail nav button{display:flex;gap:12px;align-items:center}.rail{overflow-y:auto}.rail svg{flex-shrink:0}.tile-meta img{vertical-align:middle;margin-right:4px}
 .bulk{position:fixed;bottom:72px;left:50%;transform:translateX(-50%);z-index:3;background:#30332e;border:1px solid #51554c;border-radius:8px;padding:8px 16px}.bulk label{margin:0}.bulk input{width:auto;margin-left:8px}fieldset input[type=checkbox]{width:auto;margin-right:8px}
+
+.virtual-row{padding-bottom:16px}.group-heading{height:28px;font-size:12px;color:#aeb2a7;display:flex;align-items:center}.day-header:empty{display:none}.bulk{position:fixed;bottom:72px;left:50%;transform:translateX(-50%);padding:12px 16px;border:1px solid #595c53;border-radius:8px;background:#2b2d27;z-index:3}
+
+.inspector h2{font-size:21px;overflow-wrap:anywhere}.thumbnail-error{display:grid;place-items:center;height:100%;font-size:12px;color:#b9bcb4}.poster.loading{background:#30332d}@media(prefers-reduced-motion:no-preference){.poster.loading{animation:skeleton .8s ease-in-out infinite alternate}@keyframes skeleton{to{opacity:.55}}.feedback:not(:empty){animation:slide-in .18s ease-out}}
+
+.settings-tabs{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 16px}.settings-tabs button{margin:0}.settings [data-group]{display:none}
+.settings[data-section="Sorting"] [data-group="Sorting"],.settings[data-section="Naming"] [data-group="Naming"],.settings[data-section="Vault"] [data-group="Vault"],.settings[data-section="OBS"] [data-group="OBS"],.settings[data-section="Companion"] [data-group="Companion"],.settings[data-section="Cleanup"] [data-group="Cleanup"],.settings[data-section="Startup"] [data-group="Startup"],.settings[data-section="Advanced"] [data-group="Advanced"]{display:block}
+.settings:not([data-section="Sorting"]) label:has(#library-folder){display:none}.settings:is([data-section="OBS"],[data-section="Cleanup"],[data-section="Companion"],[data-section="Startup"]) #capture{display:none}

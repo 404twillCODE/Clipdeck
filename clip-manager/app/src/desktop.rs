@@ -15,6 +15,9 @@ fn tray_icon(mode: &str) -> Option<tauri::image::Image<'static>> {
         .and_then(|k| k.get_value::<u32, _>("SystemUsesLightTheme"))
         .unwrap_or(0)
         != 0;
+    tray_art(light, mode)
+}
+fn tray_art(light: bool, mode: &str) -> Option<tauri::image::Image<'static>> {
     let bytes: &[u8] = match (light, mode) {
         (true, "paused") => include_bytes!("../icons/tray-light-paused.png"),
         (false, "paused") => include_bytes!("../icons/tray-dark-paused.png"),
@@ -53,17 +56,17 @@ pub fn tray(app: &tauri::App) -> tauri::Result<()> {
         .build(app)?;
     Ok(())
 }
+fn startup_value(enable: bool, exe: &Path) -> Option<String> {
+    enable.then(|| format!("\"{}\" --autostart", exe.display()))
+}
 #[tauri::command]
 pub fn startup(enable: bool) -> Result<String, String> {
     (|| -> Result<String> {
         use winreg::{enums::HKEY_CURRENT_USER, RegKey};
         let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
             .create_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Run")?;
-        if enable {
-            key.set_value(
-                "SpliceWren",
-                &format!("\"{}\" --autostart", std::env::current_exe()?.display()),
-            )?;
+        if let Some(command) = startup_value(enable, &std::env::current_exe()?) {
+            key.set_value("SpliceWren", &command)?;
         } else if let Err(e) = key.delete_value("SpliceWren") {
             if e.kind() != std::io::ErrorKind::NotFound {
                 return Err(e.into());
@@ -184,6 +187,24 @@ pub fn capture_folders() -> Vec<String> {
 
 #[cfg(test)]
 mod packaging_tests {
+    #[test]
+    fn taskbar_art_and_startup_defaults() {
+        for light in [false, true] {
+            let ready = super::tray_art(light, "ready").unwrap();
+            for mode in ["paused", "error"] {
+                let icon = super::tray_art(light, mode).unwrap();
+                assert_eq!((icon.width(), icon.height()), (32, 32));
+                assert_ne!(ready.rgba(), icon.rgba());
+            }
+        }
+        let fixture = tempfile::tempdir().unwrap();
+        let exe = fixture.path().join("Folder With Spaces/SpliceWren.exe");
+        assert_eq!(super::startup_value(false, &exe), None);
+        assert_eq!(
+            super::startup_value(true, &exe),
+            Some(format!("\"{}\" --autostart", exe.display()))
+        );
+    }
     #[test]
     fn installer_choices_match_the_desktop_defaults() {
         let main = include_str!("../windows/installer-hooks.nsh");

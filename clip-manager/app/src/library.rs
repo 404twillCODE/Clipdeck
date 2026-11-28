@@ -36,6 +36,9 @@ pub(crate) fn selected(state: &Session, id: i64) -> Result<PathBuf> {
 }
 #[tauri::command]
 pub fn browse(state: State<Session>, query: String, view: String) -> Result<Vec<Entry>, String> {
+    if state.preview.lock().unwrap().is_none() {
+        return Ok(Vec::new());
+    }
     (|| -> Result<_>{
         let db=clip_core::open_db(&state.data.join("library.sqlite"))?;
         let mut q=db.prepare("SELECT id,path,favorite,coalesce(details.day,''),coalesce(details.game,''),coalesce(details.duration,0)
