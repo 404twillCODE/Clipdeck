@@ -19,9 +19,10 @@ try {
  await until(async()=>{await click("Recent clips");return evaluate("document.querySelector('pre').textContent.includes('001.mp4')")},"Verified copy");
  await click("Search / refresh");await until(()=>evaluate("document.querySelector('.grid button')?.textContent.includes('001.mp4')"),"Gallery");
  await evaluate("document.querySelector('.grid button').click()");
- await until(()=>evaluate("document.querySelector('video')?.readyState>=1"),"Metadata");
- await evaluate("document.querySelector('video').currentTime=1");
- assert(await until(()=>evaluate("document.querySelector('video').currentTime>=0.9 && !document.querySelector('video').seeking"),"Video seek"));
+ await until(()=>evaluate("document.querySelector('#clip-player')?.readyState>=1"),"Metadata");
+ await evaluate("document.querySelector('#clip-player').currentTime=1");
+ assert(await until(()=>evaluate("document.querySelector('#clip-player').currentTime>=0.9 && !document.querySelector('#clip-player').seeking"),"Video seek"));
+ await click("Mix audio tracks");await until(()=>evaluate("document.querySelectorAll('audio').length===2"),"Two independent audio tracks");
  await click("Pause");console.log("UI smoke passed: preview, watcher copy, gallery, playback and seek.");
 } finally {ws.close();}
 

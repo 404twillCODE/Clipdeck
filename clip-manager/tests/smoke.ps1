@@ -8,7 +8,7 @@ $source=New-Item -Type Directory "$root/source"
 $library=New-Item -Type Directory "$root/library"
 $data=New-Item -Type Directory "$root/data"
 $bin=Join-Path $PSScriptRoot ../target/release
-& "$bin/media/ffmpeg.exe" -v error -f lavfi -i color=size=160x90:rate=10 -t 3 -c:v libopenh264 "$source/replay.mp4"
+& "$bin/media/ffmpeg.exe" -v error -f lavfi -i color=size=160x90:rate=10 -f lavfi -i sine=frequency=440 -f lavfi -i sine=frequency=880 -map 0:v -map 1:a -map 2:a -t 3 -c:a aac -c:v libopenh264 "$source/replay.mp4"
 $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
 $listener.Start()
 $port=$listener.LocalEndpoint.Port

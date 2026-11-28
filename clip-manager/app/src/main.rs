@@ -6,6 +6,7 @@ mod library;
 mod obs;
 mod retention;
 mod thumbnail;
+mod tracks;
 mod watch;
 use anyhow::{ensure, Context, Result};
 use notify::{RecursiveMode, Watcher};
@@ -108,6 +109,7 @@ fn main() {
             desktop::startup,
             desktop::pick_folder,
             thumbnail::thumbnail,
+            tracks::track_mix,
             actions::manage,
             actions::drag_clip,
             actions::undo,

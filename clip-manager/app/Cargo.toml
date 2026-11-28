@@ -28,6 +28,6 @@ tauri-plugin-notification="2"
 winreg="0.55"
 clipboard-win="5"
 
-clip-obs={path="../crates/obs"}
+clip-obs= {path="../crates/obs"}
 rfd="0.15"
 drag="2.1.1"

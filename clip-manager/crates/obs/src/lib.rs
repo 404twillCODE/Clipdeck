@@ -28,6 +28,8 @@ mod tests {
         handshake::server::{Request, Response},
         Message,
     };
+    // The server handshake callback signature is defined by tungstenite.
+    #[allow(clippy::result_large_err)]
     #[tokio::test]
     async fn observes_obs28_replay_saved() -> Result<()> {
         let tcp = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;

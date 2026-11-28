@@ -82,6 +82,7 @@ pub async fn index_library(state: State<'_, Session>) -> Result<String, String> 
                 if e.metadata()?.file_attributes() & 0x400 != 0 {
                     continue;
                 }
+                if ty.is_dir() && e.file_name()==".clip-manager-preview"{continue}
                 if ty.is_dir() {
                     dirs.push(e.path());
                     continue;
