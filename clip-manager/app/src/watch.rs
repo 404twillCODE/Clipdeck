@@ -2,7 +2,7 @@ use super::*;
 use chrono::{DateTime, Local};
 use clip_core::profile::{category, expand, Options, Profile};
 use serde_json::{json, Value};
-use std::os::windows::process::CommandExt;
+
 use std::time::Instant;
 fn route(
     profile: &Profile,
@@ -15,25 +15,7 @@ fn route(
         .and_then(|s| s.to_str())
         .context("Unsupported filename")?;
     let meta = if profile.options.classify {
-        std::process::Command::new(probe)
-            .creation_flags(0x08000000)
-            .args([
-                "-v",
-                "error",
-                "-protocol_whitelist",
-                "file,pipe",
-                "-select_streams",
-                "v:0",
-                "-show_entries",
-                "stream=width,height:format=duration",
-                "-of",
-                "json",
-            ])
-            .arg(p)
-            .output()
-            .ok()
-            .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
-            .unwrap_or(Value::Null)
+        clip_media::metadata(probe, p)
     } else {
         Value::Null
     };
@@ -216,21 +198,10 @@ fn monitor(
     app: &tauri::AppHandle,
 ) -> Result<()> {
     let sender = tx.clone();
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        if event.is_ok_and(|e| !matches!(e.kind, notify::EventKind::Access(_))) {
+    let _watcher =
+        clip_watcher::subscribe(&profile.sources, profile.options.recursive, move || {
             let _ = sender.send(Event::Change);
-        }
-    })?;
-    for s in &profile.sources {
-        watcher.watch(
-            s,
-            if profile.options.recursive {
-                RecursiveMode::Recursive
-            } else {
-                RecursiveMode::NonRecursive
-            },
-        )?;
-    }
+        })?;
     let mut db = clip_core::open_db(&data.join("library.sqlite"))?;
     let mut seen = HashMap::new();
     let mut processed = HashMap::new();

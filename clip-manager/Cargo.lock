@@ -671,12 +671,13 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "clip-core",
+ "clip-media",
  "clip-obs",
+ "clip-watcher",
  "clipboard-win",
  "drag",
  "dunce",
  "futures-util",
- "notify",
  "obws",
  "rfd",
  "rusqlite",
@@ -691,6 +692,13 @@ dependencies = [
  "trash",
  "windows-sys 0.61.2",
  "winreg 0.55.0",
+]
+
+[[package]]
+name = "clip-media"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -717,6 +725,13 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "clip-watcher"
+version = "0.1.0"
+dependencies = [
+ "notify",
 ]
 
 [[package]]

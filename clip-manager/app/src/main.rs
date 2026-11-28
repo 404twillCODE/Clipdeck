@@ -9,7 +9,7 @@ mod thumbnail;
 mod tracks;
 mod watch;
 use anyhow::{ensure, Context, Result};
-use notify::{RecursiveMode, Watcher};
+
 use std::{
     collections::HashMap,
     fs,
@@ -55,14 +55,16 @@ fn recent(state: State<Session>) -> Result<String, String> {
     .map_err(|e| e.to_string())
 }
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
+    if std::env::var_os("CLIP_MANAGER_SMOKE_DATA").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
                 let _ = w.set_focus();
             }
-        }))
+        }));
+    }
+    builder
         .setup(|app| {
             let data = match std::env::var_os("CLIP_MANAGER_SMOKE_DATA") {
                 Some(path) => {
@@ -120,6 +122,7 @@ fn main() {
             library::browse,
             library::overview,
             library::playback,
+            library::frame_interval,
             library::favorite,
             library::index_library,
             edit::export_clip,

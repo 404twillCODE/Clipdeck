@@ -132,3 +132,23 @@ let mut history=db.prepare("SELECT kind,original,undone FROM history WHERE instr
 let events=history.query_map([format!("{}\\",root.display())],|r|Ok(format!("{} {}{}",r.get::<_,String>(0)?,r.get::<_,String>(1)?,if r.get::<_,bool>(2)?{" (undone)"}else{""})))?.collect::<Result<Vec<_>,_>>()?;
 Ok(format!("{count} videos · {:.2} GiB · {missing} unavailable\n{}",bytes as f64/1073741824.0,events.join("\n"))) }).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())
 }
+
+#[tauri::command]
+pub async fn frame_interval(
+    state: State<'_, Session>,
+    app: AppHandle,
+    id: i64,
+) -> Result<f64, String> {
+    let path = selected(&state, id).map_err(|e| e.to_string())?;
+    let probe = app
+        .path()
+        .resource_dir()
+        .map_err(|e| e.to_string())?
+        .join("media/ffprobe.exe");
+    tauri::async_runtime::spawn_blocking(move || {
+        clip_media::frame_duration(&clip_media::metadata(&probe, &path))
+            .ok_or_else(|| "Frame rate unavailable".to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

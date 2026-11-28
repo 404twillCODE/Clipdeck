@@ -61,6 +61,7 @@ pub fn Gallery() -> impl IntoView {
     let (query, set_query) = signal(String::new());
     let (page, set_page) = signal(0u32);
     let (items, set_items) = signal(Vec::<Entry>::new());
+    let (interval, set_interval) = signal(None::<f64>);
     let (url, set_url) = signal(String::new());
     let (status, set_status) = signal(String::new());
     let (id, set_id) = signal(0i64);
@@ -223,7 +224,7 @@ pub fn Gallery() -> impl IntoView {
                 </Show>
                 <div class="grid">{move||items.get().into_iter().map(|entry|{let name=entry.path.rsplit('\\').next().unwrap_or(&entry.path).to_owned();view!{<article draggable="true" on:dragstart=move|e|{e.prevent_default();spawn_local(async move{if let Err(error)=request("drag_clip",Id{id:entry.id}).await{set_status.set(error);}})}>
                 <input type="checkbox" aria-label=format!("Select {name}") prop:checked=move||batch.get().contains(&entry.id) on:change=move |_|set_batch.update(|v|if v.contains(&entry.id){v.retain(|n|*n!=entry.id)}else{v.push(entry.id)})/>
-                <button on:click=move |_|spawn_local(async move{match request("playback",Id{id:entry.id}).await{Ok(v)=>{set_audio.set(Vec::new());set_id.set(entry.id);set_url.set(file_url(&v.as_string().unwrap_or_default()))},Err(e)=>set_status.set(e)}})>
+                <button on:click=move |_|spawn_local(async move{match request("playback",Id{id:entry.id}).await{Ok(v)=>{set_audio.set(Vec::new());set_id.set(entry.id);set_interval.set(None);spawn_local(async move {if let Ok(v)=request("frame_interval",Id{id:entry.id}).await {if id.get_untracked()==entry.id {set_interval.set(v.as_f64());}}});set_url.set(file_url(&v.as_string().unwrap_or_default()))},Err(e)=>set_status.set(e)}})>
                 <Thumbnail id=entry.id/>{if entry.favorite{"Favorite: "}else{""}}{name}</button>
 
                 </article>}}).collect_view()}</div>
@@ -236,7 +237,7 @@ pub fn Gallery() -> impl IntoView {
                 <aside class="inspector">
                 <button on:click=move |_|{set_id.set(0);set_url.set(String::new())}>"Close inspector"</button>
 
-                <video id="clip-player" prop:muted=move||!audio.get().is_empty() on:timeupdate=move |_|crate::mixer::sync(audio.get_untracked().len()) on:play=move |_|crate::mixer::sync(audio.get_untracked().len()) on:pause=move |_|crate::mixer::sync(audio.get_untracked().len()) on:seeking=move |_|crate::mixer::sync(audio.get_untracked().len()) controls tabindex="0" preload="metadata" src=url on:keydown=move|e|{use wasm_bindgen::JsCast;if let Some(v)=e.target().and_then(|t|t.dyn_into::<web_sys::HtmlVideoElement>().ok()){match e.key().as_str(){" "|"k"|"K"=>{if v.paused(){let _=v.play();}else{let _=v.pause();}},"j"|"J"=>v.set_current_time((v.current_time()-5.0).max(0.0)),"l"|"L"=>v.set_current_time(v.current_time()+5.0),"ArrowLeft"=>v.set_current_time((v.current_time()-1.0).max(0.0)),"ArrowRight"=>v.set_current_time(v.current_time()+1.0),","|"."=>{let _=v.pause();v.set_current_time((v.current_time()+if e.key()=="."{1.0/30.0}else{-1.0/30.0}).max(0.0))},_=>return}e.prevent_default()}}>
+                <video id="clip-player" prop:muted=move||!audio.get().is_empty() on:timeupdate=move |_|crate::mixer::sync(audio.get_untracked().len()) on:play=move |_|crate::mixer::sync(audio.get_untracked().len()) on:pause=move |_|crate::mixer::sync(audio.get_untracked().len()) on:seeking=move |_|crate::mixer::sync(audio.get_untracked().len()) controls tabindex="0" preload="metadata" src=url on:keydown=move|e|{use wasm_bindgen::JsCast;if let Some(v)=e.target().and_then(|t|t.dyn_into::<web_sys::HtmlVideoElement>().ok()){match e.key().as_str(){" "|"k"|"K"=>{if v.paused(){let _=v.play();}else{let _=v.pause();}},"j"|"J"=>v.set_current_time((v.current_time()-5.0).max(0.0)),"l"|"L"=>v.set_current_time(v.current_time()+5.0),"ArrowLeft"=>v.set_current_time((v.current_time()-1.0).max(0.0)),"ArrowRight"=>v.set_current_time(v.current_time()+1.0),","|"."=>{if let Some(dt)=interval.get_untracked(){let _=v.pause();v.set_current_time((v.current_time()+if e.key()=="."{dt}else{-dt}).max(0.0))}else{set_status.set("Frame rate unavailable.".into())}},_=>return}e.prevent_default()}}>
                 </video>
                 <button on:click=mix>"Mix audio tracks"</button>
 
