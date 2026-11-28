@@ -37,7 +37,9 @@ fn two_processes_confirm_then_reconnect() -> Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     let udp = std::net::UdpSocket::bind(("127.0.0.1", 0))?;
     let port = udp.local_addr()?.port();
-    std::thread::spawn(move || splice_peer::reply(udp));
+    std::thread::spawn(move || {
+        splice_peer::reply(udp, |ip, name| ip.is_loopback() && !name.is_empty())
+    });
     for first in [true, false] {
         let mut child = Command::new(env::current_exe()?)
             .args(["--exact", "peer_process"])

@@ -7,6 +7,7 @@ use std::{
 pub struct Service {
     active: AtomicBool,
     message: Mutex<String>,
+    peers: Mutex<HashMap<IpAddr, (String, std::time::Instant)>>,
     pub game: Mutex<String>,
 }
 #[tauri::command]
@@ -18,6 +19,22 @@ pub fn status(app: tauri::AppHandle) -> String {
     } else {
         text
     }
+}
+#[tauri::command]
+pub fn devices(app: tauri::AppHandle) -> String {
+    let state = app.state::<Session>();
+    let peers = state.peer.peers.lock().unwrap();
+    let mut rows = vec![status(app.clone())];
+    for (ip, (name, seen)) in peers
+        .iter()
+        .filter(|(_, (_, t))| t.elapsed() < Duration::from_secs(180))
+    {
+        rows.push(format!(
+            "{name} ({ip}), seen {}s ago",
+            seen.elapsed().as_secs()
+        ));
+    }
+    rows.join("\n")
 }
 fn message(app: &tauri::AppHandle, text: String) {
     let state = app.state::<Session>();
@@ -54,8 +71,25 @@ fn listen(app: &tauri::AppHandle) -> Result<()> {
         .context("Set your home network to Private in Windows Settings and try again")?;
     let listener = TcpListener::bind((ip, splice_peer::PORT))?;
     let udp = UdpSocket::bind((ip, splice_peer::PORT))?;
+    let handle = app.clone();
     thread::spawn(move || {
-        let _ = splice_peer::reply(udp);
+        let _ = splice_peer::reply(udp, |remote, name| {
+            let IpAddr::V4(remote4) = remote else {
+                return false;
+            };
+            if !splice_peer::interfaces()
+                .is_ok_and(|v| v.iter().any(|i| i.ip == ip && i.contains(remote4)))
+            {
+                return false;
+            }
+            let state = handle.state::<Session>();
+            let mut peers = state.peer.peers.lock().unwrap();
+            peers.retain(|_, (_, t)| t.elapsed() < Duration::from_secs(180));
+            if peers.len() < 64 {
+                peers.insert(remote, (name.to_owned(), std::time::Instant::now()));
+            }
+            true
+        });
     });
     loop {
         message(app, format!("Waiting for companion on {ip}"));
@@ -68,15 +102,15 @@ fn listen(app: &tauri::AppHandle) -> Result<()> {
 }
 fn session(app: &tauri::AppHandle, socket: TcpStream) -> Result<()> {
     let addr = socket.local_addr()?.ip();
+    let remote = socket.peer_addr()?;
     let private = || -> Result<()> {
         ensure!(
-            matches!(addr,IpAddr::V4(ip) if splice_peer::private_addresses()?.contains(&ip)),
+            matches!((addr,remote.ip()),(IpAddr::V4(ip),IpAddr::V4(peer)) if splice_peer::interfaces()?.iter().any(|i|i.ip==ip&&i.contains(peer))),
             "Interface is no longer Private"
         );
         Ok(())
     };
     private()?;
-    let remote = socket.peer_addr()?;
     let data = app.state::<Session>().data.join("peer");
     let mut chan = splice_peer::pair(socket, &data, false, |code| {
         rfd::MessageDialog::new()

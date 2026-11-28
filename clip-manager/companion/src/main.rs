@@ -85,7 +85,8 @@ fn observe() -> Result<()> {
 }
 
 fn connect(data: &std::path::Path, state: &Mutex<String>) -> Result<splice_peer::Channel> {
-    let addresses = splice_peer::private_addresses()?;
+    let interfaces = splice_peer::interfaces()?;
+    let addresses: Vec<_> = interfaces.iter().map(|i| i.ip).collect();
     ensure!(
         !addresses.is_empty(),
         "Set your home network to Private in Windows Settings"
@@ -99,7 +100,15 @@ fn connect(data: &std::path::Path, state: &Mutex<String>) -> Result<splice_peer:
             peers.insert(0, (ip, "Streaming PC".into()));
         }
     }
+    let visible = peers
+        .iter()
+        .map(|(ip, name)| format!("{name} ({ip})"))
+        .collect::<Vec<_>>()
+        .join(", ");
     for (ip, name) in peers {
+        if !interfaces.iter().any(|i| i.contains(ip)) {
+            continue;
+        }
         let addr = SocketAddr::from((ip, splice_peer::PORT));
         let Ok(socket) = TcpStream::connect_timeout(&addr, Duration::from_secs(3)) else {
             continue;
@@ -120,7 +129,7 @@ fn connect(data: &std::path::Path, state: &Mutex<String>) -> Result<splice_peer:
                 == rfd::MessageDialogResult::Yes
         })?;
         std::fs::write(data.join("streaming-pc.txt"), ip.to_string())?;
-        *state.lock().unwrap() = format!("Connected to {name} ({ip})");
+        *state.lock().unwrap() = format!("Connected to {name} ({ip}). Available: {visible}");
         return Ok(chan);
     }
     anyhow::bail!("Waiting for the streaming PC. Open Settings and choose Discover gaming PC.")

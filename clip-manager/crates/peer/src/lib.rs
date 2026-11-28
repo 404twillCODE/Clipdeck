@@ -10,30 +10,67 @@ use std::{
 
 pub const PORT: u16 = 39741;
 const PROTOCOL: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
-const DISCOVER: &[u8] = b"SpliceWren discovery 1";
+const DISCOVER: &str = "SpliceWren discovery 1 ";
 pub fn local_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".into())
 }
 
-pub fn private_addresses() -> Result<Vec<Ipv4Addr>> {
+#[derive(Clone, Copy)]
+pub struct Interface {
+    pub ip: Ipv4Addr,
+    prefix: u32,
+}
+impl Interface {
+    pub fn contains(self, other: Ipv4Addr) -> bool {
+        let mask = u32::MAX.checked_shl(32 - self.prefix).unwrap_or(0);
+        u32::from(self.ip) & mask == u32::from(other) & mask
+    }
+}
+pub fn interfaces() -> Result<Vec<Interface>> {
     use std::os::windows::process::CommandExt;
-    let output=std::process::Command::new("powershell.exe").creation_flags(0x08000000)
- .args(["-NoProfile","-NonInteractive","-Command","Get-NetConnectionProfile -NetworkCategory Private | ForEach-Object { (Get-NetIPAddress -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4).IPAddress }"]).output()?;
+    let script="Get-NetConnectionProfile -NetworkCategory Private | ForEach-Object { Get-NetIPAddress -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 | ForEach-Object { '{0}/{1}' -f $_.IPAddress,$_.PrefixLength } }";
+    let output = std::process::Command::new("powershell.exe")
+        .creation_flags(0x08000000)
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .output()?;
     ensure!(
         output.status.success(),
         "Could not read Windows network profiles"
     );
     Ok(String::from_utf8_lossy(&output.stdout)
         .lines()
-        .filter_map(|l| l.trim().parse().ok())
+        .filter_map(|line| {
+            let (addr, prefix) = line.trim().split_once('/')?;
+            let prefix: u32 = prefix.parse().ok()?;
+            (prefix > 0 && prefix <= 32).then_some(Interface {
+                ip: addr.parse().ok()?,
+                prefix,
+            })
+        })
         .collect())
 }
-pub fn reply(socket: UdpSocket) -> Result<()> {
+pub fn private_addresses() -> Result<Vec<Ipv4Addr>> {
+    Ok(interfaces()?.into_iter().map(|i| i.ip).collect())
+}
+pub fn reply(
+    socket: UdpSocket,
+    mut found: impl FnMut(std::net::IpAddr, &str) -> bool,
+) -> Result<()> {
     loop {
         let mut buf = [0; 256];
         let (n, peer) = socket.recv_from(&mut buf)?;
-        if &buf[..n] == DISCOVER {
-            socket.send_to(format!("SpliceWren/1 {}", local_name()).as_bytes(), peer)?;
+        if let Some(name) = std::str::from_utf8(&buf[..n])
+            .ok()
+            .and_then(|s| s.strip_prefix(DISCOVER))
+        {
+            let clean: String = name
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+                .take(63)
+                .collect();
+            if found(peer.ip(), &clean) {
+                socket.send_to(format!("SpliceWren/1 {}", local_name()).as_bytes(), peer)?;
+            }
         }
     }
 }
@@ -44,7 +81,7 @@ pub fn discover_at(ip: Ipv4Addr, target: (Ipv4Addr, u16)) -> Result<Vec<(Ipv4Add
     let socket = UdpSocket::bind((ip, 0))?;
     socket.set_broadcast(true)?;
     socket.set_read_timeout(Some(Duration::from_millis(900)))?;
-    socket.send_to(DISCOVER, target)?;
+    socket.send_to(format!("{DISCOVER}{}", local_name()).as_bytes(), target)?;
     let start = std::time::Instant::now();
     let mut peers = Vec::new();
     while start.elapsed() < Duration::from_secs(2) {
