@@ -6,11 +6,12 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 /// Never carried across to the library computer.
-pub const LOCAL: [&str; 8] = [
+pub const LOCAL: [&str; 9] = [
     "app_mode",
     "choose_role",
     "computers",
     "forget_computer",
+    "allow_computer",
     "forget_library",
     "window_action",
     "check_update",
@@ -47,6 +48,11 @@ pub fn choose_role(app: AppHandle, role: String) -> Result<(), String> {
             }
         }
     } else if (wanted == Role::Viewer) != remote::active() {
+        // A new job must not inherit whom the old one trusted.
+        let peer = data.join("peer");
+        for name in ["trusted.peer", "library-address.txt"] {
+            let _ = fs::remove_file(peer.join(name));
+        }
         // Changing jobs later is simplest from a clean start.
         app.restart();
     }
@@ -86,6 +92,11 @@ pub fn computers(app: AppHandle) -> Value {
 #[tauri::command]
 pub fn forget_computer(app: AppHandle, key: String) -> Result<(), String> {
     peer::forget(&app.state::<Session>().data, &key).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn allow_computer(app: AppHandle, key: String) -> Result<(), String> {
+    peer::allow(&app.state::<Session>().data, &key).map_err(|e| e.to_string())
 }
 
 /// On a viewing computer: connect to a different library next time.

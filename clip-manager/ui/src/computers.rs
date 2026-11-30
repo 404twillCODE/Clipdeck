@@ -13,6 +13,7 @@ struct Computer {
     name: String,
     version: String,
     online: bool,
+    removed: bool,
 }
 #[derive(Clone, PartialEq, Default, Deserialize)]
 #[serde(default)]
@@ -46,6 +47,7 @@ fn label(version: &str, mine: &str) -> String {
 pub fn Computers(state: State) -> impl IntoView {
     let found = RwSignal::new(Found::default());
     let removing = RwSignal::new(String::new());
+    let leaving = RwSignal::new(false);
     let load = move || {
         spawn_local(async move {
             if let Ok(value) = call("computers").await {
@@ -58,6 +60,14 @@ pub fn Computers(state: State) -> impl IntoView {
         })
     };
     load();
+    let allow = move |key: String| {
+        spawn_local(async move {
+            if let Err(e) = request("allow_computer", json!({ "key": key })).await {
+                state.toast.set(e);
+            }
+            load();
+        });
+    };
     if let Ok(timer) = set_interval_with_handle(load, Duration::from_secs(4)) {
         on_cleanup(move || timer.clear());
     }
@@ -117,13 +127,30 @@ pub fn Computers(state: State) -> impl IntoView {
                                 <span class="computer-version">
                                     {label(&version, &now.this.version)}
                                 </span>
-                                <button on:click=move |_| {
-                                    spawn_local(async move {
-                                        if let Err(e) = call("forget_library").await {
-                                            state.toast.set(e);
+                                <button
+                                    on:click=move |_| {
+                                        if !leaving.get_untracked() {
+                                            leaving.set(true);
+                                            return;
                                         }
-                                    })
-                                }>"Connect to a different computer"</button>
+                                        spawn_local(async move {
+                                            if let Err(e) = call("forget_library").await {
+                                                state.toast.set(e);
+                                            }
+                                        })
+                                    }
+                                    on:blur=move |_| {
+                                        leaving.try_set(false);
+                                    }
+                                >
+                                    {move || {
+                                        if leaving.get() {
+                                            "Press again to disconnect"
+                                        } else {
+                                            "Connect to a different computer"
+                                        }
+                                    }}
+                                </button>
                             </article>
                         }
                             .into_any()
@@ -139,6 +166,19 @@ pub fn Computers(state: State) -> impl IntoView {
                                 } else {
                                     computer.name
                                 };
+                                if computer.removed {
+                                    return view! {
+                                        <article class="computer">
+                                            <span class="computer-art"></span>
+                                            <h3>{name}</h3>
+                                            <span class="muted">"Removed. It cannot connect."</span>
+                                            <button on:click=move |_| allow(
+                                                key.clone(),
+                                            )>"Allow it to ask again"</button>
+                                        </article>
+                                    }
+                                        .into_any();
+                                }
                                 view! {
                                     <article class="computer" class:on=computer.online>
                                         <span class="computer-art"></span>
@@ -164,6 +204,7 @@ pub fn Computers(state: State) -> impl IntoView {
                                         </button>
                                     </article>
                                 }
+                                    .into_any()
                             })
                             .collect_view()
                             .into_any()

@@ -38,9 +38,9 @@ fn read(release: &Value) -> Result<Release> {
         .into_iter()
         .flatten()
         .find(|a| {
-            a["name"]
-                .as_str()
-                .is_some_and(|n| n.starts_with("Clipdeck_") && n.ends_with("-setup.exe"))
+            // A mislabelled release would otherwise be offered again after installing.
+            let expected = format!("Clipdeck_{}_x64-setup.exe", tag.trim_start_matches('v'));
+            a["name"].as_str() == Some(expected.as_str())
         })
         .context("That release has no installer")?;
     let url = asset["browser_download_url"].as_str().unwrap_or_default();
@@ -80,6 +80,31 @@ fn latest() -> Result<Option<Release>> {
         Err(ureq::Error::Status(404, _)) => Ok(None),
         Err(e) => Err(e).context("Could not reach GitHub"),
     }
+}
+
+/// While Clipdeck sits in the tray, a Windows notification says an update is waiting.
+pub fn watch(app: tauri::AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+    thread::spawn(move || {
+        let mut told = String::new();
+        loop {
+            thread::sleep(Duration::from_secs(3 * 60));
+            if app.get_webview_window("main").is_none() {
+                if let Ok(Some(release)) = latest() {
+                    if newer(&release.version, CURRENT) && told != release.version {
+                        let _ = app
+                            .notification()
+                            .builder()
+                            .title(format!("Clipdeck {} is ready", release.version))
+                            .body("Open Clipdeck to update.")
+                            .show();
+                        told = release.version;
+                    }
+                }
+            }
+            thread::sleep(Duration::from_secs(3 * 60 * 60));
+        }
+    });
 }
 
 #[tauri::command]
@@ -157,6 +182,17 @@ fn run(installer: &Path) -> Result<()> {
 
 #[tauri::command]
 pub async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return Err("The update is already downloading".into());
+    }
+    let result = update(&app).await;
+    BUSY.store(false, Ordering::Release);
+    result
+}
+
+async fn update(app: &tauri::AppHandle) -> Result<(), String> {
     let installer = tauri::async_runtime::spawn_blocking(|| -> Result<PathBuf> {
         let release = latest()?.context("There is no release to install")?;
         ensure!(newer(&release.version, CURRENT), "Already up to date");

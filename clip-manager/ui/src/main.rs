@@ -155,6 +155,7 @@ fn App() -> impl IntoView {
                         searching=state.searching.read_only()
                     />
                 </Show>
+                <updates::Prompt state=state />
                 <Toast state=state />
             </div>
             <Show when=move || state.opening.get()>

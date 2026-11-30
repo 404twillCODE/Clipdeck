@@ -283,6 +283,9 @@ button.seg[aria-pressed="true"] { background: var(--hover); color: var(--text); 
 .dialog-head { display: flex; align-items: center; justify-content: space-between; }
 .dialog button.big { width: 100%; }
 
+.update-ask { position: absolute; left: 20px; bottom: 20px; z-index: 8; display: grid; gap: 8px; width: 330px; padding: 18px; border-radius: 18px; background: var(--surface); border: 2px solid var(--amber); box-shadow: 0 20px 50px rgb(0 0 0 / 60%); }
+.update-ask strong { font-size: 16px; }
+
 /* Computers, first launch */
 .page-title { display: grid; gap: 4px; margin-bottom: 22px; }
 .page-title h2 { font-size: 30px; font-weight: 800; }
@@ -434,6 +437,7 @@ details[open] > summary { margin-bottom: 12px; }
   .roles button { transition: transform 0.25s var(--spring), border-color 0.2s ease; animation: rise 0.45s var(--ease) both; }
   .roles button:hover { transform: translateY(-6px); }
   button.update-pill { animation: open 0.4s var(--spring); }
+  .update-ask { animation: rise 0.4s var(--spring); }
   button.near { transition: transform 0.2s var(--spring); }
   button.near:hover { transform: translateY(-3px); }
   @keyframes breathe { 50% { transform: scale(1.06); } }

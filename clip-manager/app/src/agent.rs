@@ -122,14 +122,29 @@ fn connect(data: &Path) -> Result<clip_peer::Channel> {
         let Ok(socket) = TcpStream::connect_timeout(&address, Duration::from_secs(3)) else {
             continue;
         };
-        let chan = clip_peer::pair(socket, &data.join("peer"), true, |code| {
+        static DECLINED: std::sync::Mutex<Vec<std::net::Ipv4Addr>> =
+            std::sync::Mutex::new(Vec::new());
+        if DECLINED.lock().unwrap().contains(&ip) {
+            continue;
+        }
+        let paired = clip_peer::pair(socket, &data.join("peer"), true, |code| {
             rfd::MessageDialog::new()
                 .set_title("Connect to your clips")
                 .set_description(format!("Found {name}.\n\nDoes it show this code: {code}?"))
                 .set_buttons(rfd::MessageButtons::YesNo)
                 .show()
                 == rfd::MessageDialogResult::Yes
-        })?;
+        });
+        let chan = match paired {
+            Ok(chan) => chan,
+            Err(e) => {
+                if e.to_string() == "Pairing declined" {
+                    DECLINED.lock().unwrap().push(ip);
+                }
+                desktop::record(data, &format!("{ip}: {e:#}"));
+                continue;
+            }
+        };
         fs::write(
             data.join("peer").join("library-address.txt"),
             ip.to_string(),

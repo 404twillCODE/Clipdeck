@@ -259,7 +259,9 @@ fn live_game(app: &tauri::AppHandle, data: &Path) -> Option<String> {
     let reported = app.state::<Session>().peer.game.lock().unwrap().clone();
     if !reported.is_empty() {
         Some(reported)
-    } else if data.join("peer/trusted.peer").is_file() {
+    } else if fs::read_dir(data.join("peer").join(clip_peer::TRUSTED))
+        .is_ok_and(|mut computers| computers.next().is_some())
+    {
         None
     } else {
         clip_core::events::foreground_game()

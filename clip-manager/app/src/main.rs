@@ -106,6 +106,11 @@ fn started_quietly(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 }
 fn start_library(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     desktop::tray(app)?;
+    // Before anything listens, so two connections cannot race over an old pairing.
+    let peer_folder = app.state::<Session>().data.join("peer");
+    if let Err(e) = clip_peer::adopt_single_pairing(&peer_folder) {
+        desktop::record(&app.state::<Session>().data, &format!("Pairing: {e:#}"));
+    }
     if role::chosen() {
         peer::enable(app.handle().clone());
     }
@@ -133,6 +138,7 @@ fn main() {
             shell::choose_role,
             shell::computers,
             shell::forget_computer,
+            shell::allow_computer,
             shell::forget_library,
             shell::window_action,
             update::check_update,
@@ -208,6 +214,9 @@ fn main() {
                 shell::start_viewer(app.handle())?;
             } else {
                 start_library(app)?;
+            }
+            if std::env::var_os("CLIP_MANAGER_SMOKE_DATA").is_none() {
+                update::watch(app.handle().clone());
             }
             started_quietly(app)
         })

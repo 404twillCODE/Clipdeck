@@ -14,13 +14,52 @@ async fn ask() -> Result<Answer, String> {
     serde_wasm_bindgen::from_value(value).map_err(|e| e.to_string())
 }
 
-/// Quietly at start: only a newer version is worth mentioning.
+/// Quietly at start and every few hours: only a newer version is worth mentioning.
 pub fn look(state: State) {
-    spawn_local(async move {
-        if let Ok(answer) = ask().await {
-            state.update.set(answer.available);
-        }
-    });
+    let once = move || {
+        spawn_local(async move {
+            if let Ok(answer) = ask().await {
+                state.update.set(answer.available);
+            }
+        });
+    };
+    once();
+    if let Ok(timer) = set_interval_with_handle(once, std::time::Duration::from_secs(3 * 60 * 60)) {
+        on_cleanup(move || timer.clear());
+    }
+}
+
+/// Asks once for each new version. Saying later leaves the button in the title bar.
+#[component]
+pub fn Prompt(state: State) -> impl IntoView {
+    let later = RwSignal::new(None::<String>);
+    let wanted = move || {
+        state
+            .update
+            .get()
+            .filter(|version| later.get().as_ref() != Some(version))
+    };
+    view! {
+        <Show when=move || wanted().is_some() && !state.opening.get()>
+            <div class="update-ask" role="dialog" aria-label="Update available">
+                <strong>
+                    {move || {
+                        format!("Clipdeck {} is ready", state.update.get().unwrap_or_default())
+                    }}
+                </strong>
+                <span class="muted">"Update now? Clipdeck restarts when it is done."</span>
+                <div class="row">
+                    <button class="primary" data-test="update-yes" on:click=move |_| {
+                        later.set(state.update.get_untracked());
+                        install(state)
+                    }>"Update"</button>
+                    <button class="quiet" on:click=move |_| later.set(state.update.get_untracked())>
+                        "Later"
+                    </button>
+                </div>
+            </div>
+        </Show>
+    }
 }
 
 fn check(state: State, said: RwSignal<String>) {

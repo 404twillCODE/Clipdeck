@@ -14,6 +14,16 @@ pub struct Service {
 struct Live {
     key: String,
     game: String,
+    at: std::time::Instant,
+}
+/// The most recent game any connected computer is in. A computer that is only watching
+/// reports its browser or this app, which are not games and never take over.
+fn current_game(live: &HashMap<u64, Live>) -> String {
+    live.values()
+        .filter(|l| !l.game.is_empty())
+        .max_by_key(|l| l.at)
+        .map(|l| l.game.clone())
+        .unwrap_or_default()
 }
 /// What is remembered about each trusted computer.
 #[derive(serde::Serialize, serde::Deserialize, Default)]
@@ -24,6 +34,14 @@ pub struct Computer {
     pub version: String,
     pub seen: i64,
     pub online: bool,
+    pub removed: bool,
+}
+/// Trust files are named by a 64 digit key; anything else in the folder is not one.
+fn is_key(name: &str) -> bool {
+    name.len() == 64 && name.chars().all(|c| c.is_ascii_hexdigit())
+}
+fn removed(data: &Path) -> PathBuf {
+    data.join("peer").join(clip_peer::REMOVED)
 }
 fn trusted(data: &Path) -> PathBuf {
     data.join("peer").join(clip_peer::TRUSTED)
@@ -45,10 +63,10 @@ fn remember(data: &Path, key: &str, about: &str) {
     }
     known.key = key.to_owned();
     known.seen = chrono::Utc::now().timestamp();
-    // A computer removed meanwhile must stay removed.
-    if path.is_file() {
-        if let Ok(bytes) = serde_json::to_vec(&known) {
-            let _ = fs::write(path, bytes);
+    // Never creates the file: a computer removed meanwhile must stay removed.
+    if let Ok(bytes) = serde_json::to_vec(&known) {
+        if let Ok(mut file) = fs::OpenOptions::new().write(true).truncate(true).open(path) {
+            let _ = std::io::Write::write_all(&mut file, &bytes);
         }
     }
 }
@@ -64,17 +82,18 @@ pub fn trusted_computers(app: &tauri::AppHandle) -> Vec<Computer> {
         .map(|l| l.key.clone())
         .collect();
     let now = chrono::Utc::now().timestamp();
-    let mut found: Vec<Computer> = fs::read_dir(trusted(&state.data))
-        .into_iter()
-        .flatten()
-        .flatten()
+    let entries = |folder: PathBuf| fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut found: Vec<Computer> = entries(trusted(&state.data))
+        .chain(entries(removed(&state.data)))
         .filter_map(|entry| {
-            let key = entry.file_name().into_string().ok()?;
+            let key = entry.file_name().into_string().ok().filter(|k| is_key(k))?;
+            let gone = entry.path().starts_with(removed(&state.data));
             let mut computer: Computer = fs::read(entry.path())
                 .ok()
                 .and_then(|b| serde_json::from_slice(&b).ok())
                 .unwrap_or_default();
-            computer.online = live.contains(&key) || now - computer.seen < 90;
+            computer.removed = gone;
+            computer.online = !gone && (live.contains(&key) || now - computer.seen < 90);
             computer.key = key;
             Some(computer)
         })
@@ -82,16 +101,17 @@ pub fn trusted_computers(app: &tauri::AppHandle) -> Vec<Computer> {
     found.sort_by(|a, b| b.online.cmp(&a.online).then(a.name.cmp(&b.name)));
     found
 }
-/// Stops trusting a computer. It has to be confirmed again to come back.
+/// Stops trusting a computer, and refuses it until it is allowed again.
 pub fn forget(data: &Path, key: &str) -> Result<()> {
-    ensure!(
-        !key.is_empty() && key.chars().all(|c| c.is_ascii_hexdigit()),
-        "Unknown computer"
-    );
-    fs::remove_file(trusted(data).join(key))?;
-    // An earlier single pairing would otherwise be adopted again.
-    let _ = fs::remove_file(data.join("peer").join("trusted.peer"));
-    fs::create_dir_all(trusted(data))?;
+    ensure!(is_key(key), "Unknown computer");
+    fs::create_dir_all(removed(data))?;
+    fs::rename(trusted(data).join(key), removed(data).join(key))?;
+    Ok(())
+}
+/// Lets a removed computer ask again.
+pub fn allow(data: &Path, key: &str) -> Result<()> {
+    ensure!(is_key(key), "Unknown computer");
+    fs::remove_file(removed(data).join(key))?;
     Ok(())
 }
 #[tauri::command]
@@ -308,6 +328,7 @@ fn session(app: &tauri::AppHandle, socket: TcpStream) -> Result<()> {
         Live {
             key: key.clone(),
             game: String::new(),
+            at: std::time::Instant::now(),
         },
     );
     desktop::notify_state(app);
@@ -328,10 +349,16 @@ fn session(app: &tauri::AppHandle, socket: TcpStream) -> Result<()> {
                 }
             } else if let Some(game) = command.strip_prefix("game:") {
                 let game: String = game.chars().filter(|c| !c.is_control()).take(128).collect();
-                if let Some(live) = state.peer.live.lock().unwrap().get_mut(&id) {
-                    live.game = game.clone();
+                let mut live = state.peer.live.lock().unwrap();
+                if let Some(one) = live.get_mut(&id) {
+                    one.game = if clip_core::events::is_game(&game) {
+                        game
+                    } else {
+                        String::new()
+                    };
+                    one.at = std::time::Instant::now();
                 }
-                *state.peer.game.lock().unwrap() = game;
+                *state.peer.game.lock().unwrap() = current_game(&live);
             } else if let Some(about) = command.strip_prefix("hello:") {
                 remember(&state.data, &key, about);
             }
@@ -339,15 +366,11 @@ fn session(app: &tauri::AppHandle, socket: TcpStream) -> Result<()> {
             bytes = chan.read()?;
         }
     })();
-    let other = {
+    {
         let mut live = state.peer.live.lock().unwrap();
         live.remove(&id);
-        live.values()
-            .map(|l| l.game.clone())
-            .find(|game| !game.is_empty())
-            .unwrap_or_default()
-    };
-    *state.peer.game.lock().unwrap() = other;
+        *state.peer.game.lock().unwrap() = current_game(&live);
+    }
     remember(&state.data, &key, "{}");
     desktop::notify_state(app);
     result

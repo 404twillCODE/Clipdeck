@@ -15,7 +15,7 @@ pub const UNSUPPORTED: &str = "unsupported";
 pub const SLICE: u64 = 4 * 1024 * 1024;
 
 /// Everything this version answers, told to each computer as it connects.
-pub const COMMANDS: [&str; 18] = [
+pub const COMMANDS: [&str; 22] = [
     "browse",
     "thumbnail",
     "categories",
@@ -34,6 +34,10 @@ pub const COMMANDS: [&str; 18] = [
     "health",
     "version",
     "media",
+    "index_library",
+    "recent",
+    "logs",
+    "replay",
 ];
 
 /// Actions another computer may run on a clip. Copying and revealing happen on its own side.
@@ -267,6 +271,24 @@ mod tests {
             "version",
             "media",
         ] {
+            assert!(COMMANDS.contains(&command), "{command}");
+        }
+    }
+
+    /// A newer viewer hides whatever is not listed, so nothing may be left out.
+    #[test]
+    fn everything_answered_is_listed() {
+        let source = include_str!("share.rs");
+        let start = source.find("fn dispatch(").unwrap();
+        let end = source[start..].find("fn version(").unwrap();
+        let answered: Vec<&str> = source[start..start + end]
+            .lines()
+            .filter_map(|line| line.strip_prefix("        \""))
+            .filter_map(|line| line.split_once("\" =>"))
+            .map(|(name, _)| name)
+            .collect();
+        assert!(answered.len() >= 18, "{answered:?}");
+        for command in answered {
             assert!(COMMANDS.contains(&command), "{command}");
         }
     }

@@ -55,6 +55,8 @@ async function screenshot(screen) {
  await mkdir(dir, {recursive:true});
  await delay(600);
  await evaluate("("+displayFixturePaths.toString()+")("+JSON.stringify(path.dirname(source))+")");
+ // Screenshots are published, so this computer's own name is not shown in them.
+ await evaluate("document.querySelectorAll('.computer h3').forEach(e=>{if(e.textContent==="+JSON.stringify(process.env.COMPUTERNAME||os.hostname())+")e.textContent='STREAM-PC'})");
  let previousColumns=0;
  try {
  for (const [width,height] of [[1280,720],[2560,1440]]) {

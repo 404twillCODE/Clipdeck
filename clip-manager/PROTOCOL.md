@@ -7,7 +7,15 @@ be updated. These rules are permanent.
 
 - TCP and UDP port `39741`, Private networks only.
 - Discovery: `Clipdeck discovery 1 <name>` answered by `Clipdeck/1 <name>`.
-- Noise `XX_25519_ChaChaPoly_BLAKE2s`, then each side sends `approved`.
+- Noise `XX_25519_ChaChaPoly_BLAKE2s`. Every packet is a big-endian `u16` length and body.
+- Then, encrypted: the listener sends SHA-256 of 32 random bytes, the caller sends 32
+  random bytes, the listener sends its own. The six digits are the first four bytes of
+  SHA-256(handshake hash, caller's bytes, listener's bytes) as a number, modulo 1,000,000.
+  Then each side sends `approved`.
+- The first message, the welcome, `hello:`, `game:`, `save` and `ok` are single packets of at
+  most 2,000 bytes. The welcome must stay one packet.
+- Requests, replies and video pieces are split into packets that each begin with one byte:
+  1 when more follows, 0 on the last. A request is at most 1 MiB.
 - A browsing connection starts with `clipdeck/1 ` followed by JSON about the caller. The
   library computer answers `{"clipdeck":1,"version":"x.y.z","commands":[...]}`.
 - Any other first message starts a game-report connection. Every message on it is answered

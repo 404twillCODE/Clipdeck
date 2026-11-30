@@ -1,4 +1,5 @@
 use anyhow::{ensure, Context, Result};
+use sha2::{Digest, Sha256};
 use snow::{Builder, TransportState};
 use std::{
     fs,
@@ -187,6 +188,36 @@ impl Channel {
 }
 /// One file per trusted computer, named by its key.
 pub const TRUSTED: &str = "trusted";
+/// Computers that were removed, and are refused until allowed again.
+pub const REMOVED: &str = "removed";
+
+/// The six digits both screens show. One side commits to its random number before seeing
+/// the other's, so nobody sitting in between can steer two connections to the same code.
+fn shared_code(chan: &mut Channel, handshake: &[u8], initiator: bool) -> Result<u32> {
+    // Fresh randomness from the same source as the keys.
+    let random = Builder::new(PROTOCOL.parse()?).generate_keypair()?.private;
+    let (from_initiator, from_responder) = if initiator {
+        let promise = chan.read()?;
+        chan.write(&random)?;
+        let revealed = chan.read()?;
+        ensure!(
+            Sha256::digest(&revealed).as_slice() == promise,
+            "The other computer changed its answer"
+        );
+        (random, revealed)
+    } else {
+        chan.write(&Sha256::digest(&random))?;
+        let theirs = chan.read()?;
+        chan.write(&random)?;
+        (theirs, random)
+    };
+    let mixed = Sha256::new()
+        .chain_update(handshake)
+        .chain_update(from_initiator)
+        .chain_update(from_responder)
+        .finalize();
+    Ok(u32::from_be_bytes(mixed[..4].try_into()?) % 1_000_000)
+}
 
 /// Early versions trusted a single computer. Carry that pairing into the set, once.
 pub fn adopt_single_pairing(dir: &Path) -> Result<()> {
@@ -197,7 +228,10 @@ pub fn adopt_single_pairing(dir: &Path) -> Result<()> {
         return Ok(());
     };
     let name: String = old.iter().map(|b| format!("{b:02x}")).collect();
-    persist(&dir.join(TRUSTED), &name, b"{}")
+    persist(&dir.join(TRUSTED), &name, b"{}")?;
+    // Left in place it would be mistaken for this computer's own library later.
+    let _ = fs::rename(dir.join("trusted.peer"), dir.join("trusted.peer.adopted"));
+    Ok(())
 }
 pub fn pair(
     mut socket: TcpStream,
@@ -234,8 +268,7 @@ pub fn pair(
         .get_remote_static()
         .context("Missing peer identity")?
         .to_vec();
-    let hash = state.get_handshake_hash();
-    let code = u32::from_be_bytes(hash[..4].try_into()?) % 1_000_000;
+    let hash = state.get_handshake_hash().to_vec();
     let name: String = remote.iter().map(|b| format!("{b:02x}")).collect();
     // A computer that connects (initiator) belongs to one other computer. A computer
     // that is connected to (responder) may be trusted by any number of them.
@@ -250,6 +283,11 @@ pub fn pair(
         }
     } else {
         adopt_single_pairing(dir)?;
+        // Someone removed this computer: refuse it quietly, without asking again.
+        ensure!(
+            !dir.join(REMOVED).join(&name).is_file(),
+            "This computer was removed"
+        );
         dir.join(TRUSTED).join(&name).is_file()
     };
     let mut chan = Channel {
@@ -257,6 +295,7 @@ pub fn pair(
         noise: state.into_transport_mode()?,
         remote: name.clone(),
     };
+    let code = shared_code(&mut chan, &hash, initiator)?;
     ensure!(known || approve(&format!("{code:06}")), "Pairing declined");
     chan.set_read_timeout(Duration::from_secs(120))?;
     chan.write(b"approved")?;

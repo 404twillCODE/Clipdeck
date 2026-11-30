@@ -35,11 +35,14 @@
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Clipdeck" '"$INSTDIR\${MAINBINARYNAME}.exe" --autostart'
   startup_done:
   !insertmacro REMOVE_EARLIER SHCTX "SpliceWren" "$PROGRAMFILES64\SpliceWren"
+  ; The companions were installed for one user, so their folders are that user's.
+  SetShellVarContext current
   !insertmacro REMOVE_EARLIER HKCU "SpliceWren Companion" "$LOCALAPPDATA\SpliceWren Companion"
   !insertmacro REMOVE_EARLIER HKCU "Clipdeck Companion" "$LOCALAPPDATA\Clipdeck Companion"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SpliceWren"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "SpliceWren Companion"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Clipdeck Companion"
+  SetShellVarContext all
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL

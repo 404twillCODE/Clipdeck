@@ -1,10 +1,12 @@
 # Clipdeck for Windows
 
-Install **Clipdeck** on the PC that writes your videos. For a two-PC setup, install **Clipdeck Companion** on the gaming PC as well. The companion is optional. Both x64 installers are unsigned. Local builds land in `release/`. The feature-branch [Windows workflow](https://github.com/404twillCODE/Clipdeck/actions/workflows/clip-manager.yml) distributes them together as the **Clipdeck-Windows** artifact.
+Download the installer from the [latest release](https://github.com/404twillCODE/Clipdeck/releases/latest) and run it on every computer. It is one app everywhere: at first launch choose **It keeps the clips** (the computer your recordings are saved on) or **It watches the clips**. The installer is unsigned.
 
-## Upgrading from Clip Manager
+Clipdeck replaces SpliceWren, SpliceWren Companion and Clip Manager, keeping their library and pairing. Quit the old app from its tray first.
 
-Quit the old Clip Manager from its tray before opening Clipdeck for the first time. The first launch moves the old local application data folder, including the SQLite index and settings, to the new identifier. Existing videos stay in their current folders. If both locations already contain conflicting data, keep both folders and resolve the conflict before retrying.
+## Updating
+
+Clipdeck looks for new releases itself and asks whether to update. Choose **Update**, allow it when Windows asks, and it reopens. Versions from 1.0.0 on work with each other, so computers can be updated whenever suits you ([PROTOCOL.md](PROTOCOL.md)).
 
 ## First run
 
@@ -15,19 +17,17 @@ Quit the old Clip Manager from its tray before opening Clipdeck for the first ti
 
 Use Settings for layout, naming, Vault and visual sorting rules. Advanced JSON exposes the remaining options. Common keys are `recursive`, `classify`, `move_files`, `full_hash`, `clip_seconds`, `auto_remux`, `template`, `vault`, and `rules`. A rule has a name, comma-separated filename keywords, an enabled flag, and an optional destination folder. The first matching enabled rule wins. Without a matching custom rule, the classifier uses the filename, duration, and dimensions. For a flat layout, set `classify` to false. Template fields include `{original}`, `{game}`, `{category}`, `{date}`, `{time}`, and `{n:3}`. The Vault setting takes the path to an existing folder.
 
-## OBS and the companion
+## OBS and other computers
 
-Enable the WebSocket server in OBS under Tools → WebSocket Server Settings. Use port 4455. In the main app enter 127.0.0.1 when OBS runs on the same machine, then enter the OBS password and connect. **OBS status** checks the replay buffer. Start the buffer in OBS before using **Save replay**. Folder watching works independently.
+Enable the WebSocket server in OBS under Tools → WebSocket Server Settings. Use port 4455. On the computer with the clips, enter 127.0.0.1 when OBS runs there, then the OBS password, and connect.
 
-On both PCs, set your home network to Private in Windows Settings. On the streaming PC choose Settings > Companion > Find gaming PC, start Clipdeck Companion on the gaming PC, and approve the matching six digits on both screens.
+Set the home network to Private in Windows Settings on every computer. Keep Clipdeck open on the computer with the clips, install it on another, choose **It watches the clips**, and choose Yes on both when they show the same six digits. Any number of computers can be added; remove one under **Computers**.
 
-Clipdeck Companion is the same app in viewing mode. It shows the streaming PC's library: watch, rename, move, favorite, tag, Vault, delete, download and drag out. Videos stream over your network and are saved to Videos\Clipdeck on the gaming PC only when you copy, show or keep one. Edits run on the streaming PC and are saved there. Delete removes the file permanently, with no Recycle Bin. It also reports the game in front and saves a replay with Alt+Shift+F10 (the streaming PC must be connected to OBS). Sorting and OBS are set up only on the streaming PC. Update both PCs together.
+A watching computer can watch, rename, move, favorite, tag, Vault, trim, delete, copy and download. Edits run on the computer with the clips. Delete removes the file permanently. It also reports the game in front and saves a replay with Alt+Shift+F10.
 
 ## Data and removal
 
-The main app stores `settings.json`, `settings.last-good.json`, `library.sqlite` (including its WAL files), watcher diagnostics, and cached JPEG thumbnails in `%LOCALAPPDATA%\dev.404twill.clipdeck`. Activity > Activity log displays watcher and connection diagnostics. Logs rotate at 1 MiB between activity.log and activity.1.log. The main app stores pairing keys under peer, and the companion stores its keys under %LOCALAPPDATA%\dev.404twill.clipdeck.companion. The optional track mixer creates disposable audio previews in `.clip-manager-preview` under the library. Vault copies are normal video files in the configured Vault directory. Previewing legacy settings leaves the original settings file untouched.
-
-To uninstall, disable **Start with Windows**, quit from the tray, and remove Clipdeck and, if installed, Clipdeck Companion through Windows Settings → Apps. Keep the application data folder to retain tags, favorites, settings, and operation history. For a clean removal, delete that specific application data folder after quitting and remove the optional preview cache from your library. Clips and Vault copies are user media.
+Data is in `%LOCALAPPDATA%\dev.404twill.clipdeck`: settings, the library index, logs, cached thumbnails, and pairing keys under `peer`. Closing the window keeps Clipdeck in the tray; Quit from the tray stops it. To uninstall, turn off **Start with Windows**, quit, and remove Clipdeck in Windows Settings → Apps. Your videos are never removed by uninstalling.
 
 ## Build and verify
 
@@ -41,14 +41,10 @@ npm install -g @tauri-apps/cli@2
 pwsh -File tests/smoke.ps1
 ```
 
-The build prepares pinned LGPL FFmpeg/ffprobe binaries, checks the asset SHA-256, builds Leptos, runs formatting, Clippy and workspace tests, and packages both installers. The UI smoke test uses temporary capture, library, settings, and WebView2 directories. Node 24 or later is needed for the smoke driver. The isolated smoke instance can run alongside an installed copy. See [TESTING.md](TESTING.md) for hardware checks and [DECISIONS.md](DECISIONS.md) for limitations.
+The build prepares pinned LGPL FFmpeg/ffprobe binaries, checks the asset SHA-256, builds Leptos, runs formatting, Clippy and workspace tests, and packages the installer. The UI smoke test uses temporary capture, library, settings, and WebView2 directories. Node 24 or later is needed for the smoke driver. The isolated smoke instance can run alongside an installed copy. See [TESTING.md](TESTING.md) for hardware checks and [DECISIONS.md](DECISIONS.md) for limitations.
 
-The main installer includes the FFmpeg license, build configuration, and matching FFmpeg source archive alongside the media executables. Precise H.264 export tries NVENC, AMF, QSV, and finally OpenH264. [FFmpeg source build](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-27-12-42) · [FFmpeg licensing](https://ffmpeg.org/legal.html)
+The installer includes the FFmpeg license, build configuration, and matching FFmpeg source archive alongside the media executables. Precise H.264 export tries NVENC, AMF, QSV, and finally OpenH264. [FFmpeg source build](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-27-12-42) · [FFmpeg licensing](https://ffmpeg.org/legal.html)
 
-## Signing and updates
+## Releasing
 
-This branch builds unsigned installers as CI artifacts. Updates currently use manual installer replacement.
-
-- **Windows publisher signing.** Obtain a signing certificate or configure a signing service. Configure Tauri's Windows signer or certificate thumbprint, SHA-256 digest, and your provider's timestamp URL. Apply Authenticode signing to the companion executable and its NSIS installer as well. Verify both final installers with `Get-AuthenticodeSignature`. [Tauri Windows signing](https://v2.tauri.app/distribute/sign/windows/)
-- **Updater signing.** When ready to operate an update feed, generate the Tauri updater key outside the checkout with `tauri signer generate -w <private-path>`. Back up the private key. In GitHub Settings → Secrets and variables → Actions, add the private key contents as `TAURI_SIGNING_PRIVATE_KEY` and its password as `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Enable the Rust updater plugin, configure its public key and HTTPS manifest endpoint, enable `bundle.createUpdaterArtifacts`, and expose the secrets only to the signing job. Publish the signed installer, signature, and matching manifest to the feed you choose. Setting the secrets alone does not enable updating in this build. [Tauri updater configuration](https://v2.tauri.app/plugin/updater/)
-
+Bump the version in `app/Cargo.toml` and `app/tauri.conf.json`, update `RELEASE-NOTES.md`, push `main`, then push a `vX.Y.Z` tag. The [workflow](../.github/workflows/clip-manager.yml) builds and publishes the release. The app updates only from this repository's releases and checks the download against the SHA-256 GitHub publishes. Installers are not code-signed.

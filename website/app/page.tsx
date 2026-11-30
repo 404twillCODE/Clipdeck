@@ -8,7 +8,7 @@ const features = [
   { number: "03", title: "Review. Then organize.", text: "See each file’s category and destination before you copy or move it. Existing destination videos are never overwritten.", icon: "check" },
 ];
 const faqs = [
-  { question: "Which installer do I use?", answer: "Install Clipdeck on the PC that saves recordings. For a two-PC setup, install Clipdeck Companion on the gaming PC." },
+  { question: "Which installer do I use?", answer: "There is one. Install Clipdeck on every computer, then choose whether it keeps the clips or watches them." },
   { question: "Where is my library stored?", answer: "Your videos stay in the folders you choose. Clipdeck keeps its local index under %LOCALAPPDATA%\\dev.404twill.clipdeck." },
   { question: "Does sorting run automatically?", answer: "Clipdeck watches your capture folders and waits for recordings to finish before importing them." },
 ];
@@ -27,7 +27,7 @@ export default function HomePage() {
     <header className="site-header"><nav className="container navigation" aria-label="Main navigation">
       <a href="#" className="brand" aria-label="Clipdeck home"><Mark/><span>Clipdeck</span></a>
       <div className="nav-links"><a href="#how-it-works">How it works</a><a href="#your-rules">Your rules</a><a href="#help">Help</a></div>
-      <a className="button button-small" href={`${REPOSITORY}/actions/workflows/clip-manager.yml`}><Arrow/> Windows builds</a>
+      <a className="button button-small" href={`${REPOSITORY}/releases/latest`}><Arrow/> Download</a>
     </nav></header>
     <main id="main">
       <section className="hero container">
@@ -51,7 +51,7 @@ export default function HomePage() {
       <section className="rules-section" id="your-rules"><div className="container rules-layout"><div className="rules-copy"><span className="eyebrow">YOUR FILES DON’T ALL LOOK THE SAME</span><h2>So your rules<br/>shouldn’t have to.</h2><p>Start with one category, split clips from sessions, or keep vertical and replay recordings separate.</p><p>Then choose your own keywords and destinations. The first matching rule wins.</p><a href={REPOSITORY} className="text-link">Make room for your workflow <span aria-hidden="true">↗</span></a><div className="quiet-note"><span aria-hidden="true">↳</span> Keep original names. Add date folders. Copy or move. You choose.</div></div><RulePlayground/></div></section>
       <section className="section container" id="inside"><div className="section-heading"><div><span className="eyebrow">LESS GUESSING</span><h2>Know where each clip goes.</h2></div><p>Examples when you set up.<br/>Real destinations when you review.</p></div><div className="screenshot-grid"><figure><div className="screenshot-frame"><Image src={assetPath("media/presets.png")} alt="Clipdeck first-run setup for capture folders." width={1280} height={820} sizes="(max-width: 700px) 100vw, 600px"/></div><figcaption><strong>A starting point that makes sense.</strong><span>Choose your capture and library folders.</span></figcaption></figure><figure><div className="screenshot-frame"><Image src={assetPath("media/rule-editor.png")} alt="Clipdeck editor with a local recording and trim controls." width={1280} height={820} sizes="(max-width: 700px) 100vw, 600px"/></div><figcaption><strong>Trim a saved clip.</strong><span>Choose in and out points, then export a new file.</span></figcaption></figure></div></section>
       <section className="help-section container" id="help"><div><span className="eyebrow">GOOD TO KNOW</span><h2>A few answers<br/>before you start.</h2><a className="text-link" href={`${REPOSITORY}/issues`}>Have another question? <span aria-hidden="true">↗</span></a></div><div className="faq-list">{faqs.map((faq) => <details key={faq.question}><summary>{faq.question}<span aria-hidden="true">+</span></summary><p>{faq.answer}</p></details>)}</div></section>
-      <section className="download-section container" id="download"><h2>Clipdeck for Windows</h2><p>Get the Windows installers from the workflow artifacts.</p><a href={`${REPOSITORY}/actions/workflows/clip-manager.yml`}>View Windows builds</a></section>
+      <section className="download-section container" id="download"><h2>Clipdeck for Windows</h2><p>One installer for every computer. It updates itself after that.</p><a href={`${REPOSITORY}/releases/latest`}>Download the latest release</a></section>
     </main>
     <footer className="site-footer container"><a href="#" className="brand"><Mark/><span>Clipdeck</span></a><p>A place for every recording.</p><div><a href={REPOSITORY}>Source on GitHub ↗</a><a href={`${REPOSITORY}/releases`}>Previous releases ↗</a></div></footer>
   </>;
