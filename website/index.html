@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Clipdeck: sort, watch, trim and share your game clips</title>
-<meta name="description" content="A free Windows app that sorts your OBS recordings and replays, and lets your other computers watch and edit them over your home network.">
+<meta name="description" content="A free, lightweight Windows app that sorts your OBS recordings and replays, names the game, and lets your other computers watch and edit them over your home network.">
 <meta property="og:title" content="Clipdeck">
-<meta property="og:description" content="Sort, watch, trim and share your game clips.">
+<meta property="og:description" content="Sort, watch, trim and share your game clips. 5 MB in the tray while you play.">
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#0f0f18">
 <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
@@ -16,41 +16,83 @@
 <header class="bar">
   <a class="brand" href="#top"><img src="assets/logo.svg" alt="" width="34" height="34">Clipdeck</a>
   <nav aria-label="Sections">
-    <a href="#features">Features</a>
+    <a href="#overview">Overview</a>
+    <a href="#performance">Performance</a>
+    <a href="#features">All features</a>
     <a href="#start">Get started</a>
     <a href="#questions">Questions</a>
     <a href="https://github.com/404twillCODE/Clipdeck">GitHub</a>
   </nav>
-  <a class="button small download" href="https://github.com/404twillCODE/Clipdeck/releases/download/v1.0.0/Clipdeck_1.0.0_x64-setup.exe">Download</a>
+  <a class="button small download" href="https://github.com/404twillCODE/Clipdeck/releases/download/v1.0.2/Clipdeck_1.0.2_x64-setup.exe">Download</a>
 </header>
 
 <main id="top">
   <section class="hero">
     <h1>Your clips,<br><span>sorted and ready.</span></h1>
-    <p>Clipdeck files your OBS recordings and replays as they land, and lets every computer in your home watch, trim and share them.</p>
+    <p>Clipdeck files your OBS recordings and replays as they land, names the game, and lets every computer in your home watch, trim and share them.</p>
     <div class="actions">
-      <a class="button download" href="https://github.com/404twillCODE/Clipdeck/releases/download/v1.0.0/Clipdeck_1.0.0_x64-setup.exe">Download for Windows</a>
-      <a class="button ghost" href="#features">See the app</a>
+      <a class="button download" href="https://github.com/404twillCODE/Clipdeck/releases/download/v1.0.2/Clipdeck_1.0.2_x64-setup.exe">Download for Windows</a>
+      <a class="button ghost" href="#overview">See how it works</a>
     </div>
-    <p class="fine">Free. Your videos stay on your own computers.</p>
-    <figure class="shot lead">
-      <img src="assets/home.png" alt="Clipdeck's Home screen with the latest clip, new clips and games" width="1280" height="720">
-    </figure>
+    <p class="fine">Free. Windows 10 and 11, 64-bit. Your videos stay on your own computers.</p>
+    <ul class="stats">
+      <li><strong>5 MB</strong><span>memory in the tray, on one computer</span></li>
+      <li><strong>1%</strong><span>processor while playing 1080p 60</span></li>
+      <li><strong>1 app</strong><span>for every computer you own</span></li>
+      <li><strong>0</strong><span>uploads, accounts or subscriptions</span></li>
+    </ul>
+    <figure class="shot lead"><img src="assets/home.png" alt="Clipdeck's Home screen with the latest clip, new clips and games" width="1280" height="720"></figure>
   </section>
 
-  <section id="features" class="features">
+  <section id="overview" class="features">
     <article class="feature reveal">
       <div>
         <h2>It sorts while you play</h2>
-        <p>Point it at the folder OBS saves into. Horizontal clips, vertical clips and recordings each go where you choose, in date folders. Every move is checked first, and the categories are yours to change.</p>
+        <p>Point it at the folder OBS saves into. Every finished recording or replay goes where you chose.</p>
+        <ul>
+          <li>Horizontal, vertical and recordings, or categories of your own</li>
+          <li>Date folders and your own naming pattern</li>
+          <li>Each file is checked before the original is moved</li>
+        </ul>
       </div>
       <figure class="shot"><img src="assets/library.png" alt="The library, with folders and games" width="1280" height="720" loading="lazy"></figure>
     </article>
 
     <article class="feature flip reveal">
       <div>
+        <h2>It knows what you were playing</h2>
+        <p>No pop-ups and no setup. Clipdeck notices the game in front and remembers it while you tab out.</p>
+        <ul>
+          <li>Proper names for popular games</li>
+          <li>Wrong name? Fix it once and it stays fixed</li>
+          <li>Group and search your clips by game</li>
+        </ul>
+      </div>
+      <figure class="shot"><img src="assets/games.png" alt="Renaming a game in Settings" width="1280" height="720" loading="lazy"></figure>
+    </article>
+
+    <article class="feature reveal">
+      <div>
+        <h2>Go through the new ones</h2>
+        <p>One clip at a time, with sound. Keep it, put it in the Vault or mark it to delete.</p>
+        <ul>
+          <li>One key each: Keep, Vault, Delete</li>
+          <li>Trim, share, favorite and rename without leaving</li>
+          <li>Nothing is deleted until you confirm</li>
+        </ul>
+      </div>
+      <figure class="shot"><img src="assets/review.png" alt="Going through new clips" width="1280" height="720" loading="lazy"></figure>
+    </article>
+
+    <article class="feature flip reveal">
+      <div>
         <h2>Watching that gets out of the way</h2>
-        <p>Black bars disappear by themselves. Step to the next clip with the arrows, click the name to rename it, double-click for full screen.</p>
+        <p>Black bars disappear by themselves, and the next clip is one press away.</p>
+        <ul>
+          <li>Back and next, speeds from 0.25x to 2x, frame by frame</li>
+          <li>Click the name to rename, double-click for full screen</li>
+          <li>Separate volume for each audio track</li>
+        </ul>
       </div>
       <figure class="shot"><img src="assets/player.png" alt="A clip playing, with arrows and nearby clips" width="1280" height="720" loading="lazy"></figure>
     </article>
@@ -58,7 +100,12 @@
     <article class="feature reveal">
       <div>
         <h2>Trim in seconds</h2>
-        <p>Drag the two ends on the film strip, or keep just the last 5, 10 or 20 seconds. Your original is never changed.</p>
+        <p>Drag the two ends on the film strip. The part you keep replaces the clip, with its name, tags and favorite. It can start a few seconds early, on a keyframe.</p>
+        <ul>
+          <li>Keep the last few seconds, or up to the last 30 minutes</li>
+          <li>No re-encoding, so no quality is lost</li>
+          <li>Separate copies as MP4, vertical 9:16, GIF or WebM</li>
+        </ul>
       </div>
       <figure class="shot"><img src="assets/trim.png" alt="Trimming a clip on a film strip" width="1280" height="720" loading="lazy"></figure>
     </article>
@@ -66,17 +113,53 @@
     <article class="feature flip reveal">
       <div>
         <h2>One app on every computer</h2>
-        <p>Keep the clips on your stream PC and watch them from your gaming PC or laptop. Add as many computers as you like on your home network. Older and newer versions keep working together.</p>
+        <p>Keep the clips on your stream PC and watch them from your gaming PC or laptop.</p>
+        <ul>
+          <li>As many computers as you like on your home network</li>
+          <li>Encrypted, and each one is approved with a matching code</li>
+          <li>Older and newer versions keep working together</li>
+        </ul>
       </div>
       <figure class="shot"><img src="assets/computers.png" alt="The Computers screen" width="1280" height="720" loading="lazy"></figure>
     </article>
   </section>
 
-  <section class="extras reveal" aria-label="Also included">
-    <div><h3>Review the new ones</h3><p>Keep, Vault or delete each new clip with one key.</p></div>
-    <div><h3>A Vault</h3><p>A second copy of the clips you never want to lose.</p></div>
-    <div><h3>Paste into Discord</h3><p>Copy the video file and paste it straight into a chat.</p></div>
-    <div><h3>One-press updates</h3><p>Clipdeck asks, downloads the new version and restarts.</p></div>
+  <section class="diagram reveal" aria-labelledby="setup-title">
+    <h2 id="setup-title">How the computers fit together</h2>
+    <div class="flow">
+      <div class="node"><strong>Gaming PC</strong><span>Watches and edits. Reports the game. Saves a replay with Alt+Shift+F10.</span></div>
+      <div class="link" aria-hidden="true"></div>
+      <div class="node main"><strong>Computer with the clips</strong><span>Sorts recordings, keeps the library and does the editing.</span></div>
+      <div class="link" aria-hidden="true"></div>
+      <div class="node"><strong>Laptop</strong><span>Browses, trims and downloads over your home network.</span></div>
+    </div>
+    <p class="note">Only one computer? It does everything by itself.</p>
+  </section>
+
+  <section id="performance" class="performance reveal">
+    <h2>Light enough to forget about</h2>
+    <p>Clipdeck is written in Rust. Close the window and only the small program stays running. Measured on one computer with nothing else connected.</p>
+    <div class="table">
+      <table>
+        <thead><tr><th scope="col">What it is doing</th><th scope="col">Processor</th><th scope="col">Memory</th><th scope="col">Graphics card</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">In the tray, while you play</th><td>0.0%</td><td>5 MB</td><td>under 1%</td></tr>
+          <tr><th scope="row">Window open, idle</th><td>1.0%</td><td>105 MB</td><td>about 2%</td></tr>
+          <tr><th scope="row">Playing 1080p at 60 fps</th><td>1.0%</td><td>199 MB</td><td>about 2%, plus 2% video decoding</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Measured in November 2026 on one Windows 11 PC with 16 processor threads, using test clips. Your numbers will differ. With the window open, most of the memory is Microsoft's WebView2, which draws the screens. Making thumbnails and exact trims use more for a short while.</p>
+  </section>
+
+  <section id="features" class="everything reveal">
+    <h2>Everything in it</h2>
+    <div class="columns">
+      <div><h3>Sorting</h3><ul><li>Watches one or more capture folders</li><li>Custom categories and folders</li><li>Move or copy</li><li>Naming patterns and numbering</li><li>Adds videos you already have</li><li>Undo for sorting, renaming and Vault copies</li><li>Optional cleanup, with a preview first</li></ul></div>
+      <div><h3>Library</h3><ul><li>Search as you type</li><li>Folders, favorites and tags</li><li>Group or filter by game</li><li>Previews when you hover</li><li>Select many and act on them at once</li><li>Vault: a second copy of your best</li></ul></div>
+      <div><h3>Editing and sharing</h3><ul><li>Trim in place without re-encoding</li><li>Export MP4, vertical, GIF, WebM</li><li>Markers on moments</li><li>Copy the video file to paste into chat</li><li>Download to another computer</li><li>Drag a clip into another app</li></ul></div>
+      <div><h3>Recording</h3><ul><li>Connects to OBS</li><li>Save a replay from your gaming PC</li><li>Automatic game names</li><li>Notification when a clip is sorted</li><li>Starts with Windows and waits in the tray</li><li>One-press updates</li></ul></div>
+    </div>
   </section>
 
   <section id="start" class="start reveal">
@@ -86,24 +169,25 @@
       <li><strong>Pick a job</strong><span>One computer keeps the clips. The others watch them.</span></li>
       <li><strong>Say yes once</strong><span>Check both screens show the same code, and you're connected.</span></li>
     </ol>
-    <a class="button download" href="https://github.com/404twillCODE/Clipdeck/releases/download/v1.0.0/Clipdeck_1.0.0_x64-setup.exe">Download for Windows</a>
+    <a class="button download" href="https://github.com/404twillCODE/Clipdeck/releases/download/v1.0.2/Clipdeck_1.0.2_x64-setup.exe">Download for Windows</a>
   </section>
 
   <section id="questions" class="questions reveal">
     <h2>Questions</h2>
     <details><summary>What do I need?</summary><p>Windows 10 or 11, 64-bit. To watch from another computer, both need to be on your home network, set to Private in Windows, and the computer with the clips needs to be on.</p></details>
     <details><summary>Windows warned me about the installer.</summary><p>The installer is not code-signed yet, so Windows may ask you to confirm it. The source code is on GitHub.</p></details>
-    <details><summary>Do my videos get uploaded?</summary><p>No. They stay on your computers. Clipdeck contacts GitHub only to look for updates.</p></details>
+    <details><summary>Do my videos get uploaded?</summary><p>No. They stay on your computers. Clipdeck contacts GitHub to look for updates.</p></details>
+    <details><summary>Can trimming lose footage?</summary><p>Yes, on purpose: the part you keep replaces the clip, after a second press. A Vault copy keeps the full original, and the separate export formats leave the clip alone.</p></details>
+    <details><summary>Does deleting use the Recycle Bin?</summary><p>No. Delete removes the file for good, and asks you twice.</p></details>
     <details><summary>Is there a Mac version?</summary><p>Not yet.</p></details>
     <details><summary>Can I share a link to a clip?</summary><p>Not yet. You can copy the video file and paste it into a chat, or download it.</p></details>
-    <details><summary>Does deleting use the Recycle Bin?</summary><p>No. Delete removes the file for good, and asks you twice.</p></details>
   </section>
 </main>
 
 <footer>
   <span><img src="assets/logo.svg" alt="" width="24" height="24">Clipdeck</span>
   <a href="https://github.com/404twillCODE/Clipdeck">Source on GitHub</a>
-  <a href="https://github.com/404twillCODE/Clipdeck/releases">All releases</a>
+  <a href="https://github.com/404twillCODE/Clipdeck/releases">What's new</a>
 </footer>
 <script src="reveal.js"></script>
 <script src="download.js"></script>
