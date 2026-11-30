@@ -169,6 +169,19 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  await until(()=>evaluate("!!document.querySelector('#review-player')"),"Review");
  await until(()=>evaluate("document.querySelector('#review-player').readyState>=1"),"Review plays the video");
  await screenshot("review");
+ // Sound is on, and Trim is one press from here, coming back to the same clip.
+ assert.equal(await evaluate("document.querySelector('#review-player').muted"),false,"Sound on in review");
+ await click("review-sound");
+ await until(()=>evaluate("document.querySelector('#review-player').muted"),"Mute");
+ await click("review-sound");
+ const reviewing=await evaluate("document.querySelector('[data-test=review-rename]').textContent");
+ await click("review-trim");
+ await until(()=>evaluate("!!document.querySelector('.inspector.editing .trim-lengths')"),"Trim from review");
+ await until(()=>evaluate("document.querySelector('#clip-player')?.readyState>=1"),"Clip to trim");
+ assert.equal(await evaluate("document.querySelectorAll('.trim-lengths .chip').length"),1,"A short clip offers no shorter lengths");
+ await click("close-inspector");
+ await until(()=>evaluate("document.querySelector('[data-test=review-rename]')?.textContent==="+JSON.stringify(reviewing)),"Back to the same clip");
+ await until(()=>evaluate("document.querySelector('#review-player')?.readyState>=1"),"Review plays again");
  const waiting=()=>evaluate("document.querySelector('.review-count').textContent");
  const first=await waiting();
  await click("review-keep");

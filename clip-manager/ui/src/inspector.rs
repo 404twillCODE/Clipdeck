@@ -22,6 +22,30 @@ const NEAR: usize = 3;
 const MIN_TRIM: f64 = 0.1;
 const SPEEDS: [&str; 5] = ["0.25", "0.5", "1", "1.5", "2"];
 
+/// The one-press lengths offered for a clip: only ones shorter than it, and at most the
+/// six longest, so a long recording is offered minutes rather than seconds.
+fn lengths(total: f64) -> Vec<(u32, String)> {
+    const CHOICES: [u32; 10] = [5, 10, 20, 30, 60, 120, 300, 600, 1200, 1800];
+    let fitting: Vec<u32> = CHOICES
+        .into_iter()
+        .filter(|&seconds| f64::from(seconds) + 0.5 < total)
+        .collect();
+    let mut found = vec![(0, "Whole clip".to_owned())];
+    found.extend(
+        fitting[fitting.len().saturating_sub(6)..]
+            .iter()
+            .map(|&seconds| {
+                let label = match seconds {
+                    60 => "Last minute".to_owned(),
+                    s if s < 60 => format!("Last {s} seconds"),
+                    s => format!("Last {} minutes", s / 60),
+                };
+                (seconds, label)
+            }),
+    );
+    found
+}
+
 /// Where the picture sits inside the video, leaving out black bars.
 #[derive(Clone, Copy, Deserialize)]
 struct Area {
@@ -849,18 +873,21 @@ pub fn Inspector(
                     <div class="trim" hidden=move || mode.get() != "Editor">
                         <div class="trim-lengths">
                             <span class="muted">"Keep the"</span>
-                            {[(0.0, "Whole clip"), (20.0, "Last 20 seconds"), (10.0, "Last 10 seconds"), (5.0, "Last 5 seconds")]
-                                .map(|(seconds, label)| {
+                            <For
+                                each=move || lengths(length.get())
+                                key=|(seconds, _)| *seconds
+                                children=move |(seconds, label)| {
                                     view! {
                                         <button
                                             class="chip"
                                             data-test=format!("keep-{seconds}")
-                                            on:click=move |_| keep_last(seconds)
+                                            on:click=move |_| keep_last(f64::from(seconds))
                                         >
                                             {label}
                                         </button>
                                     }
-                                })}
+                                }
+                            />
                             <span class="selection time">
                                 {move || format!("{} kept", clock(end.get() - start.get()))}
                             </span>
@@ -1061,5 +1088,22 @@ pub fn Inspector(
                 />
             </Show>
         </aside>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_lengths_shorter_than_the_clip_are_offered() {
+        let seconds = |total| lengths(total).into_iter().map(|l| l.0).collect::<Vec<_>>();
+        assert_eq!(seconds(3.0), [0]);
+        assert_eq!(seconds(45.0), [0, 5, 10, 20, 30]);
+        // A clip of exactly a minute is not offered its own last minute.
+        assert_eq!(seconds(60.0), [0, 5, 10, 20, 30]);
+        assert_eq!(seconds(90.0), [0, 5, 10, 20, 30, 60]);
+        assert_eq!(seconds(7200.0), [0, 60, 120, 300, 600, 1200, 1800]);
+        assert_eq!(lengths(90.0).last().unwrap().1, "Last minute");
     }
 }

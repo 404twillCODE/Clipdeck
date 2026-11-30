@@ -1,12 +1,9 @@
-**Download `Clipdeck_..._x64-setup.exe` below and run it** on every computer.
+**Already have Clipdeck?** Press **Update** inside the app.
+**New here?** Download `Clipdeck_..._x64-setup.exe` below and run it on every computer.
 
-- One app for every computer. At first launch choose whether it keeps the clips or watches them.
-- Any number of computers on your home network.
-- Versions from 1.0.0 on work with each other. Update when it suits you.
-- One-press updates from inside the app.
-- A new design, with back and next between clips, click-to-rename, automatic black bar removal,
-  drag-to-trim and a Share window.
+- Going through new clips: sound is on, with a mute button.
+- Trim, Share, Favorite and rename are right there, without opening the clip first.
+- Delete, Vault and Keep stand out and light up when chosen.
+- Trim offers only lengths shorter than the clip, up to the last 30 minutes of long recordings.
 
-It replaces SpliceWren and SpliceWren Companion, keeping their library and pairing.
-The installer is not code-signed, so Windows may ask you to confirm it.
-Sharing by link is not part of this release.
+Works with 1.0.0. The installer is not code-signed, so Windows may ask you to confirm it.

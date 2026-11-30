@@ -47,4 +47,4 @@ The installer includes the FFmpeg license, build configuration, and matching FFm
 
 ## Releasing
 
-Bump the version in `app/Cargo.toml` and `app/tauri.conf.json`, update `RELEASE-NOTES.md`, push `main`, then push a `vX.Y.Z` tag. The [workflow](../.github/workflows/clip-manager.yml) builds and publishes the release. The app updates only from this repository's releases and checks the download against the SHA-256 GitHub publishes. Installers are not code-signed.
+Bump the version in `app/Cargo.toml` and `app/tauri.conf.json`, update `RELEASE-NOTES.md`, and push `main`. The [workflow](../.github/workflows/clip-manager.yml) builds once and publishes a release for any version that does not have one yet. The app updates only from this repository's releases and checks the download against the SHA-256 GitHub publishes. Installers are not code-signed.

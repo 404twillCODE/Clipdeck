@@ -25,10 +25,22 @@ pub fn Review(state: State) -> impl IntoView {
     let position = RwSignal::new(0usize);
     let loaded = RwSignal::new(false);
     let leaving = RwSignal::new("");
-    let muted = RwSignal::new(true);
+    // Sound is on each time; muting lasts while this screen is open.
+    let muted = RwSignal::new(false);
+    let sharing = RwSignal::new(false);
+    let renaming = RwSignal::new(false);
+    let favorite = RwSignal::new(false);
+    let rename_box = NodeRef::<leptos::html::Input>::new();
+    Effect::new(move |_| {
+        if let Some(el) = rename_box.get() {
+            let _ = el.focus();
+            el.select();
+        }
+    });
     let url = RwSignal::new(String::new());
     let confirming = RwSignal::new(false);
-    let load = move || {
+    // `stay` keeps the same clip on screen after it was renamed or trimmed.
+    let load = move |stay: Option<i64>| {
         spawn_local(async move {
             let found = request("browse", json!({"view": "New", "query": ""}))
                 .await
@@ -39,19 +51,25 @@ pub fn Review(state: State) -> impl IntoView {
                 Ok(mut found) => {
                     let marked = state.marked.get_untracked();
                     found.retain(|e| !marked.contains(&e.id));
+                    let at = stay
+                        .and_then(|id| found.iter().position(|e| e.id == id))
+                        .unwrap_or(0);
                     queue.try_set(found);
-                    position.try_set(0);
+                    position.try_set(at);
                 }
                 Err(e) => state.toast.set(e),
             }
             loaded.try_set(true);
         })
     };
-    load();
+    load(None);
     let current = Memo::new(move |_| queue.with(|q| q.get(position.get()).cloned()));
     Effect::new(move |_| {
         url.set(String::new());
+        renaming.set(false);
+        sharing.set(false);
         let Some(entry) = current.get() else { return };
+        favorite.set(entry.favorite);
         let id = entry.id;
         spawn_local(async move {
             if let Ok(v) = request("playback", Id { id }).await {
@@ -186,10 +204,84 @@ pub fn Review(state: State) -> impl IntoView {
     Effect::new(move |was_open: Option<bool>| {
         let open = state.open.with(Option::is_some);
         if was_open == Some(true) && !open {
-            load();
+            load(current.get_untracked().map(|e| e.id));
         }
         open
     });
+
+    let toggle_favorite = move || {
+        let Some(entry) = current.get_untracked() else {
+            return;
+        };
+        spawn_local(async move {
+            match request("favorite", Id { id: entry.id }).await {
+                Ok(_) => {
+                    favorite.try_update(|f| *f = !*f);
+                }
+                Err(e) => state.toast.set(tidy(&e)),
+            }
+        });
+    };
+    let rename = move |wanted: String| {
+        renaming.set(false);
+        let Some(entry) = current.get_untracked() else {
+            return;
+        };
+        let wanted = wanted.trim().to_owned();
+        if wanted.is_empty() || wanted == stem(&entry.path) {
+            return;
+        }
+        spawn_local(async move {
+            match change(entry.id, "rename", &wanted).await {
+                Ok(()) => load(Some(entry.id)),
+                Err(e) => state.toast.set(tidy(&e)),
+            }
+        });
+    };
+    let open_in = move |mode: &'static str| {
+        let Some(entry) = current.get_untracked() else {
+            return;
+        };
+        state.queue.set(queue.get_untracked());
+        state.show(entry, mode)
+    };
+    let give = move |action: &'static str| {
+        sharing.set(false);
+        let Some(entry) = current.get_untracked() else {
+            return;
+        };
+        if state.remote.get_untracked() {
+            state
+                .toast
+                .set("Getting the video from the other computer...".into());
+        }
+        spawn_local(async move {
+            match request(
+                "manage",
+                json!({"id": entry.id, "action": action, "value": ""}),
+            )
+            .await
+            {
+                Ok(v) => state.toast.set(match action {
+                    "clipboard" => "File copied.".into(),
+                    "download" => tidy(&v.as_string().unwrap_or_default()),
+                    _ => String::new(),
+                }),
+                Err(e) => state.toast.set(tidy(&e)),
+            }
+        });
+    };
+    let copy_file = Callback::new(move |()| give("clipboard"));
+    let save_file = Callback::new(move |()| {
+        give(if state.remote.get_untracked() {
+            "download"
+        } else {
+            "reveal"
+        })
+    });
+    let close_share = Callback::new(move |()| sharing.set(false));
+    let shared_name =
+        Signal::derive(move || current.get().map(|e| stem(&e.path)).unwrap_or_default());
 
     let keys = window_event_listener(leptos::ev::keydown, move |e| {
         use wasm_bindgen::JsCast;
@@ -209,11 +301,19 @@ pub fn Review(state: State) -> impl IntoView {
         if typing {
             return;
         }
+        if sharing.get_untracked() {
+            if e.key() == "Escape" {
+                sharing.set(false);
+            }
+            return;
+        }
         match e.key().as_str() {
             "k" | "K" => keep(),
             "v" | "V" => vault(),
             "d" | "D" => mark(),
             "z" | "Z" => back(),
+            "t" | "T" => open_in("Editor"),
+            "m" | "M" => muted.update(|m| *m = !*m),
             " " => {
                 use wasm_bindgen::JsCast;
                 if let Some(v) = document()
@@ -270,7 +370,7 @@ pub fn Review(state: State) -> impl IntoView {
                                     .filter(|part| !part.is_empty())
                                     .collect::<Vec<_>>()
                                     .join(" · ");
-                                let opened = entry.clone();
+                                let old = stem(&entry.path);
                                 view! {
                                     <div class="review-in">
                                         <video
@@ -283,44 +383,110 @@ pub fn Review(state: State) -> impl IntoView {
                                         ></video>
                                         <div class="review-title">
                                             <div>
-                                                <h2 title=name.clone()>{stem(&entry.path)}</h2>
+                                                <Show
+                                                    when=move || renaming.get()
+                                                    fallback={
+                                                        let old = old.clone();
+                                                        let name = name.clone();
+                                                        move || {
+                                                            view! {
+                                                                <button
+                                                                    class="clip-name"
+                                                                    data-test="review-rename"
+                                                                    title=format!("{name}. Click to rename.")
+                                                                    on:click=move |_| renaming.set(true)
+                                                                >
+                                                                    {old.clone()}
+                                                                </button>
+                                                            }
+                                                        }
+                                                    }
+                                                >
+                                                    <input
+                                                        node_ref=rename_box
+                                                        aria-label="Clip name"
+                                                        value=old.clone()
+                                                        on:keydown=move |e| {
+                                                            e.stop_propagation();
+                                                            match e.key().as_str() {
+                                                                "Enter" => rename(event_target_value(&e)),
+                                                                "Escape" => renaming.set(false),
+                                                                _ => {}
+                                                            }
+                                                        }
+                                                        on:blur=move |_| {
+                                                            renaming.try_set(false);
+                                                        }
+                                                    />
+                                                </Show>
                                                 <span class="muted">{facts}</span>
                                             </div>
-                                            <button
-                                                class="quiet"
-                                                on:click=move |_| muted.update(|m| *m = !*m)
-                                            >
-                                                {move || {
-                                                    if muted.get() { "Turn sound on" } else { "Mute" }
-                                                }}
-                                            </button>
-                                            <button
-                                                class="quiet"
-                                                on:click=move |_| {
-                                                    state.queue.set(queue.get_untracked());
-                                                    state.show(opened.clone(), "Player")
-                                                }
-                                            >
-                                                "Open"
-                                            </button>
                                         </div>
                                     </div>
                                 }
                             })
                     }}
                 </div>
+                <div class="review-tools">
+                    <button data-test="review-sound" on:click=move |_| muted.update(|m| *m = !*m)>
+                        {move || {
+                            if muted.get() {
+                                view! { <Icon name="muted" /> "Sound off" }.into_any()
+                            } else {
+                                view! { <Icon name="volume" /> "Sound on" }.into_any()
+                            }
+                        }}
+                        <kbd>"M"</kbd>
+                    </button>
+                    <button data-test="review-trim" on:click=move |_| open_in("Editor")>
+                        <Icon name="trim" />
+                        "Trim"
+                        <kbd>"T"</kbd>
+                    </button>
+                    <button data-test="review-share" on:click=move |_| sharing.set(true)>
+                        <Icon name="share" />
+                        "Share"
+                    </button>
+                    <button
+                        class="star"
+                        aria-pressed=move || favorite.get().to_string()
+                        on:click=move |_| toggle_favorite()
+                    >
+                        <Icon name="star" />
+                        "Favorite"
+                    </button>
+                    <button class="quiet" on:click=move |_| open_in("Player")>
+                        <Icon name="full" />
+                        "Open"
+                    </button>
+                </div>
                 <div class="review-actions">
-                    <button class="danger big" data-test="review-delete" on:click=move |_| mark()>
+                    <button
+                        class="big bin"
+                        class:chosen=move || leaving.get() == "bin"
+                        data-test="review-delete"
+                        on:click=move |_| mark()
+                    >
                         <Icon name="trash" />
                         "Delete"
                         <kbd>"D"</kbd>
                     </button>
-                    <button class="big" data-test="review-vault" on:click=move |_| vault()>
+                    <button
+                        class="big safe"
+                        class:chosen=move || matches!(leaving.get(), "vault" | "wait")
+                        data-test="review-vault"
+                        on:click=move |_| vault()
+                    >
                         <Icon name="vault" />
                         "Vault"
                         <kbd>"V"</kbd>
                     </button>
-                    <button class="primary big" data-test="review-keep" on:click=move |_| keep()>
+                    <button
+                        class="big keeper"
+                        class:chosen=move || leaving.get() == "keep"
+                        data-test="review-keep"
+                        on:click=move |_| keep()
+                    >
                         <Icon name="check" />
                         "Keep"
                         <kbd>"K"</kbd>
@@ -359,12 +525,21 @@ pub fn Review(state: State) -> impl IntoView {
                     on:click=move |_| {
                         state.marked.set(Vec::new());
                         confirming.set(false);
-                        load();
+                        load(None);
                     }
                 >
                     "Keep them"
                 </button>
             </div>
+            <Show when=move || sharing.get()>
+                <crate::share::Share
+                    name=shared_name
+                    remote=state.remote.read_only()
+                    copy=copy_file
+                    save=save_file
+                    close=close_share
+                />
+            </Show>
         </div>
     }
 }
