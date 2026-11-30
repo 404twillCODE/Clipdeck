@@ -35,6 +35,12 @@ pub fn Icon(name: &'static str) -> impl IntoView {
         "up" => "M12 19V5 M6 11l6-6 6 6",
         "down" => "M12 5v14 M6 13l6 6 6-6",
         "check" => "M5 12.5l4.5 4.5L19 7.5",
+        "left" => "M15 5l-7 7 7 7",
+        "right" => "M9 5l7 7-7 7",
+        "arrow-back" => "M20 12H5 M11 6l-6 6 6 6",
+        "share" => "M12 15V4 M7.5 8.5L12 4l4.5 4.5 M5 13v7h14v-7",
+        "minimize" => "M6 12h12",
+        "maximize" => "M6 6h12v12H6z",
         _ => "M4 12h16",
     };
     view! {

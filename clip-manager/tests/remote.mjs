@@ -1,5 +1,5 @@
 // Drives the gaming PC build while a second copy of the app serves its library.
-import {existsSync} from "node:fs";
+import {existsSync, readdirSync} from "node:fs";
 import {writeFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
@@ -40,7 +40,6 @@ async function evaluate(expression) {
 }
 const q = selector => "document.querySelector(" + JSON.stringify(selector) + ")";
 const click = name => evaluate(q("[data-test='" + name + "']") + ".click()");
-const button = label => evaluate("Array.from(document.querySelectorAll('.inspector button')).find(b=>b.textContent.trim()===" + JSON.stringify(label) + ").click()");
 const tiles = () => evaluate("document.querySelectorAll('.tile').length");
 await send("Runtime.enable", {});
 
@@ -58,7 +57,7 @@ try {
   await until(() => evaluate("!!document.querySelector(\"[data-test='view-Vertical clips']\")"), "Category tabs from the other PC");
   assert(!(await evaluate("document.querySelector('main').classList.contains('setup')")), "No setup on the gaming PC");
   await until(() => evaluate("document.querySelectorAll('.tile .poster img').length>=6"), "Thumbnails over the network");
-  await until(() => evaluate("!!document.querySelector('.health span[title=\"Stream PC connected\"]')"), "Connection status");
+  await until(() => evaluate("!!document.querySelector('.link-pill.on')"), "Connection status");
 
   // Open a clip that exists, by name.
   await evaluate("Array.from(document.querySelectorAll('.tile .open')).find(b=>b.title==='Overtime.mp4').click()");
@@ -75,13 +74,14 @@ try {
   await click("favorite");
   await until(() => db.prepare("SELECT favorite FROM clips WHERE id=?").get(id).favorite === 1, "Favorite saved on the other PC");
 
-  await button("Keep here");
+  await click("share");
+  await click("share-save");
   await until(() => existsSync(path.join(clientData, "downloads", "Overtime [" + id + "].mp4")), "Downloaded copy");
 
   await click("mode-Editor");
   await until(() => evaluate("document.querySelectorAll('.filmstrip img').length>=10"), "Timeline frames from the other PC");
   await evaluate("(()=>{for(const [n,v] of [['trim-start','0.5'],['trim-end','2.5']]){const el=document.querySelector('[data-test='+n+']');el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));}})()");
-  await evaluate("Array.from(document.querySelectorAll('.trim button')).find(b=>b.textContent==='Save trim').click()");
+  await click("save-trim");
   const root = path.dirname(path.dirname(path.dirname(fileOf(id))));
   await until(() => evaluate("document.querySelector('.toast')?.textContent.includes('Saved')"), "Trim made on the streaming PC");
   await click("mode-Details");
@@ -89,7 +89,7 @@ try {
   const leaked = await evaluate("document.body.innerText.toLowerCase().includes(" + JSON.stringify(os.userInfo().username.toLowerCase()) + ")");
   if (!leaked) {
     const shot = await Promise.race([send("Page.captureScreenshot", {format: "png"}), delay(8000)]);
-    if (shot?.result?.data) await writeFile(fileURLToPath(new URL("../screenshots/companion.png", import.meta.url)), Buffer.from(shot.result.data, "base64"));
+    if (shot?.result?.data) await writeFile(fileURLToPath(new URL("../screenshots/viewer-remote.png", import.meta.url)), Buffer.from(shot.result.data, "base64"));
   }
 
   // Delete needs two clicks and removes the file on the other PC.
@@ -99,6 +99,10 @@ try {
   await click("delete");
   await until(() => !existsSync(file), "Deleted on the other PC");
   await until(async () => (await tiles()) >= total - 1 && !(await evaluate("Array.from(document.querySelectorAll('.tile .open')).some(b=>b.title==='Overtime.mp4')")), "Gallery updated");
+  // The library computer keeps one entry per computer, and says what version it is.
+  assert.equal(readdirSync(path.join(serverData, "peer", "trusted")).length, 1, "One trusted computer");
+  await click("nav-Computers");
+  await until(() => evaluate("document.querySelector('.computer.on')?.textContent.includes('Version 1.0.0')"), "Computers page");
   assert(await evaluate("window.__TAURI__.core.invoke('start',{source:'',library:'',options:''}).then(()=>false,()=>true)"), "Sorting cannot be changed remotely");
   if(crashes.length)console.error("CRASH",crashes);
   assert.deepEqual(crashes, [], "The interface threw an error");

@@ -31,7 +31,7 @@ function drawScene(i) {
  g.fillStyle="#f6f5dd";g.font="bold 16px monospace";g.fillText("SPLIT  0"+(i+1),20,31);g.font="12px monospace";g.fillText("LAP  02 / 03",20,50);
  return c.toDataURL("image/png");
 }
-function displayFixturePaths(root) {
+function displayFixturePaths(root, host) {
  const replacements=[];
  const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
  for(let node=walker.nextNode();node;node=walker.nextNode()){
@@ -79,10 +79,14 @@ async function screenshot(screen) {
  } finally {await evaluate("window.restoreFixtureLabels()");}
 }
 try {
- await until(()=>evaluate("!!document.querySelector('.rail img.brand')"),"Rust UI mount");
+ await until(()=>evaluate("!!document.querySelector('.wordmark img.brand')"),"Rust UI mount");
  // Screenshots must not catch things half way through an animation.
  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
- await until(()=>evaluate("document.querySelector('main').classList.contains('setup')"),"Setup");
+ // A fresh install asks what this computer does, once.
+ await until(()=>evaluate("!!document.querySelector('[data-test=role-library]')"),"First launch");
+ await screenshot("welcome");
+ await click("role-library");
+ await until(()=>evaluate("!!document.querySelector('[data-test=source-input]')"),"Setup");
  const input=(selector,value)=>evaluate("(()=>{const el="+q(selector)+";if(!el.getClientRects().length)throw Error('Hidden input');el.value="+JSON.stringify(value)+";el.dispatchEvent(new Event('input',{bubbles:true}));})()");
  const has=(selector,text)=>evaluate("!!"+q(selector)+"?.textContent.includes("+JSON.stringify(text)+")");
  await screenshot("setup");
@@ -113,7 +117,7 @@ await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"
  await until(()=>evaluate("!document.querySelector('main').classList.contains('setup')"),"Wizard completion");
  await click("nav-Library"); await screenshot("empty-library");
  await click("nav-Settings");
- for (const section of ["Naming","Vault","OBS","Companion","Cleanup","Startup","Advanced","Sorting"]) {
+ for (const section of ["Naming","Vault","OBS","General","Cleanup","Updates","This computer","Advanced","Sorting"]) {
    await click("tab-"+section);
    assert.equal(await evaluate("document.querySelector('main').dataset.section"),section);
  }
@@ -149,16 +153,17 @@ await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"
  await screenshot("library");
  // Home shows the newest video large, and the sorted ones wait in Review.
  await click("nav-Home");
- await until(()=>evaluate("!!document.querySelector('.hero > img')&&document.querySelectorAll('.cards .card').length>=4"),"Home");
+ await until(()=>evaluate("!!document.querySelector('.hero > img')&&document.querySelectorAll('.cards .card').length>=3"),"Home");
  await until(()=>evaluate("Array.from(document.querySelectorAll('.cards .poster img')).every(i=>i.complete)"),"Home cards");
  await screenshot("home");
- await click("open-search");
- await input("[data-test=palette-input]","Ridge");
- await until(()=>has(".palette-results","Ridge Run"),"Search finds a video");
+const look=()=>evaluate("document.querySelector('[data-test=search-input]').focus()");
+ await look();
+ await input("[data-test=search-input]","Ridge");
+ await until(()=>has(".search-results","Ridge Run"),"Search finds a video");
  await screenshot("search");
- await evaluate("document.querySelector('[data-test=palette-input]').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
- await until(()=>evaluate("!document.querySelector('.palette')"),"Search closes");
- await click("nav-Review");
+ await evaluate("document.querySelector('[data-test=search-input]').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+ await until(()=>evaluate("!document.querySelector('.search-results')"),"Search closes");
+ await click("home-review");
  await until(()=>evaluate("!!document.querySelector('#review-player')"),"Review");
  await until(()=>evaluate("document.querySelector('#review-player').readyState>=1"),"Review plays the video");
  await screenshot("review");
@@ -195,14 +200,27 @@ await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"
  await click("speed-1");
  await send("Emulation.setDeviceMetricsOverride",{width:1600,height:720,deviceScaleFactor:1,mobile:false});
  await evaluate("window.dispatchEvent(new Event('resize'))");
- const shown=()=>evaluate("document.querySelector('#clip-player').getBoundingClientRect().width");
- await delay(800);const zoomed=await shown();
- await click("zoom-original");await delay(400);const whole=await shown();
- assert(zoomed>whole*1.05,"Black bars should be zoomed away: "+zoomed+" against "+whole);
- await click("zoom-auto");
+ // The black bars are left out: the video is drawn larger than it would fit whole.
+ await until(()=>evaluate("(()=>{const v=document.querySelector('#clip-player').getBoundingClientRect(),s=document.querySelector('.stage').getBoundingClientRect();return v.height>Math.min(s.height,s.width*360/640)*1.05})()"),"Black bars removed");
+ // Back and next walk through the library, and the name is edited by clicking it.
+ const named=()=>evaluate("document.querySelector('[data-test=rename]')?.textContent");
+ const opened=await named();
+ await click("next-clip");
+ await until(async()=>(await named())!==opened,"Next clip");
+ await click("prev-clip");
+ await until(async()=>(await named())===opened,"Previous clip");
+ const retitle=async name=>{await click("rename");await until(()=>evaluate("!!document.querySelector('[data-test=rename-input]')"),"Name box");await input("[data-test=rename-input]",name);await evaluate("document.querySelector('[data-test=rename-input]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");await until(async()=>(await named())===name,"Renamed to "+name);};
+ await retitle("Photo finish");
+ assert(existsSync(path.join(path.dirname(original),"Photo finish.mp4")),"The file was renamed");
+ await retitle(opened);
+ await until(()=>evaluate("document.querySelector('#clip-player')?.readyState>=1"),"Playing after rename");
+ await click("share");
+ await until(()=>evaluate("!!document.querySelector('[data-test=share-copy]')"),"Share");
+ await screenshot("share");
+ await evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
+ await until(()=>evaluate("!document.querySelector('.dialog')&&!!document.querySelector('.inspector')"),"Share closes");
  await evaluate("document.querySelector('#clip-player').currentTime=1");
  assert(await until(()=>evaluate("document.querySelector('#clip-player').currentTime>=0.9 && !document.querySelector('#clip-player').seeking"),"Video seek"));
- await screenshot("inspector");
  await screenshot("player");
  await click("mode-Editor");
  await input("[data-test=trim-start]","0.5");await input("[data-test=trim-end]","2.5");
@@ -236,6 +254,8 @@ await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"
  await evaluate("document.querySelectorAll('.tile .open')[1].click()");
  await click("close-inspector");
  await delay(1500);
+ await click("nav-Computers");await until(()=>evaluate("!!document.querySelector('.computer.mine h3')?.textContent"),"This computer");
+ await screenshot("computers");
  await click("nav-Settings");await until(()=>evaluate("!!document.querySelector('.settings-tabs')"),"Interface still responds");
  assert.deepEqual(crashes,[],"The interface threw an error");
  await click("nav-Library");
@@ -257,7 +277,7 @@ await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"
  await scrollTo("e.scrollHeight/2");
  await until(()=>evaluate("!document.querySelector('.tile .open').textContent.includes('9999')"),"Virtual scroll");
  console.log("10,007 indexed entries. First rendered window:",Math.round(loaded-before),"ms. Scroll and render:",Math.round(performance.now()-loaded),"ms. Mounted tiles:",await evaluate("document.querySelectorAll('.tile').length"));
- await click("nav-Settings");
+ await click("nav-Settings");await click("tab-Sorting");
  await click("pause");assert.deepEqual(crashes,[],"The interface threw an error");
  // Start serving this library to the gaming PC build for the second half of the test.
  await evaluate("window.__TAURI__.core.invoke('enable')");console.log("UI smoke passed: setup, preview, watcher copy, gallery, playback, trim and seek.");

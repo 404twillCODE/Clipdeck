@@ -1,8 +1,8 @@
 //! The selected clip, filling the window: watching, trimming and details.
 use super::*;
-use crate::gallery::{file_url, Change, Entry, Id};
+use crate::gallery::{file_url, Change, Entry, Id, Poster};
 use crate::icons::Icon;
-use crate::util::{clock, day_label, duration, file_name, request, stem, tidy};
+use crate::util::{clock, day_label, duration, request, stem, tidy};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
@@ -16,6 +16,8 @@ struct Export {
 struct ExportStatus {
     cancel: bool,
 }
+/// Clips shown under the player, either side of the open one.
+const NEAR: usize = 3;
 /// Shortest selection the trim handles allow, in seconds.
 const MIN_TRIM: f64 = 0.1;
 const SPEEDS: [&str; 5] = ["0.25", "0.5", "1", "1.5", "2"];
@@ -29,8 +31,8 @@ struct Area {
     h: f64,
 }
 
-/// Size and position for the video element so the chosen part fits, or covers, the stage.
-fn placement(stage: (f64, f64), video: (f64, f64), area: Option<Area>, fill: bool) -> String {
+/// Size and position for the video element so the picture, without its bars, fits the stage.
+fn placement(stage: (f64, f64), video: (f64, f64), area: Option<Area>) -> String {
     let area = area.unwrap_or(Area {
         x: 0.0,
         y: 0.0,
@@ -40,13 +42,7 @@ fn placement(stage: (f64, f64), video: (f64, f64), area: Option<Area>, fill: boo
     if stage.0 <= 0.0 || stage.1 <= 0.0 || area.w <= 0.0 || area.h <= 0.0 {
         return "width:100%;height:100%".to_owned();
     }
-    let across = stage.0 / area.w;
-    let down = stage.1 / area.h;
-    let scale = if fill {
-        across.max(down)
-    } else {
-        across.min(down)
-    };
+    let scale = (stage.0 / area.w).min(stage.1 / area.h);
     format!(
         "width:{:.1}px;height:{:.1}px;left:{:.1}px;top:{:.1}px",
         video.0 * scale,
@@ -59,6 +55,7 @@ fn placement(stage: (f64, f64), video: (f64, f64), area: Option<Area>, fill: boo
 #[component]
 pub fn Inspector(
     current: RwSignal<Option<Entry>>,
+    queue: ReadSignal<Vec<Entry>>,
     mode: RwSignal<&'static str>,
     status: RwSignal<String>,
     refresh: Callback<()>,
@@ -71,7 +68,6 @@ pub fn Inspector(
     let still_open = move |chosen: i64| {
         current.try_with_untracked(|c| c.as_ref().is_some_and(|e| e.id == chosen)) == Some(true)
     };
-    let name = move || entry().map(|e| file_name(&e.path)).unwrap_or_default();
 
     let player = NodeRef::<leptos::html::Div>::new();
     let video = NodeRef::<leptos::html::Video>::new();
@@ -94,7 +90,28 @@ pub fn Inspector(
     let speed = RwSignal::new(String::from("1"));
     let volume = RwSignal::new(1.0f64);
     let looping = RwSignal::new(false);
-    let zoom = RwSignal::new(String::from("auto"));
+    let renaming = RwSignal::new(false);
+    let sharing = RwSignal::new(false);
+    let rename_box = NodeRef::<leptos::html::Input>::new();
+    Effect::new(move |_| {
+        if let Some(el) = rename_box.get() {
+            let _ = el.focus();
+            el.select();
+        }
+    });
+    // Back and next walk through the list the clip was opened from.
+    let neighbour = move |by: isize| {
+        let list = queue.get_untracked();
+        let chosen = id.get_untracked();
+        let Some(at) = list.iter().position(|e| e.id == chosen) else {
+            return;
+        };
+        let next = (at as isize + by).rem_euclid(list.len() as isize) as usize;
+        if next != at {
+            mode.set("Player");
+            current.set(Some(list[next].clone()));
+        }
+    };
     let area = RwSignal::new(None::<Area>);
     let natural = RwSignal::new((0.0f64, 0.0f64));
     let room = RwSignal::new((0.0f64, 0.0f64));
@@ -167,6 +184,8 @@ pub fn Inspector(
         let Some(file) = path.get() else { return };
         new_name.set(stem(&file));
         confirm_delete.set(false);
+        renaming.set(false);
+        sharing.set(false);
         url.set(String::new());
         audio.set(Vec::new());
         interval.set(None);
@@ -241,7 +260,7 @@ pub fn Inspector(
     let asked_area = StoredValue::new(0i64);
     Effect::new(move |_| {
         let chosen = id.get();
-        if zoom.get() == "original" || asked_area.get_value() == chosen {
+        if asked_area.get_value() == chosen {
             return;
         }
         asked_area.set_value(chosen);
@@ -271,15 +290,6 @@ pub fn Inspector(
         let floor = start.get_untracked() + MIN_TRIM;
         let top = length.get_untracked();
         end.set(value.clamp(floor.min(top), top));
-    };
-    let nudge = move |direction: f64, at_start: bool| {
-        if at_start {
-            set_start(start.get_untracked() + direction * 0.1);
-            seek(start.get_untracked());
-        } else {
-            set_end(end.get_untracked() + direction * 0.1);
-            seek(end.get_untracked());
-        }
     };
     let percent = move |value: f64| {
         if length.get() > 0.0 {
@@ -316,7 +326,7 @@ pub fn Inspector(
             current.set(None);
         }
         if matches!(action, "clipboard" | "reveal" | "download") && remote.get_untracked() {
-            status.set("Getting the video from the streaming PC...".into());
+            status.set("Getting the video from the other computer...".into());
         }
         spawn_local(async move {
             match request("manage", change).await {
@@ -393,7 +403,9 @@ pub fn Inspector(
             .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
             .is_some_and(|el| matches!(el.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA"));
         if e.key() == "Escape" {
-            if document().fullscreen_element().is_some() {
+            if sharing.get_untracked() {
+                sharing.set(false);
+            } else if document().fullscreen_element().is_some() {
                 document().exit_fullscreen();
             } else if typing {
                 if let Some(field) = e
@@ -407,7 +419,7 @@ pub fn Inspector(
             }
             return;
         }
-        if typing || e.ctrl_key() || e.alt_key() {
+        if typing || sharing.get_untracked() || e.ctrl_key() || e.alt_key() {
             return;
         }
         match e.key().as_str() {
@@ -416,6 +428,8 @@ pub fn Inspector(
             "l" | "L" => skip(5.0),
             "ArrowLeft" => skip(-1.0),
             "ArrowRight" => skip(1.0),
+            "ArrowUp" => neighbour(-1),
+            "ArrowDown" => neighbour(1),
             "," => step(-1.0),
             "." => step(1.0),
             "f" | "F" => fullscreen(),
@@ -426,25 +440,123 @@ pub fn Inspector(
         e.prevent_default()
     });
     on_cleanup(move || keys.remove());
-    let video_style = move || {
-        let choice = zoom.get();
-        let crop = (choice != "original").then(|| area.get()).flatten();
-        placement(room.get(), natural.get(), crop, choice == "fill")
+    // The side buttons on a mouse go back and next too.
+    let side_buttons = window_event_listener(leptos::ev::mouseup, move |e| {
+        let by = match e.button() {
+            3 => -1,
+            4 => 1,
+            _ => return,
+        };
+        e.prevent_default();
+        neighbour(by)
+    });
+    on_cleanup(move || side_buttons.remove());
+    // Black bars are always left out.
+    let video_style = move || placement(room.get(), natural.get(), area.get());
+    let copy_file = Callback::new(move |()| {
+        sharing.set(false);
+        manage("clipboard", String::new())
+    });
+    let save_file = Callback::new(move |()| {
+        sharing.set(false);
+        let action = if remote.get_untracked() {
+            "download"
+        } else {
+            "reveal"
+        };
+        manage(action, String::new())
+    });
+    let close_share = Callback::new(move |()| sharing.set(false));
+    let keep_last = move |seconds: f64| {
+        let total = length.get_untracked();
+        let from = if seconds <= 0.0 {
+            0.0
+        } else {
+            (total - seconds).max(0.0)
+        };
+        end.set(total);
+        start.set(from);
+        seek(from);
+    };
+    let title = move || entry().map(|e| stem(&e.path)).unwrap_or_default();
+    let facts = move || {
+        entry()
+            .map(|e| {
+                [e.game.clone(), day_label(&e.day), duration(e.seconds)]
+                    .into_iter()
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            })
+            .unwrap_or_default()
+    };
+    let nearby = move || {
+        let list = queue.get();
+        let chosen = id.get();
+        let Some(at) = list.iter().position(|e| e.id == chosen) else {
+            return Vec::new();
+        };
+        let from = at.saturating_sub(NEAR);
+        let to = (from + NEAR * 2 + 1).min(list.len());
+        let from = to.saturating_sub(NEAR * 2 + 1);
+        list[from..to].to_vec()
     };
 
     view! {
         <aside class="inspector viewer" class:editing=move || mode.get() == "Editor">
             <header class="inspector-head">
                 <button
-                    class="icon-button"
+                    class="round"
                     data-test="close-inspector"
                     aria-label="Back"
                     title="Back (Esc)"
                     on:click=move |_| current.set(None)
                 >
-                    <Icon name="close" />
+                    <Icon name="arrow-back" />
                 </button>
-                <h3 title=name>{name}</h3>
+                <div class="clip-title">
+                    <Show
+                        when=move || renaming.get()
+                        fallback=move || {
+                            view! {
+                                <button
+                                    class="clip-name"
+                                    data-test="rename"
+                                    title="Click to rename"
+                                    on:click=move |_| renaming.set(true)
+                                >
+                                    {title}
+                                </button>
+                            }
+                        }
+                    >
+                        <input
+                            node_ref=rename_box
+                            data-test="rename-input"
+                            aria-label="Clip name"
+                            prop:value=move || new_name.get_untracked()
+                            on:input=move |e| new_name.set(event_target_value(&e))
+                            on:keydown=move |e| {
+                                e.stop_propagation();
+                                match e.key().as_str() {
+                                    "Enter" => {
+                                        renaming.set(false);
+                                        let wanted = new_name.get_untracked().trim().to_owned();
+                                        if !wanted.is_empty() && wanted != title() {
+                                            manage("rename", wanted)
+                                        }
+                                    }
+                                    "Escape" => renaming.set(false),
+                                    _ => {}
+                                }
+                            }
+                            on:blur=move |_| {
+                                renaming.try_set(false);
+                            }
+                        />
+                    </Show>
+                    <span class="muted">{facts}</span>
+                </div>
                 <button
                     class="quiet"
                     data-test="favorite"
@@ -458,16 +570,6 @@ pub fn Inspector(
                     <Icon name="vault" />
                     "Vault"
                 </button>
-                <button class="quiet" on:click=move |_| manage("clipboard", String::new())>
-                    <Icon name="copy" />
-                    "Copy file"
-                </button>
-                <Show when=move || remote.get()>
-                    <button class="quiet" on:click=move |_| manage("download", String::new())>
-                        <Icon name="down" />
-                        "Keep here"
-                    </button>
-                </Show>
                 <button
                     class="danger"
                     data-test="delete"
@@ -484,19 +586,45 @@ pub fn Inspector(
                     {move || if confirm_delete.get() { "Delete forever?" } else { "Delete" }}
                 </button>
                 <button
-                    class="quiet"
+                    class="icon-button"
                     data-test="mode-Details"
+                    aria-label="Details"
+                    title="Details, tags and folders"
                     aria-pressed=move || (mode.get() == "Details").to_string()
                     on:click=move |_| {
                         mode.set(if mode.get_untracked() == "Details" { "Player" } else { "Details" })
                     }
                 >
                     <Icon name="info" />
-                    "Details"
+                </button>
+                <button
+                    data-test="mode-Editor"
+                    class="trim-toggle"
+                    aria-pressed=move || (mode.get() == "Editor").to_string()
+                    on:click=move |_| {
+                        mode.set(if mode.get_untracked() == "Editor" { "Player" } else { "Editor" })
+                    }
+                >
+                    <Icon name="trim" />
+                    "Trim"
+                </button>
+                <button class="primary" data-test="share" on:click=move |_| sharing.set(true)>
+                    <Icon name="share" />
+                    "Share"
                 </button>
             </header>
             <div class="viewer-body" class:with-side=move || mode.get() == "Details">
                 <div class="viewer-main">
+                    <div class="stage-row">
+                    <button
+                        class="step"
+                        data-test="prev-clip"
+                        aria-label="Previous clip"
+                        title="Previous clip (Up arrow)"
+                        on:click=move |_| neighbour(-1)
+                    >
+                        <Icon name="left" />
+                    </button>
                     <div class="player" node_ref=player>
                         <div
                             class="stage"
@@ -633,23 +761,6 @@ pub fn Inspector(
                                             }
                                         })}
                                 </div>
-                                <div class="seg-group" role="group" aria-label="Zoom">
-                                    {[("auto", "No bars"), ("original", "Original"), ("fill", "Fill")]
-                                        .map(|(value, label)| {
-                                            view! {
-                                                <button
-                                                    class="seg"
-                                                    data-test=format!("zoom-{value}")
-                                                    aria-pressed=move || {
-                                                        (zoom.get() == value).to_string()
-                                                    }
-                                                    on:click=move |_| zoom.set(value.to_owned())
-                                                >
-                                                    {label}
-                                                </button>
-                                            }
-                                        })}
-                                </div>
                                 <button
                                     class="icon-button"
                                     title="Mute"
@@ -693,23 +804,6 @@ pub fn Inspector(
                                     "Audio tracks"
                                 </button>
                                 <button
-                                    data-test="mode-Editor"
-                                    class="trim-toggle"
-                                    aria-pressed=move || (mode.get() == "Editor").to_string()
-                                    on:click=move |_| {
-                                        mode.set(
-                                            if mode.get_untracked() == "Editor" {
-                                                "Player"
-                                            } else {
-                                                "Editor"
-                                            },
-                                        )
-                                    }
-                                >
-                                    <Icon name="trim" />
-                                    "Trim"
-                                </button>
-                                <button
                                     class="icon-button"
                                     title="Full screen (F)"
                                     on:click=move |_| fullscreen()
@@ -720,8 +814,57 @@ pub fn Inspector(
                             <crate::mixer::Mixer paths=audio.read_only() />
                         </div>
                     </div>
+                    <button
+                        class="step"
+                        data-test="next-clip"
+                        aria-label="Next clip"
+                        title="Next clip (Down arrow)"
+                        on:click=move |_| neighbour(1)
+                    >
+                        <Icon name="right" />
+                    </button>
+                    </div>
+                    <div class="nearby" hidden=move || mode.get() == "Editor">
+                        <For
+                            each=nearby
+                            key=|e| (e.id, e.path.clone())
+                            children=move |e| {
+                                let chosen = e.id;
+                                let opened = e.clone();
+                                view! {
+                                    <button
+                                        class="near"
+                                        title=stem(&e.path)
+                                        aria-label=stem(&e.path)
+                                        aria-current=move || (id.get() == chosen).to_string()
+                                        on:click=move |_| current.set(Some(opened.clone()))
+                                    >
+                                        <Poster id=e.id seconds=e.seconds favorite=e.favorite />
+                                    </button>
+                                }
+                            }
+                        />
+                    </div>
 
                     <div class="trim" hidden=move || mode.get() != "Editor">
+                        <div class="trim-lengths">
+                            <span class="muted">"Keep the"</span>
+                            {[(0.0, "Whole clip"), (20.0, "Last 20 seconds"), (10.0, "Last 10 seconds"), (5.0, "Last 5 seconds")]
+                                .map(|(seconds, label)| {
+                                    view! {
+                                        <button
+                                            class="chip"
+                                            data-test=format!("keep-{seconds}")
+                                            on:click=move |_| keep_last(seconds)
+                                        >
+                                            {label}
+                                        </button>
+                                    }
+                                })}
+                            <span class="selection time">
+                                {move || format!("{} kept", clock(end.get() - start.get()))}
+                            </span>
+                        </div>
                         <div
                             class="trim-track"
                             on:click=move |e| {
@@ -799,69 +942,45 @@ pub fn Inspector(
                                 }
                             />
                         </div>
-                        <div class="trim-fields">
-                            <div class="point">
-                                <span class="muted">"Start"</span>
-                                <button class="quiet" on:click=move |_| nudge(-1.0, true)>
-                                    "-0.1"
-                                </button>
-                                <strong>{move || clock(start.get())}</strong>
-                                <button class="quiet" on:click=move |_| nudge(1.0, true)>
-                                    "+0.1"
-                                </button>
-                                <button
-                                    title="I"
-                                    on:click=move |_| set_start(time.get_untracked())
-                                >
-                                    "Set here"
-                                </button>
-                            </div>
-                            <div class="point">
-                                <span class="muted">"End"</span>
-                                <button class="quiet" on:click=move |_| nudge(-1.0, false)>
-                                    "-0.1"
-                                </button>
-                                <strong>{move || clock(end.get())}</strong>
-                                <button class="quiet" on:click=move |_| nudge(1.0, false)>
-                                    "+0.1"
-                                </button>
-                                <button title="O" on:click=move |_| set_end(time.get_untracked())>
-                                    "Set here"
-                                </button>
-                            </div>
+                        <div class="row">
+                            <span class="muted">
+                                "Drag either yellow end. I and O set them where the video is."
+                            </span>
+                            <span class="grow"></span>
                             <button on:click=move |_| play_selection()>
                                 <Icon name="play" />
                                 "Play selection"
                             </button>
-                            <span class="selection time">
-                                {move || format!("Selection {}", clock(end.get() - start.get()))}
-                            </span>
-                        </div>
-                        <div class="row">
-                            <button class="primary" on:click=move |_| export("trim")>
-                                "Save trim"
-                            </button>
                             <button
-                                title="Re-encodes so the cut lands on the exact frame"
-                                on:click=move |_| export("precise")
+                                class="primary"
+                                data-test="save-trim"
+                                on:click=move |_| export("trim")
                             >
-                                "Precise trim"
-                            </button>
-                            <span class="muted">"Export as"</span>
-                            <button class="quiet" on:click=move |_| export("remux")>"MP4"</button>
-                            <button class="quiet" on:click=move |_| export("vertical")>
-                                "Vertical 9:16"
-                            </button>
-                            <button class="quiet" on:click=move |_| export("gif")>"GIF"</button>
-                            <button class="quiet" on:click=move |_| export("webm")>"WebM"</button>
-                            <span class="grow"></span>
-                            <button class="quiet" on:click=move |_| progress(false)>
-                                "Progress"
-                            </button>
-                            <button class="quiet" on:click=move |_| progress(true)>
-                                "Cancel export"
+                                "Save copy"
                             </button>
                         </div>
+                        <details>
+                            <summary>"Exact cut and other formats"</summary>
+                            <div class="row">
+                                <button
+                                    title="Re-encodes so the cut lands on the exact frame"
+                                    on:click=move |_| export("precise")
+                                >
+                                    "Precise trim"
+                                </button>
+                                <button on:click=move |_| export("remux")>"MP4"</button>
+                                <button on:click=move |_| export("vertical")>"Vertical 9:16"</button>
+                                <button on:click=move |_| export("gif")>"GIF"</button>
+                                <button on:click=move |_| export("webm")>"WebM"</button>
+                                <span class="grow"></span>
+                                <button class="quiet" on:click=move |_| progress(false)>
+                                    "Progress"
+                                </button>
+                                <button class="quiet" on:click=move |_| progress(true)>
+                                    "Cancel export"
+                                </button>
+                            </div>
+                        </details>
                     </div>
                 </div>
                 <div class="stack side" hidden=move || mode.get() != "Details">
@@ -932,6 +1051,15 @@ pub fn Inspector(
                 </div>
 
             </div>
+            <Show when=move || sharing.get()>
+                <crate::share::Share
+                    name=Signal::derive(title)
+                    remote=remote
+                    copy=copy_file
+                    save=save_file
+                    close=close_share
+                />
+            </Show>
         </aside>
     }
 }

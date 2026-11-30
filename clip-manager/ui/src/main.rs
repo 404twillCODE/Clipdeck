@@ -1,4 +1,5 @@
 mod activity;
+mod computers;
 mod forms;
 mod gallery;
 mod home;
@@ -7,11 +8,14 @@ mod inspector;
 mod mixer;
 mod options;
 mod review;
-mod search;
 mod settings;
 mod setup;
+mod share;
 mod state;
+mod titlebar;
+mod updates;
 mod util;
+mod welcome;
 
 use icons::Icon;
 use leptos::prelude::*;
@@ -23,47 +27,6 @@ use wasm_bindgen_futures::spawn_local;
 extern "C" {
     #[wasm_bindgen(catch,js_namespace=["window","__TAURI__","core"],js_name=invoke)]
     async fn invoke(cmd: &str, args: JsValue) -> Result<JsValue, JsValue>;
-}
-
-/// The whole sidebar. The pill behind the active item slides by this order.
-const PAGES: [(&str, &str); 4] = [
-    ("Home", "home"),
-    ("Library", "all"),
-    ("Review", "review"),
-    ("Settings", "settings"),
-];
-
-#[component]
-fn Health(state: State) -> impl IntoView {
-    view! {
-        <div class="health">
-            {move || {
-                state
-                    .health
-                    .get()
-                    .into_iter()
-                    .take(3)
-                    .map(|text| {
-                        let on = text == "Watching" || text == "OBS connected"
-                            || text.starts_with("Companion connected")
-                            || text == "Stream PC connected";
-                        // The rail is narrow: a short name, with the full state on hover.
-                        let short = match text.as_str() {
-                            "Watching" => "Sorting",
-                            "Watcher paused" => "Paused",
-                            t if t.starts_with("OBS") => "OBS",
-                            _ => "Link",
-                        };
-                        view! {
-                            <span class:on=on title=text>
-                                {short}
-                            </span>
-                        }
-                    })
-                    .collect_view()
-            }}
-        </div>
-    }
 }
 
 #[component]
@@ -101,6 +64,19 @@ fn Toast(state: State) -> impl IntoView {
     }
 }
 
+/// Shown only until the first screen has something to draw.
+#[component]
+fn Opening() -> impl IntoView {
+    view! {
+        <div class="opening">
+            <img alt="" src="logo.svg" />
+            <strong>"Clipdeck"</strong>
+            <span class="opening-bar"><span></span></span>
+            <span class="muted">"Loading your clips"</span>
+        </div>
+    }
+}
+
 #[component]
 fn App() -> impl IntoView {
     let state = State::new();
@@ -119,76 +95,17 @@ fn App() -> impl IntoView {
         },
     );
     on_cleanup(move || changed.remove());
-    let keys = window_event_listener(leptos::ev::keydown, move |e| {
-        if e.ctrl_key() && e.key().eq_ignore_ascii_case("k") && screen.get_untracked() != "Setup" {
-            e.prevent_default();
-            state.searching.update(|s| *s = !*s);
-        }
-    });
-    on_cleanup(move || keys.remove());
     // Owned here, not by the viewer: it still runs after a delete has closed the viewer.
     let refresh = Callback::new(move |()| state.changed());
-    state.detect_mode();
-    state.update_health();
-    state.load(false);
-    // Choosing a sidebar item leaves the open clip, which also stops its sound.
-    let open = move |name: &'static str| {
-        state.open.set(None);
-        state.searching.set(false);
-        if screen.get_untracked() != name {
-            state.message.set(String::new());
-        }
-        screen.set(name);
-    };
-    let place = move || {
-        PAGES
-            .iter()
-            .position(|(name, _)| *name == screen.get())
-            .unwrap_or(0)
-    };
-    let title = move || match screen.get() {
-        "Home" => "Home",
-        "Library" => "Library",
-        "Review" => "Review",
-        "Settings" => "Settings",
-        _ => "",
-    };
+    state.start();
+    updates::look(state);
+    // The title bar needs a library before its pages mean anything.
+    let ready = move || !matches!(screen.get(), "Setup" | "Welcome");
 
     view! {
-        <main class="workspace" class:setup=move || screen.get() == "Setup" data-section=section>
-            <aside class="rail">
-                <img class="brand" alt="Clipdeck" src="logo.svg" />
-                <nav>
-                    <span class="nav-pill" style:top=move || format!("{}px", place() * 68)></span>
-                    {PAGES
-                        .map(|(name, icon)| {
-                            view! {
-                                <button
-                                    data-test=format!("nav-{name}")
-                                    aria-pressed=move || (screen.get() == name).to_string()
-                                    on:click=move |_| open(name)
-                                >
-                                    <Icon name=icon />
-                                    {name}
-                                </button>
-                            }
-                        })}
-                </nav>
-                <Health state=state />
-            </aside>
+        <main class="workspace" class:setup=move || !ready() data-section=section>
+            <titlebar::TitleBar state=state section=section />
             <div class="content">
-                <header class="topbar" hidden=move || screen.get() == "Setup">
-                    <h1>{title}</h1>
-                    <button
-                        class="search-button"
-                        data-test="open-search"
-                        on:click=move |_| state.searching.set(true)
-                    >
-                        <Icon name="search" />
-                        <span>"Search clips and actions"</span>
-                        <kbd>"Ctrl K"</kbd>
-                    </button>
-                </header>
                 <div class="screens">
                     <div class="screen" hidden=move || screen.get() != "Home">
                         <home::Home state=state />
@@ -199,6 +116,16 @@ fn App() -> impl IntoView {
                     <Show when=move || screen.get() == "Review">
                         <div class="screen">
                             <review::Review state=state />
+                        </div>
+                    </Show>
+                    <Show when=move || screen.get() == "Computers">
+                        <div class="screen">
+                            <computers::Computers state=state />
+                        </div>
+                    </Show>
+                    <Show when=move || screen.get() == "Welcome">
+                        <div class="screen">
+                            <welcome::Welcome state=state />
                         </div>
                     </Show>
                     <Show when=move || screen.get() == "Setup">
@@ -220,6 +147,7 @@ fn App() -> impl IntoView {
                 <Show when=move || state.open.with(Option::is_some)>
                     <inspector::Inspector
                         current=state.open
+                        queue=state.queue.read_only()
                         mode=state.mode
                         status=state.toast
                         refresh=refresh
@@ -229,8 +157,8 @@ fn App() -> impl IntoView {
                 </Show>
                 <Toast state=state />
             </div>
-            <Show when=move || state.searching.get()>
-                <search::Search state=state section=section />
+            <Show when=move || state.opening.get()>
+                <Opening />
             </Show>
         </main>
     }

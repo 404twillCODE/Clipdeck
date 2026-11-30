@@ -34,7 +34,7 @@ pub struct State {
     pub message: RwSignal<String>,
     pub health: RwSignal<Vec<String>>,
     pub setup_step: RwSignal<usize>,
-    /// True on the gaming PC, which views the streaming PC's library.
+    /// True on a computer that watches another one's library.
     pub remote: RwSignal<bool>,
     pub reviewed: RwSignal<String>,
     pub planned_for: RwSignal<String>,
@@ -52,6 +52,14 @@ pub struct State {
     pub searching: RwSignal<bool>,
     /// Clips marked for deletion during Review, waiting for one confirmation.
     pub marked: RwSignal<Vec<i64>>,
+    /// The clips around the open one, for the back and next arrows.
+    pub queue: RwSignal<Vec<Entry>>,
+    /// A game chosen on Home, for the library to show.
+    pub wanted_game: RwSignal<String>,
+    /// A newer version that can be installed.
+    pub update: RwSignal<Option<String>>,
+    /// True until the first screen has something to draw.
+    pub opening: RwSignal<bool>,
 }
 
 impl State {
@@ -77,6 +85,10 @@ impl State {
             tab: RwSignal::new(String::from("All")),
             searching: RwSignal::new(false),
             marked: RwSignal::new(Vec::new()),
+            queue: RwSignal::new(Vec::new()),
+            wanted_game: RwSignal::new(String::new()),
+            update: RwSignal::new(None),
+            opening: RwSignal::new(true),
         }
     }
 
@@ -248,11 +260,27 @@ impl State {
         });
     }
 
-    pub fn detect_mode(self) {
+    /// Finds out what this computer does, then fills the first screen.
+    pub fn start(self) {
+        self.update_health();
+        // Nothing may keep the opening screen up for long.
+        set_timeout(
+            move || {
+                self.opening.try_set(false);
+            },
+            std::time::Duration::from_secs(4),
+        );
         spawn_local(async move {
-            if let Ok(mode) = call("app_mode").await {
-                self.remote
-                    .set(mode.as_string().as_deref() == Some("remote"));
+            let mode = call("app_mode").await.ok().and_then(|m| m.as_string());
+            match mode.as_deref() {
+                Some("new") => {
+                    self.opening.set(false);
+                    self.screen.set("Welcome");
+                }
+                other => {
+                    self.remote.set(other == Some("remote"));
+                    self.load(false);
+                }
             }
         });
     }
@@ -267,6 +295,7 @@ impl State {
                 Err(e) => return self.message.set(e),
             };
             if !legacy && value["library"].as_str().unwrap_or_default().is_empty() {
+                self.opening.set(false);
                 self.screen.set("Setup");
             }
             if let Some(s) = value["source"].as_str() {

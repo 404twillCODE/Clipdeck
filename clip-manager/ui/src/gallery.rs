@@ -12,7 +12,7 @@ extern "C" {
     fn convert_file_src(path: &str) -> String;
 }
 
-/// A file on this PC, or a video already addressed on the streaming PC.
+/// A file on this PC, or a video already addressed on another computer.
 pub fn file_url(path: &str) -> String {
     if path.starts_with("http://clipdeck.localhost/") {
         path.to_owned()
@@ -27,7 +27,7 @@ const HEADER: usize = 36;
 const TILE_WIDTH: i32 = 232;
 const GAP: i32 = 16;
 
-#[derive(Clone, PartialEq, Deserialize)]
+#[derive(Clone, PartialEq, Deserialize, Serialize)]
 pub struct Entry {
     pub id: i64,
     pub path: String,
@@ -203,6 +203,8 @@ fn Tile(
     current: RwSignal<Option<Entry>>,
     status: RwSignal<String>,
     mode: RwSignal<&'static str>,
+    queue: RwSignal<Vec<Entry>>,
+    around: Memo<Vec<Entry>>,
 ) -> impl IntoView {
     let id = entry.id;
     let name = file_name(&entry.path);
@@ -242,6 +244,7 @@ fn Tile(
                 class="open"
                 title=name.clone()
                 on:click=move |_| {
+                    queue.set(around.get_untracked());
                     mode.set("Player");
                     current.set(Some(opened.clone()))
                 }
@@ -261,6 +264,14 @@ pub fn Gallery(state: State) -> impl IntoView {
     let filter = state.tab;
     let query = RwSignal::new(String::new());
     let game = RwSignal::new(String::new());
+    // A game picked on Home applies once the library is shown.
+    Effect::new(move |_| {
+        let wanted = state.wanted_game.get();
+        if !wanted.is_empty() && state.screen.get() == "Library" {
+            game.set(wanted);
+            state.wanted_game.set(String::new());
+        }
+    });
     let by_game = RwSignal::new(false);
     let status = state.toast;
     let batch = RwSignal::new(Vec::<i64>::new());
@@ -289,7 +300,10 @@ pub fn Gallery(state: State) -> impl IntoView {
             match result {
                 Ok(found) => {
                     let chosen = game.get_untracked();
-                    if !chosen.is_empty() && !found.iter().any(|e| e.game == chosen) {
+                    if !chosen.is_empty()
+                        && !found.is_empty()
+                        && !found.iter().any(|e| e.game == chosen)
+                    {
                         game.set(String::new());
                     }
                     batch.update(|ids| ids.retain(|id| found.iter().any(|e| e.id == *id)));
@@ -380,28 +394,12 @@ pub fn Gallery(state: State) -> impl IntoView {
             Duration::from_millis(800),
         );
     };
-    let tab_row = NodeRef::<leptos::html::Div>::new();
-    let pill = RwSignal::new((0i32, 0i32));
-    let move_pill = move || {
-        leptos::prelude::request_animation_frame(move || {
-            use wasm_bindgen::JsCast;
-            let active = tab_row
-                .try_get_untracked()
-                .flatten()
-                .and_then(|row| row.query_selector("[aria-pressed=true]").ok().flatten())
-                .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok());
-            if let Some(el) = active {
-                pill.try_set((el.offset_left(), el.offset_width()));
-            }
-        });
-    };
     Effect::new(move |_| {
         filter.track();
         game.set(String::new());
         batch.set(Vec::new());
         to_top();
         enter();
-        move_pill();
         refresh.run(());
     });
     // New videos, deletes and renames anywhere in the app show up here.
@@ -419,13 +417,11 @@ pub fn Gallery(state: State) -> impl IntoView {
                     }
                 }
             }
-            move_pill();
         });
     });
     Effect::new(move |_| {
         if state.screen.get() == "Library" {
             enter();
-            move_pill();
             remeasure();
         }
     });
@@ -568,7 +564,7 @@ pub fn Gallery(state: State) -> impl IntoView {
                 ),
                 _ if remote.get() => (
                     "Nothing to show",
-                    "Check that Clipdeck is open on the streaming PC and both are paired.",
+                    "Keep Clipdeck open on the computer that has your clips.",
                 ),
                 _ => (
                     "No clips yet",
@@ -593,36 +589,39 @@ pub fn Gallery(state: State) -> impl IntoView {
 
     view! {
         <div class="library">
+            <aside class="folders" aria-label="Folders">
+                {move || {
+                    tabs()
+                        .into_iter()
+                        .map(|(value, label)| {
+                            let pressed = value.clone();
+                            let test = format!("view-{label}");
+                            view! {
+                                <button
+                                    data-test=test
+                                    aria-pressed=move || (filter.get() == pressed).to_string()
+                                    on:click=move |_| filter.set(value.clone())
+                                >
+                                    <span class="folder-mark"></span>
+                                    {label}
+                                </button>
+                            }
+                        })
+                        .collect_view()
+                }}
+            </aside>
             <section class="browser" class:selecting=move || !batch.with(Vec::is_empty)>
                 <header class="toolbar">
-                    <div class="tabs" node_ref=tab_row>
-                        <span
-                            class="tab-pill"
-                            style:left=move || format!("{}px", pill.get().0)
-                            style:width=move || format!("{}px", pill.get().1)
-                        ></span>
+                    <h2>
                         {move || {
-                            tabs()
-                                .into_iter()
-                                .map(|(value, label)| {
-                                    let pressed = value.clone();
-                                    let test = format!("view-{label}");
-                                    view! {
-                                        <button
-                                            class="tab"
-                                            data-test=test
-                                            aria-pressed=move || {
-                                                (filter.get() == pressed).to_string()
-                                            }
-                                            on:click=move |_| filter.set(value.clone())
-                                        >
-                                            {label}
-                                        </button>
-                                    }
-                                })
-                                .collect_view()
+                            let tab = filter.get();
+                            match tab.strip_prefix("cat:") {
+                                Some(name) => name.to_owned(),
+                                None if tab == "All" => "All clips".to_owned(),
+                                None => tab,
+                            }
                         }}
-                    </div>
+                    </h2>
                     <span class="count">{count}</span>
                     <button
                         class="chip"
@@ -735,6 +734,8 @@ pub fn Gallery(state: State) -> impl IntoView {
                                                     current=current
                                                     status=status
                                                     mode=mode
+                                                    queue=state.queue
+                                                    around=shown
                                                 />
                                             }
                                         })

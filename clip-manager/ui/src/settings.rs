@@ -3,19 +3,64 @@ use crate::activity::Actions;
 use crate::forms::{load_preferences, LibraryField, Output, Preferences, SourceList, Switch};
 use crate::options::{Categories, Layout, MoveChoice, Naming, Software, Vault};
 use crate::state::State;
+use crate::updates::Panel as Updates;
 use serde_json::json;
 
-const SECTIONS: [&str; 9] = [
+const SECTIONS: [&str; 10] = [
     "Sorting",
     "Naming",
     "Vault",
     "OBS",
-    "Companion",
+    "General",
     "Cleanup",
-    "Startup",
+    "Updates",
+    "This computer",
     "Activity",
     "Advanced",
 ];
+
+/// Switching jobs restarts the app, so it takes a second press.
+#[component]
+fn Job(state: State) -> impl IntoView {
+    let sure = RwSignal::new(false);
+    let change = move |_| {
+        if !sure.get_untracked() {
+            sure.set(true);
+            return;
+        }
+        let role = if state.remote.get_untracked() {
+            "library"
+        } else {
+            "viewer"
+        };
+        state.send("choose_role", json!({ "role": role }))
+    };
+    view! {
+        <div class="panel">
+            <h3>"What this computer does"</h3>
+            <p class="muted">
+                {move || {
+                    if state.remote.get() {
+                        "It watches the clips that live on another computer."
+                    } else {
+                        "It keeps the clips, sorts them and shares them."
+                    }
+                }}
+            </p>
+            <div class="row">
+                <button data-test="switch-role" on:click=change on:blur=move |_| sure.set(false)>
+                    {move || {
+                        match (sure.get(), state.remote.get()) {
+                            (true, _) => "Press again to restart and switch",
+                            (false, true) => "Keep the clips on this computer instead",
+                            (false, false) => "Watch another computer's clips instead",
+                        }
+                    }}
+                </button>
+            </div>
+        </div>
+    }
+}
 
 #[component]
 pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView {
@@ -111,30 +156,6 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                             <button on:click=move |_| replay(true)>"Save replay"</button>
                         </div>
                     </div>
-                    <div class="panel" hidden=on("Companion")>
-                        <p class="muted">
-                            "Run Clipdeck Companion on your gaming PC. Both screens show a code the first time."
-                        </p>
-                        <p data-test="companion-status">
-                            {move || state.health.get().get(2).cloned().unwrap_or_default()}
-                        </p>
-                        <div class="row">
-                            <button class="primary" on:click=move |_| state.run("enable")>
-                                "Find gaming PC"
-                            </button>
-                            <button on:click=move |_| state.run("devices")>"Connection status"</button>
-                            <button on:click=move |_| state.run("network_settings")>
-                                "Open network settings"
-                            </button>
-                        </div>
-                        <Switch
-                            label="Let the gaming PC delete videos"
-                            detail="Deleting removes them for good."
-                            test="switch-remote-delete"
-                            on=Signal::derive(move || preferences.get().remote_delete)
-                            flip=prefer("remote_delete")
-                        />
-                    </div>
                     <div class="panel" hidden=on("Cleanup")>
                         <p class="muted">
                             "Cleanup never runs by itself. Preview first, then recycle the listed files."
@@ -150,7 +171,7 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                             </button>
                         </div>
                     </div>
-                    <div class="panel" hidden=on("Startup")>
+                    <div class="panel" hidden=on("General")>
                         <Switch
                             label="Start with Windows"
                             detail="Opens quietly so new videos get sorted."
@@ -165,6 +186,19 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                             on=Signal::derive(move || preferences.get().notify)
                             flip=prefer("notify")
                         />
+                        <Switch
+                            label="Let other computers delete clips"
+                            detail="Deleting removes them for good."
+                            test="switch-remote-delete"
+                            on=Signal::derive(move || preferences.get().remote_delete)
+                            flip=prefer("remote_delete")
+                        />
+                    </div>
+                    <div class="stack" hidden=on("Updates")>
+                        <Updates state=state />
+                    </div>
+                    <div class="stack" hidden=on("This computer")>
+                        <Job state=state />
                     </div>
                     <div class="stack" hidden=on("Activity")>
                         <Actions state=state />
@@ -201,7 +235,7 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
     }
 }
 
-/// The gaming PC has little to set: everything about sorting lives on the streaming PC.
+/// A viewing computer has little to set: sorting lives on the computer with the clips.
 #[component]
 pub fn RemoteSettings(state: State) -> impl IntoView {
     let preferences = RwSignal::new(Preferences::default());
@@ -218,27 +252,10 @@ pub fn RemoteSettings(state: State) -> impl IntoView {
             <div class="page-head">
                 <h2>"Settings"</h2>
                 <p class="muted">
-                    "Sorting, categories and OBS are set up in Clipdeck on the streaming PC."
+                    "Sorting, categories and OBS are set up on the computer that has your clips."
                 </p>
             </div>
             <div class="stack narrow">
-                <div class="panel">
-                    <h3>"Connection"</h3>
-                    <p data-test="remote-status">
-                        {move || state.health.get().get(2).cloned().unwrap_or_default()}
-                    </p>
-                    <p class="muted">
-                        "Pairing: open Clipdeck on the streaming PC, choose Settings > Companion > \
-                         Find gaming PC, then confirm the matching code on both screens. Both \
-                         networks must be Private."
-                    </p>
-                    <div class="row">
-                        <button on:click=move |_| state.update_health()>"Check again"</button>
-                        <button on:click=move |_| state.run("network_settings")>
-                            "Open network settings"
-                        </button>
-                    </div>
-                </div>
                 <div class="panel">
                     <Switch
                         label="Start with Windows"
@@ -248,6 +265,8 @@ pub fn RemoteSettings(state: State) -> impl IntoView {
                         flip=startup
                     />
                 </div>
+                <Updates state=state />
+                <Job state=state />
                 <Actions state=state />
                 <Output state=state />
             </div>

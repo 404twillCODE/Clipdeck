@@ -296,7 +296,10 @@ pub fn Review(state: State) -> impl IntoView {
                                             </button>
                                             <button
                                                 class="quiet"
-                                                on:click=move |_| state.show(opened.clone(), "Player")
+                                                on:click=move |_| {
+                                                    state.queue.set(queue.get_untracked());
+                                                    state.show(opened.clone(), "Player")
+                                                }
                                             >
                                                 "Open"
                                             </button>
