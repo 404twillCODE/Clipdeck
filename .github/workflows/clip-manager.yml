@@ -2,7 +2,7 @@ name: Clipdeck Windows installers
 on:
   workflow_dispatch:
   push:
-    branches: [feature/rust-clip-manager]
+    branches: [main]
     paths: ['clip-manager/**', '.github/workflows/clip-manager.yml']
 permissions:
   contents: read
