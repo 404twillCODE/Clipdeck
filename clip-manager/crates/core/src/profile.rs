@@ -154,6 +154,7 @@ impl Profile {
         })
     }
     pub fn files(&self) -> Result<Vec<PathBuf>> {
+        #[cfg(windows)]
         use std::os::windows::fs::MetadataExt;
         let mut dirs = self.sources.clone();
         let mut files = Vec::new();
@@ -161,7 +162,14 @@ impl Profile {
             for e in fs::read_dir(d)? {
                 let e = e?;
                 let m = e.metadata()?;
+                #[cfg(windows)]
                 if m.file_attributes() & 0x400 != 0 {
+                    continue;
+                }
+                // Links are skipped as Windows skips reparse points, and so are Finder's
+                // `._` companions on USB drives.
+                #[cfg(target_os = "macos")]
+                if e.file_type()?.is_symlink() || super::macos::apple_double(&e.path()) {
                     continue;
                 }
                 if self.options.recursive && m.is_dir() {

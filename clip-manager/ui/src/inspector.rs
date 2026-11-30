@@ -513,7 +513,12 @@ pub fn Inspector(
             }
             return;
         }
-        if typing || sharing.get_untracked() || e.ctrl_key() || e.alt_key() {
+        if typing
+            || sharing.get_untracked()
+            || e.ctrl_key()
+            || e.alt_key()
+            || (crate::util::mac() && e.meta_key())
+        {
             return;
         }
         match e.key().as_str() {
@@ -1121,9 +1126,7 @@ pub fn Inspector(
                             {move || {
                                 entry()
                                     .map(|e| {
-                                        let path = tidy(&e.path);
-                                        path.rsplit_once('\\')
-                                            .map_or(path.clone(), |(dir, _)| dir.to_owned())
+                                        crate::util::folder_of(&tidy(&e.path))
                                     })
                                     .unwrap_or_default()
                             }}

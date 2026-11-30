@@ -219,8 +219,13 @@ fn listen(app: &tauri::AppHandle) -> Result<()> {
     if bound.is_empty() {
         return match failure {
             Some(e) => Err(e.into()),
+            #[cfg(windows)]
             None => Err(anyhow::anyhow!(
                 "this network is set to Public. Change it to Private in Windows settings."
+            )),
+            #[cfg(not(windows))]
+            None => Err(anyhow::anyhow!(
+                "this Mac is not on a home network. Join the same network as your other computers."
             )),
         };
     }

@@ -18,3 +18,7 @@ Use disposable folders and copies of recordings throughout. New setups move file
 
 For development run `build.ps1` and then `tests/smoke.ps1`. Rust tests cover the writer lock, deduplication, consecutive numbering with competing workers, collision avoidance, recovery after publication, import from a copied fixture, exact Recycle Bin restore, media operations, and a loopback OBS protocol exchange.
 
+
+## On a Mac
+
+`./build-mac.sh` runs formatting, Clippy and every workspace test, including the Mac ports of the writer lock, delete identity checks, safe rename, Trash restore and the update swap. The WebView2 smoke driver does not run on a Mac; [MAC.md](../MAC.md) describes running the real app on made-up clips and the protocol check against a Mac library. With a Windows PC on the same network, choose **It watches the clips** on one and confirm the six digits on both, in each direction.

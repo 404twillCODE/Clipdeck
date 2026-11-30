@@ -229,7 +229,9 @@ impl State {
                     .collect();
             } else if !before.is_empty() {
                 // Move folders that were inside the old main folder to the new one.
-                let old = format!("{}\\", before.trim_end_matches('\\')).to_lowercase();
+                // A Mac folder uses '/', a Windows one '\\'.
+                let sep = if before.contains('\\') { '\\' } else { '/' };
+                let old = format!("{}{sep}", before.trim_end_matches(sep)).to_lowercase();
                 for rule in &mut rules {
                     let inside = rule["destination"]
                         .as_str()

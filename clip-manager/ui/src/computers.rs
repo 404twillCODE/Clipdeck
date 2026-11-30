@@ -215,7 +215,9 @@ pub fn Computers(state: State) -> impl IntoView {
                 <strong>"Add a computer"</strong>
                 <span>
                     {move || {
-                        if state.remote.get() {
+                        if state.remote.get() && crate::util::mac() {
+                            "Keep Clipdeck open on the computer with your clips and choose Yes when it asks. Both computers must be on the same home network, and a Windows computer's network must be set to Private."
+                        } else if state.remote.get() {
                             "Keep Clipdeck open on the computer with your clips and choose Yes when it asks. Both networks must be set to Private in Windows."
                         } else {
                             "Install Clipdeck on it and choose \"It watches the clips\". This computer asks you to allow it, once."

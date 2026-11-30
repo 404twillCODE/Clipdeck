@@ -1,5 +1,6 @@
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+#[cfg(windows)]
 use std::os::windows::fs::OpenOptionsExt;
 use std::{
     fs::{self, File},
@@ -9,8 +10,14 @@ use std::{
 };
 use tempfile::Builder;
 
+#[cfg(windows)]
 pub fn exclusive(path: &Path) -> std::io::Result<File> {
     File::options().read(true).share_mode(0).open(path)
+}
+/// Nothing else may have the file open, as with Windows' share mode 0.
+#[cfg(target_os = "macos")]
+pub fn exclusive(path: &Path) -> std::io::Result<File> {
+    macos::exclusive(path)
 }
 pub fn video(path: &Path) -> bool {
     path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
@@ -331,4 +338,6 @@ pub mod settings;
 
 pub mod events;
 pub mod games;
+#[cfg(target_os = "macos")]
+pub mod macos;
 pub mod migration;

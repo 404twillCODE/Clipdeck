@@ -238,7 +238,11 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                     </div>
                     <div class="panel" hidden=on("Cleanup")>
                         <p class="muted">
-                            "Cleanup never runs by itself. Preview first, then recycle the listed files."
+                            {if crate::util::mac() {
+                                "Cleanup never runs by itself. Preview first, then move the listed files to the Trash."
+                            } else {
+                                "Cleanup never runs by itself. Preview first, then recycle the listed files."
+                            }}
                         </p>
                         <label class="field">
                             "Keep unreviewed recordings for (days)"
@@ -247,13 +251,17 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                         <div class="row">
                             <button on:click=move |_| retention(false)>"Preview cleanup"</button>
                             <button class="danger" on:click=move |_| retention(true)>
-                                "Recycle previewed files"
+                                {if crate::util::mac() {
+                                    "Move previewed files to Trash"
+                                } else {
+                                    "Recycle previewed files"
+                                }}
                             </button>
                         </div>
                     </div>
                     <div class="panel" hidden=on("General")>
                         <Switch
-                            label="Start with Windows"
+                            label=if crate::util::mac() { "Start at login" } else { "Start with Windows" }
                             detail="Opens quietly so new videos get sorted."
                             test="switch-startup"
                             on=Signal::derive(move || preferences.get().startup)
@@ -338,8 +346,12 @@ pub fn RemoteSettings(state: State) -> impl IntoView {
             <div class="stack narrow">
                 <div class="panel">
                     <Switch
-                        label="Start with Windows"
-                        detail="Keeps game names and Alt+Shift+F10 working."
+                        label=if crate::util::mac() { "Start at login" } else { "Start with Windows" }
+                        detail=if crate::util::mac() {
+                            "Keeps game names and Option+Shift+F10 working."
+                        } else {
+                            "Keeps game names and Alt+Shift+F10 working."
+                        }
                         test="switch-startup"
                         on=Signal::derive(move || preferences.get().startup)
                         flip=startup

@@ -96,7 +96,8 @@ pub async fn preview(
         .path()
         .resource_dir()
         .map_err(|e| e.to_string())?
-        .join("media/ffprobe.exe");
+        .join("media")
+        .join(clip_media::program("ffprobe"));
     let text = tauri::async_runtime::spawn_blocking(move || -> Result<String> {
         let files = plan.files()?;
         let verb = if plan.options.move_files {
@@ -137,39 +138,47 @@ pub fn configuration(state: State<Session>, legacy: bool) -> Result<Value, Strin
     if !legacy {
         return Ok(clip_core::settings::load(&state.data));
     }
-    let path = PathBuf::from(std::env::var_os("APPDATA").ok_or("Missing AppData")?)
-        .join("OBS File Sorter");
-    let value = clip_core::settings::import(&path).map_err(|e| e.to_string())?;
-    let mut opts: Options = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
-    opts.vault = value["vault_destination_folder"]
-        .as_str()
-        .unwrap_or("")
-        .into();
-    if value.get("rules").is_none() {
-        for (label, key, word) in [
-            ("Vertical clips", "backtrack_folder", "backtrack"),
-            ("Clips", "replay_folder", "replay"),
-            ("Recordings", "recording_folder", ""),
-        ] {
-            if let Some(d) = value[key].as_str().filter(|s| !s.is_empty()) {
-                opts.rules.push(clip_core::profile::Rule {
-                    name: label.into(),
-                    keywords: word.into(),
-                    enabled: true,
-                    destination: d.into(),
-                    tall: None,
-                })
+    // The older sorter apps only ever ran on Windows.
+    #[cfg(not(windows))]
+    return Err("There are no old settings on this Mac.".into());
+    #[cfg(windows)]
+    {
+        let path = PathBuf::from(std::env::var_os("APPDATA").ok_or("Missing AppData")?)
+            .join("OBS File Sorter");
+        let value = clip_core::settings::import(&path).map_err(|e| e.to_string())?;
+        let mut opts: Options = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+        opts.vault = value["vault_destination_folder"]
+            .as_str()
+            .unwrap_or("")
+            .into();
+        if value.get("rules").is_none() {
+            for (label, key, word) in [
+                ("Vertical clips", "backtrack_folder", "backtrack"),
+                ("Clips", "replay_folder", "replay"),
+                ("Recordings", "recording_folder", ""),
+            ] {
+                if let Some(d) = value[key].as_str().filter(|s| !s.is_empty()) {
+                    opts.rules.push(clip_core::profile::Rule {
+                        name: label.into(),
+                        keywords: word.into(),
+                        enabled: true,
+                        destination: d.into(),
+                        tall: None,
+                    })
+                }
             }
         }
+        let library = common_folder(opts.rules.iter().map(|r| r.destination.as_str()))
+            .unwrap_or_else(|| value["recording_folder"].as_str().unwrap_or("").to_owned());
+        Ok(json!({"source":value["source_folder"],"library":library,"options":opts}))
     }
-    let library = common_folder(opts.rules.iter().map(|r| r.destination.as_str()))
-        .unwrap_or_else(|| value["recording_folder"].as_str().unwrap_or("").to_owned());
-    Ok(json!({"source":value["source_folder"],"library":library,"options":opts}))
 }
+// The old settings it reads exist only on Windows.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn common_folder<'a>(folders: impl Iterator<Item = &'a str>) -> Option<String> {
     let mut shared: Option<PathBuf> = None;
     for folder in folders.filter(|f| !f.is_empty()) {
-        let folder = PathBuf::from(folder.replace('/', "\\"));
+        let folder = PathBuf::from(native(&folder.replace('/', "\\")).into_owned());
         shared = Some(match shared {
             None => folder,
             Some(mut so_far) => {
@@ -184,9 +193,11 @@ fn common_folder<'a>(folders: impl Iterator<Item = &'a str>) -> Option<String> {
 }
 /// Reuses folder names people already have, and suggests plain ones otherwise.
 fn existing_or(library: &Path, names: &[&str]) -> String {
-    let found = names.iter().find(|n| library.join(n).is_dir());
+    let found = names
+        .iter()
+        .find(|n| library.join(native(n).as_ref()).is_dir());
     library
-        .join(found.unwrap_or(&names[names.len() - 1]))
+        .join(native(found.unwrap_or(&names[names.len() - 1])).as_ref())
         .display()
         .to_string()
 }
@@ -230,7 +241,11 @@ pub fn start(
         let (tx, rx) = mpsc::channel();
         *worker = Some(tx.clone());
         let data = state.data.clone();
-        let probe = app.path().resource_dir()?.join("media/ffprobe.exe");
+        let probe = app
+            .path()
+            .resource_dir()?
+            .join("media")
+            .join(clip_media::program("ffprobe"));
         thread::spawn(move || loop {
             desktop::update_icon(&app, "ready");
             desktop::notify_state(&app);
@@ -380,7 +395,7 @@ fn monitor(
                     )?;
                     if !done {
                         let message = edit::render(
-                            &probe.with_file_name("ffmpeg.exe"),
+                            &probe.with_file_name(clip_media::program("ffmpeg")),
                             &dest,
                             dest.parent().context("Missing folder")?,
                             0.0,
@@ -444,7 +459,7 @@ mod tests {
             "Videos",
             "Vault",
         ] {
-            fs::create_dir_all(root.join(dir)).unwrap();
+            fs::create_dir_all(root.join(native(dir).as_ref())).unwrap();
         }
         let found = suggest_folders(root.display().to_string()).unwrap();
         for (key, dir) in [
@@ -453,11 +468,21 @@ mod tests {
             ("recordings", ".Recordings"),
             ("vault", "Vault"),
         ] {
-            assert_eq!(found[key].as_str(), root.join(dir).to_str());
+            assert_eq!(
+                found[key].as_str(),
+                root.join(native(dir).as_ref()).to_str()
+            );
         }
+        #[cfg(windows)]
         assert_eq!(
             common_folder(["E:/OBS/Clips/Vertical Clips", "E:/OBS/Videos"].into_iter()).as_deref(),
             Some("E:\\OBS")
+        );
+        #[cfg(not(windows))]
+        assert_eq!(
+            common_folder(["/Volumes/OBS/Clips/Vertical Clips", "/Volumes/OBS/Videos"].into_iter())
+                .as_deref(),
+            Some("/Volumes/OBS")
         );
     }
 }

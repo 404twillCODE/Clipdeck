@@ -14,8 +14,36 @@ pub const PORT: u16 = 39741;
 const CHUNK: usize = 60_000;
 const PROTOCOL: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
 const DISCOVER: &str = "Clipdeck discovery 1 ";
+#[cfg(windows)]
 pub fn local_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".into())
+}
+/// The Mac's network name, such as `Toms-MacBook-Pro`, which is already letters, digits and
+/// dashes like a Windows computer name.
+#[cfg(not(windows))]
+pub fn local_name() -> String {
+    let mut buffer = [0u8; 256];
+    // SAFETY: the buffer is as large as stated and is null-terminated by the system.
+    let ok = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) } == 0;
+    let name = std::ffi::CStr::from_bytes_until_nul(&buffer)
+        .ok()
+        .filter(|_| ok)
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let name: String = name
+        .trim_end_matches(".local")
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(63)
+        .collect();
+    if name.is_empty() {
+        "Mac".into()
+    } else {
+        name
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -29,6 +57,47 @@ impl Interface {
         u32::from(self.ip) & mask == u32::from(other) & mask
     }
 }
+/// macOS has no Private or Public setting for a network. The closest is the address
+/// itself: only home and office addresses (10.x, 172.16-31.x and 192.168.x) are used, so a
+/// Mac never offers its library on a café or hotel network that hands out public ones.
+#[cfg(not(windows))]
+pub fn interfaces() -> Result<Vec<Interface>> {
+    let mut found = Vec::new();
+    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: the list is only read while it is alive and freed once below.
+    unsafe {
+        ensure!(
+            libc::getifaddrs(&mut list) == 0,
+            "Could not read this Mac's networks"
+        );
+        let mut next = list;
+        while let Some(entry) = next.as_ref() {
+            next = entry.ifa_next;
+            let flags = entry.ifa_flags as i32;
+            let up = flags & libc::IFF_UP != 0 && flags & libc::IFF_RUNNING != 0;
+            if !up || flags & libc::IFF_LOOPBACK != 0 || flags & libc::IFF_POINTOPOINT != 0 {
+                continue;
+            }
+            let (Some(addr), Some(mask)) = (entry.ifa_addr.as_ref(), entry.ifa_netmask.as_ref())
+            else {
+                continue;
+            };
+            if i32::from(addr.sa_family) != libc::AF_INET {
+                continue;
+            }
+            let addr = &*(addr as *const libc::sockaddr).cast::<libc::sockaddr_in>();
+            let mask = &*(mask as *const libc::sockaddr).cast::<libc::sockaddr_in>();
+            let ip = Ipv4Addr::from(u32::from_be(addr.sin_addr.s_addr));
+            let prefix = u32::from_be(mask.sin_addr.s_addr).count_ones();
+            if ip.is_private() && prefix > 0 {
+                found.push(Interface { ip, prefix });
+            }
+        }
+        libc::freeifaddrs(list);
+    }
+    Ok(found)
+}
+#[cfg(windows)]
 pub fn interfaces() -> Result<Vec<Interface>> {
     use std::os::windows::process::CommandExt;
     let script="Get-NetConnectionProfile | Where-Object NetworkCategory -eq 'Private' | ForEach-Object { Get-NetIPAddress -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 | ForEach-Object { '{0}/{1}' -f $_.IPAddress,$_.PrefixLength } }";

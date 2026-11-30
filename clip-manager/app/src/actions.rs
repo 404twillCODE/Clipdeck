@@ -1,8 +1,16 @@
 use super::*;
 use rusqlite::params;
 use std::io::Write;
+#[cfg(windows)]
 use std::os::windows::ffi::OsStrExt;
+#[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::MoveFileW;
+/// Never replaces a file already at `b`, and refuses a file that is open elsewhere.
+#[cfg(target_os = "macos")]
+pub(crate) fn rename_without_replace(a: &Path, b: &Path) -> Result<()> {
+    Ok(clip_core::macos::rename_without_replace(a, b)?)
+}
+#[cfg(windows)]
 pub(crate) fn rename_without_replace(a: &Path, b: &Path) -> Result<()> {
     let wide = |p: &Path| {
         p.as_os_str()
@@ -154,6 +162,11 @@ pub(crate) fn apply(
                 params![id, (seconds * 1000.0) as i64],
             )?;
         }
+        #[cfg(target_os = "macos")]
+        "clipboard" => mac::copy_files(&[p])?,
+        #[cfg(target_os = "macos")]
+        "reveal" => mac::reveal(p)?,
+        #[cfg(windows)]
         "clipboard" => {
             use clipboard_win::{formats::FileList, Clipboard, Setter};
             let _clipboard = Clipboard::new_attempts(10).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -161,6 +174,7 @@ pub(crate) fn apply(
                 .write_clipboard(&[dunce::simplified(p).to_string_lossy()])
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
         }
+        #[cfg(windows)]
         "reveal" => {
             std::process::Command::new("explorer.exe")
                 .arg(format!("/select,{}", dunce::simplified(p).display()))
@@ -224,28 +238,40 @@ pub(crate) fn apply(
                 let protected:bool=tx.query_row("SELECT favorite<>0 OR vault_path IS NOT NULL OR EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND tag='reviewed') FROM clips WHERE id=?",[id],|r|r.get(0))?;
                 ensure!(!protected, "Clip is protected");
             }
-            let simple = dunce::simplified(p);
-            ensure!(
-                !simple.to_string_lossy().starts_with("\\\\"),
-                "Recycle is supported on local volumes only"
-            );
-            let before = trash::os_limited::list()?
-                .into_iter()
-                .map(|t| t.id)
-                .collect::<std::collections::HashSet<_>>();
-            trash::delete(simple)?;
-            let items = trash::os_limited::list()?
-                .into_iter()
-                .filter(|t| !before.contains(&t.id) && t.original_path() == simple)
-                .collect::<Vec<_>>();
-            ensure!(
-                items.len() == 1,
-                "Check the Recycle Bin to restore this clip"
-            );
-            tx.execute(
-                "INSERT INTO history(clip,kind,original,result) VALUES (?,'recycle',?,?)",
-                params![id, key, items[0].id.to_string_lossy()],
-            )?;
+            // The Trash says where each file went, which is how undo finds it again.
+            #[cfg(target_os = "macos")]
+            {
+                let trashed = mac::trash(p)?;
+                tx.execute(
+                    "INSERT INTO history(clip,kind,original,result) VALUES (?,'recycle',?,?)",
+                    params![id, key, trashed.to_str()],
+                )?;
+            }
+            #[cfg(windows)]
+            {
+                let simple = dunce::simplified(p);
+                ensure!(
+                    !simple.to_string_lossy().starts_with("\\\\"),
+                    "Recycle is supported on local volumes only"
+                );
+                let before = trash::os_limited::list()?
+                    .into_iter()
+                    .map(|t| t.id)
+                    .collect::<std::collections::HashSet<_>>();
+                trash::delete(simple)?;
+                let items = trash::os_limited::list()?
+                    .into_iter()
+                    .filter(|t| !before.contains(&t.id) && t.original_path() == simple)
+                    .collect::<Vec<_>>();
+                ensure!(
+                    items.len() == 1,
+                    "Check the Recycle Bin to restore this clip"
+                );
+                tx.execute(
+                    "INSERT INTO history(clip,kind,original,result) VALUES (?,'recycle',?,?)",
+                    params![id, key, items[0].id.to_string_lossy()],
+                )?;
+            }
         }
         _ => anyhow::bail!("Unknown action"),
     }
@@ -298,7 +324,7 @@ fn undo_in(data: &Path, root: &Path) -> Result<String> {
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let (op,id,kind,original,result):(i64,i64,String,String,String)=tx.query_row(
         "SELECT id,clip,kind,original,result FROM history WHERE undone=0 AND instr(original,?)=1 ORDER BY id DESC LIMIT 1",
-        [format!("{}\\",root.display())],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).context("No operation to undo")?;
+        [folder_prefix(root)],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).context("No operation to undo")?;
     let dest = PathBuf::from(&original);
     ensure!(
         dest.parent()
@@ -372,9 +398,15 @@ fn undo_in(data: &Path, root: &Path) -> Result<String> {
                 "Vault copy changed. Review it before removing it."
             );
             drop(file);
+            #[cfg(target_os = "macos")]
+            mac::trash(&copy)?;
+            #[cfg(windows)]
             trash::delete(dunce::simplified(&copy))?;
             tx.execute("UPDATE clips SET vault_path=NULL WHERE id=?", [id])?;
         }
+        #[cfg(target_os = "macos")]
+        "recycle" => mac::restore(Path::new(&result), &dest)?,
+        #[cfg(windows)]
         "recycle" => {
             let item = trash::os_limited::list()?
                 .into_iter()

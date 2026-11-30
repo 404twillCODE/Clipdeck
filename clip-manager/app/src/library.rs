@@ -68,7 +68,7 @@ fn folder_of(state: &Session, view: &str) -> String {
         .map(|r| PathBuf::from(&r.destination))
         .unwrap_or_else(|| profile.library.join(name));
     let folder = chosen.canonicalize().unwrap_or(chosen);
-    format!("{}\\", folder.display()).to_lowercase()
+    folder_prefix(&folder).to_lowercase()
 }
 #[tauri::command]
 pub fn browse(state: State<Session>, query: String, view: String) -> Result<Vec<Entry>, String> {
@@ -77,9 +77,9 @@ pub fn browse(state: State<Session>, query: String, view: String) -> Result<Vec<
     }
     (|| -> Result<_>{
         let db=clip_core::open_db(&state.data.join("library.sqlite"))?;
-        let mut q=db.prepare("SELECT id,path,favorite,coalesce(details.day,''),coalesce(details.game,''),coalesce(details.duration,0)
-            FROM clips LEFT JOIN details ON details.clip=clips.id WHERE instr(path,?1)=1 AND NOT EXISTS (SELECT 1 FROM history WHERE clip=clips.id AND kind='recycle' AND undone=0) AND (instr(lower(path),lower(?2))>0 OR instr(lower(coalesce(details.game,'')),lower(?2))>0 OR EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND instr(lower(tag),lower(?2))>0)) AND CASE ?3 WHEN 'Favorites' THEN favorite=1 WHEN 'Vault' THEN vault_path IS NOT NULL OR instr(lower(path),'\\vault\\')>0 WHEN 'New' THEN source<>path AND NOT EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND tag IN('reviewed','seen')) WHEN 'Clips' THEN instr(lower(path),'clips\\')>0 WHEN 'Recordings' THEN instr(lower(path),'recordings\\')>0 WHEN 'Duplicates' THEN digest IN(SELECT digest FROM clips GROUP BY digest HAVING count(*)>1) ELSE (?4='' OR instr(lower(path),?4)=1) END ORDER BY CASE WHEN ?3='By game' THEN details.game END, details.day DESC, id DESC")?;
-        let prefix=format!("{}\\",root(&state)?.display());
+        let mut q=db.prepare(&native("SELECT id,path,favorite,coalesce(details.day,''),coalesce(details.game,''),coalesce(details.duration,0)
+            FROM clips LEFT JOIN details ON details.clip=clips.id WHERE instr(path,?1)=1 AND NOT EXISTS (SELECT 1 FROM history WHERE clip=clips.id AND kind='recycle' AND undone=0) AND (instr(lower(path),lower(?2))>0 OR instr(lower(coalesce(details.game,'')),lower(?2))>0 OR EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND instr(lower(tag),lower(?2))>0)) AND CASE ?3 WHEN 'Favorites' THEN favorite=1 WHEN 'Vault' THEN vault_path IS NOT NULL OR instr(lower(path),'\\vault\\')>0 WHEN 'New' THEN source<>path AND NOT EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND tag IN('reviewed','seen')) WHEN 'Clips' THEN instr(lower(path),'clips\\')>0 WHEN 'Recordings' THEN instr(lower(path),'recordings\\')>0 WHEN 'Duplicates' THEN digest IN(SELECT digest FROM clips GROUP BY digest HAVING count(*)>1) ELSE (?4='' OR instr(lower(path),?4)=1) END ORDER BY CASE WHEN ?3='By game' THEN details.game END, details.day DESC, id DESC"))?;
+        let prefix=folder_prefix(&root(&state)?);
         let rows=q.query_map(params![prefix,query,view,folder_of(&state,&view)],|r|Ok(Entry{id:r.get(0)?,path:r.get(1)?,favorite:r.get(2)?,day:r.get(3)?,game:r.get(4)?,seconds:r.get(5)?}))?.collect::<Result<Vec<_>,_>>()?;
         Ok(rows)
     })().map_err(|e|e.to_string())
@@ -111,7 +111,8 @@ pub async fn index_library(app: AppHandle, state: State<'_, Session>) -> Result<
         .path()
         .resource_dir()
         .map_err(|e| e.to_string())?
-        .join("media/ffprobe.exe");
+        .join("media")
+        .join(clip_media::program("ffprobe"));
     let data = state.data.clone();
     // Videos still waiting in a capture folder belong to the sorter, not the index.
     let waiting = state
@@ -129,8 +130,15 @@ pub async fn index_library(app: AppHandle, state: State<'_, Session>) -> Result<
             for e in fs::read_dir(dir)? {
                 let e = e?;
                 let ty = e.file_type()?;
+                #[cfg(windows)]
+                {
                 use std::os::windows::fs::MetadataExt;
                 if e.metadata()?.file_attributes() & 0x400 != 0 {
+                    continue;
+                }
+                }
+                #[cfg(target_os = "macos")]
+                if ty.is_symlink() || clip_core::macos::apple_double(&e.path()) {
                     continue;
                 }
                 if ty.is_dir() && e.file_name().to_string_lossy().starts_with(crate::trim::WORK){continue}
@@ -207,9 +215,9 @@ pub async fn overview(state: State<'_, Session>) -> Result<String, String> {
     let dbpath = state.data.join("library.sqlite");
     tauri::async_runtime::spawn_blocking(move||->Result<String>{let db=clip_core::open_db(&dbpath)?;
 let mut rows=db.prepare("SELECT path FROM clips WHERE instr(path,?)=1")?;let mut bytes=0;let mut count=0;let mut missing=0;
-for p in rows.query_map([format!("{}\\",root.display())],|r|r.get::<_,String>(0))?{match fs::metadata(p?){Ok(m)=>{count+=1;bytes+=m.len()},Err(_)=>missing+=1}}
+for p in rows.query_map([folder_prefix(&root)],|r|r.get::<_,String>(0))?{match fs::metadata(p?){Ok(m)=>{count+=1;bytes+=m.len()},Err(_)=>missing+=1}}
 let mut history=db.prepare("SELECT kind,original,undone FROM history WHERE instr(original,?)=1 ORDER BY id DESC LIMIT 12")?;
-let events=history.query_map([format!("{}\\",root.display())],|r|Ok(format!("{} {}{}",r.get::<_,String>(0)?,r.get::<_,String>(1)?,if r.get::<_,bool>(2)?{" (undone)"}else{""})))?.collect::<Result<Vec<_>,_>>()?;
+let events=history.query_map([folder_prefix(&root)],|r|Ok(format!("{} {}{}",r.get::<_,String>(0)?,r.get::<_,String>(1)?,if r.get::<_,bool>(2)?{" (undone)"}else{""})))?.collect::<Result<Vec<_>,_>>()?;
 Ok(format!("{count} videos · {:.2} GiB · {missing} unavailable\n{}",bytes as f64/1073741824.0,events.join("\n"))) }).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())
 }
 
@@ -224,7 +232,8 @@ pub async fn frame_interval(
         .path()
         .resource_dir()
         .map_err(|e| e.to_string())?
-        .join("media/ffprobe.exe");
+        .join("media")
+        .join(clip_media::program("ffprobe"));
     tauri::async_runtime::spawn_blocking(move || {
         clip_media::frame_duration(&clip_media::metadata(&probe, &path))
             .ok_or_else(|| "Frame rate unavailable".to_string())

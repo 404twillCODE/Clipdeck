@@ -1,6 +1,6 @@
 {
   "productName": "Clipdeck",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "identifier": "dev.404twill.clipdeck",
   "build": {
     "frontendDist": "../ui/dist"

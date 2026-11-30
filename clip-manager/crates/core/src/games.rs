@@ -6,6 +6,7 @@ use std::{
     sync::{Mutex, Once},
     time::Duration,
 };
+#[cfg(windows)]
 use windows_sys::Win32::{
     Foundation::{CloseHandle, FILETIME},
     Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW},
@@ -104,7 +105,34 @@ pub fn choose_name(stem: &str, described: &[String]) -> String {
         .unwrap_or_else(|| tidy_name(&plain_stem(stem)))
 }
 
+/// The names an app gives itself: what it shows people, then its short name.
+#[cfg(target_os = "macos")]
+fn described(exe: &Path) -> Vec<String> {
+    use objc2_foundation::{NSBundle, NSString};
+    let Some(bundle) = exe
+        .ancestors()
+        .find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("app")))
+    else {
+        return Vec::new();
+    };
+    objc2::rc::autoreleasepool(|_| {
+        let Some(bundle) = NSBundle::bundleWithPath(&NSString::from_str(&bundle.to_string_lossy()))
+        else {
+            return Vec::new();
+        };
+        ["CFBundleDisplayName", "CFBundleName"]
+            .iter()
+            .filter_map(|key| {
+                let value = bundle.objectForInfoDictionaryKey(&NSString::from_str(key))?;
+                let text = value.downcast::<NSString>().ok()?;
+                Some(text.to_string().trim().to_owned())
+            })
+            .filter(|text| !text.is_empty())
+            .collect()
+    })
+}
 /// The product name and description written into a program file.
+#[cfg(windows)]
 fn described(exe: &Path) -> Vec<String> {
     use std::os::windows::ffi::OsStrExt;
     let path: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
@@ -152,8 +180,13 @@ fn described(exe: &Path) -> Vec<String> {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn born(process: u32) -> Option<u64> {
+    crate::macos::process_started(process)
+}
 /// When a running process began, which tells it apart from a later one given the same
 /// number. Nothing if it has ended.
+#[cfg(windows)]
 fn born(process: u32) -> Option<u64> {
     const STILL_ACTIVE: u32 = 259;
     // SAFETY: the handle is closed before returning.
@@ -258,8 +291,13 @@ pub fn program_of(name: &str) -> Option<PathBuf> {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     fn front(process: u32, name: &str) -> Option<(u32, PathBuf)> {
         Some((process, PathBuf::from(format!("C:\\x\\{name}.exe"))))
+    }
+    #[cfg(target_os = "macos")]
+    fn front(process: u32, name: &str) -> Option<(u32, PathBuf)> {
+        Some((process, PathBuf::from(format!("/x/{name}"))))
     }
     fn held(t: &Tracker) -> &str {
         t.held.as_ref().map_or("", |h| h.name.as_str())
@@ -299,6 +337,15 @@ mod tests {
         assert_eq!(tidy_name("a/b\\c: d."), "abc d");
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn this_machines_programs_describe_themselves() {
+        let finder = Path::new("/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder");
+        assert!(described(finder).contains(&"Finder".to_owned()));
+        assert!(!is_game("Finder") && !is_game("Google Chrome") && is_game("Minecraft"));
+    }
+
+    #[cfg(windows)]
     #[test]
     fn this_machines_programs_describe_themselves() {
         let explorer = PathBuf::from(std::env::var("SystemRoot").unwrap()).join("explorer.exe");

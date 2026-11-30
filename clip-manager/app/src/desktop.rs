@@ -8,6 +8,11 @@ pub fn update_icon(app: &AppHandle, mode: &str) {
         }
     }
 }
+#[cfg(target_os = "macos")]
+fn tray_icon(mode: &str) -> Option<tauri::image::Image<'static>> {
+    tray_art(!mac::dark_menu_bar(), mode)
+}
+#[cfg(windows)]
 fn tray_icon(mode: &str) -> Option<tauri::image::Image<'static>> {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
     let light = RegKey::predef(HKEY_CURRENT_USER)
@@ -40,7 +45,7 @@ pub fn tray(app: &tauri::App) -> tauri::Result<()> {
         .icon(tray_icon("paused").unwrap_or_else(|| app.default_window_icon().unwrap().clone()))
         .tooltip("Clipdeck")
         .menu(&menu)
-        .show_menu_on_left_click(false)
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_tray_icon_event(|tray, event| {
             if let tauri::tray::TrayIconEvent::DoubleClick { .. } = event {
                 show_window(tray.app_handle());
@@ -101,7 +106,14 @@ pub fn window_fullscreen(app: AppHandle, on: bool) -> Result<(), String> {
 pub fn remote_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = MenuBuilder::new(app)
         .text("open", "Open library")
-        .text("replay", "Save replay (Alt+Shift+F10)")
+        .text(
+            "replay",
+            if cfg!(target_os = "macos") {
+                "Save replay (Option+Shift+F10)"
+            } else {
+                "Save replay (Alt+Shift+F10)"
+            },
+        )
         .separator()
         .text("quit", "Quit")
         .build()?;
@@ -109,7 +121,7 @@ pub fn remote_tray(app: &AppHandle) -> tauri::Result<()> {
         .icon(tray_icon("ready").unwrap_or_else(|| app.default_window_icon().unwrap().clone()))
         .tooltip("Clipdeck")
         .menu(&menu)
-        .show_menu_on_left_click(false)
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_tray_icon_event(|tray, event| {
             if let tauri::tray::TrayIconEvent::DoubleClick { .. } = event {
                 show_window(tray.app_handle());
@@ -124,6 +136,7 @@ pub fn remote_tray(app: &AppHandle) -> tauri::Result<()> {
         .build(app)?;
     Ok(())
 }
+#[cfg(windows)]
 fn startup_value(enable: bool, exe: &Path) -> Option<String> {
     enable.then(|| format!("\"{}\" --autostart", exe.display()))
 }
@@ -131,6 +144,18 @@ fn startup_value(enable: bool, exe: &Path) -> Option<String> {
 pub fn startup(enable: bool) -> Result<String, String> {
     startup_as("Clipdeck", enable)
 }
+/// Starts at login for this Mac user.
+#[cfg(target_os = "macos")]
+pub fn startup_as(name: &str, enable: bool) -> Result<String, String> {
+    mac::set_login(name, enable).map_err(|e| e.to_string())?;
+    Ok(if enable {
+        "Starts when you log in."
+    } else {
+        "Startup disabled."
+    }
+    .into())
+}
+#[cfg(windows)]
 pub fn startup_as(name: &str, enable: bool) -> Result<String, String> {
     (|| -> Result<String> {
         use winreg::{enums::HKEY_CURRENT_USER, RegKey};
@@ -247,6 +272,12 @@ pub fn health(app: AppHandle, state: State<Session>) -> Vec<String> {
     ]
 }
 
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn network_settings() -> Result<(), String> {
+    mac::network_settings().map_err(|e| e.to_string())
+}
+#[cfg(windows)]
 #[tauri::command]
 pub fn network_settings() -> Result<(), String> {
     std::process::Command::new("explorer.exe")
@@ -255,6 +286,21 @@ pub fn network_settings() -> Result<(), String> {
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
+/// Where Mac recorders save: OBS uses Movies itself.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn capture_folders() -> Vec<String> {
+    let Ok(movies) = mac::movies() else {
+        return Vec::new();
+    };
+    ["", "OBS", "Captures", "Medal/Clips", "Streamlabs"]
+        .iter()
+        .map(|relative| movies.join(relative))
+        .filter(|p| p.is_dir())
+        .map(|p| p.display().to_string())
+        .collect()
+}
+#[cfg(windows)]
 #[tauri::command]
 pub fn capture_folders() -> Vec<String> {
     let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
@@ -288,13 +334,16 @@ mod packaging_tests {
                 assert_ne!(ready.rgba(), icon.rgba());
             }
         }
-        let fixture = tempfile::tempdir().unwrap();
-        let exe = fixture.path().join("Folder With Spaces/Clipdeck.exe");
-        assert_eq!(super::startup_value(false, &exe), None);
-        assert_eq!(
-            super::startup_value(true, &exe),
-            Some(format!("\"{}\" --autostart", exe.display()))
-        );
+        #[cfg(windows)]
+        {
+            let fixture = tempfile::tempdir().unwrap();
+            let exe = fixture.path().join("Folder With Spaces/Clipdeck.exe");
+            assert_eq!(super::startup_value(false, &exe), None);
+            assert_eq!(
+                super::startup_value(true, &exe),
+                Some(format!("\"{}\" --autostart", exe.display()))
+            );
+        }
     }
     #[test]
     fn installer_choices_match_the_desktop_defaults() {

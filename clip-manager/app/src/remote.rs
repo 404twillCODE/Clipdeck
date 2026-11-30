@@ -29,7 +29,12 @@ pub fn library() -> Option<Library> {
     LIBRARY.lock().unwrap().clone()
 }
 static POOL: Mutex<Vec<(clip_peer::Channel, Instant)>> = Mutex::new(Vec::new());
+/// The web view reaches the app's own `clipdeck` scheme at this address. WebView2 uses
+/// http://<scheme>.localhost; macOS's web view uses the scheme itself.
+#[cfg(windows)]
 const MEDIA: &str = "http://clipdeck.localhost/";
+#[cfg(not(windows))]
+const MEDIA: &str = "clipdeck://localhost/";
 
 pub fn active() -> bool {
     ACTIVE.load(Ordering::Relaxed)
@@ -309,8 +314,13 @@ fn downloads() -> Result<PathBuf> {
         let data = std::env::var_os("CLIP_MANAGER_SMOKE_DATA").context("test data")?;
         return Ok(PathBuf::from(data).join("downloads"));
     }
-    let home = std::env::var_os("USERPROFILE").context("Missing user folder")?;
-    Ok(PathBuf::from(home).join("Videos").join("Clipdeck"))
+    #[cfg(target_os = "macos")]
+    return Ok(mac::movies()?.join("Clipdeck"));
+    #[cfg(windows)]
+    {
+        let home = std::env::var_os("USERPROFILE").context("Missing user folder")?;
+        Ok(PathBuf::from(home).join("Videos").join("Clipdeck"))
+    }
 }
 
 /// Copies a clip to this PC, or reuses the copy already here.
@@ -355,6 +365,17 @@ fn download(app: &AppHandle, id: i64) -> Result<PathBuf> {
 fn on_this_pc(app: &AppHandle, id: i64, action: &str) -> Result<Value, String> {
     let path = download(app, id).map_err(|e| format!("{e:#}"))?;
     match action {
+        #[cfg(target_os = "macos")]
+        "clipboard" => {
+            mac::copy_files(&[&path]).map_err(|e| e.to_string())?;
+            Ok(json!("Copied. Paste it wherever you like."))
+        }
+        #[cfg(target_os = "macos")]
+        "reveal" => {
+            mac::reveal(&path).map_err(|e| e.to_string())?;
+            Ok(json!(""))
+        }
+        #[cfg(windows)]
         "clipboard" => {
             use clipboard_win::{formats::FileList, Clipboard, Setter};
             let _open = Clipboard::new_attempts(10).map_err(|e| e.to_string())?;
@@ -363,6 +384,7 @@ fn on_this_pc(app: &AppHandle, id: i64, action: &str) -> Result<Value, String> {
                 .map_err(|e| e.to_string())?;
             Ok(json!("Copied. Paste it wherever you like."))
         }
+        #[cfg(windows)]
         "reveal" => {
             std::process::Command::new("explorer.exe")
                 .arg(format!("/select,{}", path.display()))
@@ -370,7 +392,10 @@ fn on_this_pc(app: &AppHandle, id: i64, action: &str) -> Result<Value, String> {
                 .map_err(|e| e.to_string())?;
             Ok(json!(""))
         }
+        #[cfg(windows)]
         _ => Ok(json!(format!("Saved on this PC: {}", path.display()))),
+        #[cfg(not(windows))]
+        _ => Ok(json!(format!("Saved on this Mac: {}", path.display()))),
     }
 }
 
@@ -388,7 +413,12 @@ fn drag(app: &AppHandle, id: i64) -> Result<Value, String> {
         .is_ok_and(|m| Some(m.len()) == info["size"].as_u64())
     {
         download(app, id).map_err(|e| format!("{e:#}"))?;
-        return Err("Downloaded to this PC. Drag it again to share it.".into());
+        return Err(if cfg!(windows) {
+            "Downloaded to this PC. Drag it again to share it."
+        } else {
+            "Downloaded to this Mac. Drag it again to share it."
+        }
+        .into());
     }
     let handle = app.clone();
     app.run_on_main_thread(move || {

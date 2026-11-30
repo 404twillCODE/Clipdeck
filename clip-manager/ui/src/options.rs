@@ -52,7 +52,8 @@ fn CategoryCard(state: State, index: usize, row: Value) -> impl IntoView {
     let tall = row["tall"].as_bool().unwrap_or(name == "Vertical clips");
     let words = text(&row, "keywords");
     let leftovers = words.trim().is_empty() && !tall;
-    let folder_hint = format!("Main folder\\{name}");
+    let sep = if crate::util::mac() { '/' } else { '\\' };
+    let folder_hint = format!("Main folder{sep}{name}");
     view! {
         <fieldset class="rule" data-test=format!("category-{name}")>
             <div class="rule-head">

@@ -8,6 +8,7 @@ use std::{
         OnceLock,
     },
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
 
 enum Action {
@@ -15,16 +16,24 @@ enum Action {
 }
 static EVENTS: OnceLock<Sender<Action>> = OnceLock::new();
 
+#[cfg(windows)]
 pub const PUBLIC_NETWORK: &str = "This PC's network is set to Public, so it will not connect. \
     Open Windows Settings > Network & internet > Ethernet (or Wi-Fi) and choose Private network.";
+/// A Mac has no Private setting; it connects only on home and office networks.
+#[cfg(not(windows))]
+pub const PUBLIC_NETWORK: &str = "This Mac is not on a home network, so it will not connect. \
+    Join the same Wi-Fi or wired network as the computer with your clips.";
 
 pub fn start(app: &tauri::AppHandle) {
     let (tx, rx) = channel();
     if EVENTS.set(tx).is_err() {
         return;
     }
+    #[cfg(target_os = "macos")]
+    hotkey(app);
     let app = app.clone();
     thread::spawn(move || relay(app, rx));
+    #[cfg(windows)]
     thread::spawn(observe);
     clip_core::games::watch();
 }
@@ -35,7 +44,25 @@ pub fn save_replay() {
     }
 }
 
+/// Option+Shift+F10, the Mac's Alt+Shift+F10. Needs no extra permission.
+#[cfg(target_os = "macos")]
+fn hotkey(app: &tauri::AppHandle) {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+    let data = app.state::<Session>().data.clone();
+    if let Err(e) = app
+        .global_shortcut()
+        .on_shortcut("Alt+Shift+F10", |_, _, event| {
+            if event.state == ShortcutState::Pressed {
+                save_replay();
+            }
+        })
+    {
+        desktop::record(&data, &format!("Replay shortcut: {e}"));
+    }
+}
+
 /// The hotkey needs a message loop on its own thread.
+#[cfg(windows)]
 fn observe() {
     unsafe {
         RegisterHotKey(

@@ -18,6 +18,21 @@ struct Release {
     notes: String,
 }
 
+/// The release file each kind of computer installs. Installed Windows apps look for exactly
+/// this installer name, so it never changes. A Mac takes the app itself, packed.
+#[cfg(windows)]
+fn asset_name(version: &str) -> String {
+    format!("Clipdeck_{version}_x64-setup.exe")
+}
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn asset_name(version: &str) -> String {
+    format!("Clipdeck_{version}_aarch64.app.tar.gz")
+}
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+fn asset_name(version: &str) -> String {
+    format!("Clipdeck_{version}_x64.app.tar.gz")
+}
+
 fn numbers(version: &str) -> Option<(u64, u64, u64)> {
     let mut parts = version.trim_start_matches('v').split('.');
     let mut next = || parts.next()?.parse::<u64>().ok();
@@ -39,7 +54,7 @@ fn read(release: &Value) -> Result<Release> {
         .flatten()
         .find(|a| {
             // A mislabelled release would otherwise be offered again after installing.
-            let expected = format!("Clipdeck_{}_x64-setup.exe", tag.trim_start_matches('v'));
+            let expected = asset_name(tag.trim_start_matches('v'));
             a["name"].as_str() == Some(expected.as_str())
         })
         .context("That release has no installer")?;
@@ -152,13 +167,24 @@ fn download(release: &Release) -> Result<PathBuf> {
         "The download did not match the release, so it was not installed"
     );
     stage.as_file().sync_all()?;
-    let path = folder.join("Clipdeck-setup.exe");
+    let path = folder.join(if cfg!(windows) {
+        "Clipdeck-setup.exe"
+    } else {
+        "Clipdeck-update.app.tar.gz"
+    });
     stage.persist(&path).map_err(|e| e.error)?;
     Ok(path)
 }
 
+/// The checked app takes this one's place and opens once this one has quit.
+#[cfg(target_os = "macos")]
+fn run(archive: &Path, version: &str) -> Result<()> {
+    mac::replace_app(archive, version)
+}
+
 /// Windows asks for permission, the installer shows its progress and reopens the app.
-fn run(installer: &Path) -> Result<()> {
+#[cfg(windows)]
+fn run(installer: &Path, _version: &str) -> Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
     let wide = |text: &std::ffi::OsStr| text.encode_wide().chain([0]).collect::<Vec<u16>>();
@@ -193,15 +219,16 @@ pub async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 async fn update(app: &tauri::AppHandle) -> Result<(), String> {
-    let installer = tauri::async_runtime::spawn_blocking(|| -> Result<PathBuf> {
-        let release = latest()?.context("There is no release to install")?;
-        ensure!(newer(&release.version, CURRENT), "Already up to date");
-        download(&release)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| format!("{e:#}"))?;
-    run(&installer).map_err(|e| format!("{e:#}"))?;
+    let (installer, version) =
+        tauri::async_runtime::spawn_blocking(|| -> Result<(PathBuf, String)> {
+            let release = latest()?.context("There is no release to install")?;
+            ensure!(newer(&release.version, CURRENT), "Already up to date");
+            Ok((download(&release)?, release.version))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))?;
+    run(&installer, &version).map_err(|e| format!("{e:#}"))?;
     app.exit(0);
     Ok(())
 }
@@ -213,7 +240,7 @@ mod tests {
     fn release(url: &str, digest: Value) -> Value {
         json!({"tag_name": "v1.2.0", "assets": [
             {"name": "notes.txt"},
-            {"name": "Clipdeck_1.2.0_x64-setup.exe", "browser_download_url": url, "digest": digest},
+            {"name": asset_name("1.2.0"), "browser_download_url": url, "digest": digest},
         ]})
     }
 
@@ -228,7 +255,7 @@ mod tests {
 
     #[test]
     fn installers_must_be_ours_and_checkable() -> Result<()> {
-        let url = format!("{DOWNLOADS}v1.2.0/Clipdeck_1.2.0_x64-setup.exe");
+        let url = format!("{DOWNLOADS}v1.2.0/{}", asset_name("1.2.0"));
         let good = read(&release(&url, json!("sha256:ABC123")))?;
         assert_eq!(
             (good.version.as_str(), good.sha256.as_str()),
@@ -236,6 +263,20 @@ mod tests {
         );
         assert!(read(&release("https://example.com/x.exe", json!("sha256:a"))).is_err());
         assert!(read(&release(&url, Value::Null)).is_err());
+        // Windows keeps its installer's name for good; each Mac takes its own file.
+        #[cfg(windows)]
+        assert_eq!(asset_name("1.2.0"), "Clipdeck_1.2.0_x64-setup.exe");
+        #[cfg(target_os = "macos")]
+        {
+            assert!(asset_name("1.2.0").ends_with(".app.tar.gz"));
+            let windows = json!({"tag_name": "v1.2.0", "assets": [
+                {"name": "Clipdeck_1.2.0_x64-setup.exe", "browser_download_url": url, "digest": "sha256:a"},
+            ]});
+            assert!(
+                read(&windows).is_err(),
+                "a Mac never installs the Windows installer"
+            );
+        }
         Ok(())
     }
 }

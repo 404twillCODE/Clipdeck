@@ -5,8 +5,9 @@
 //! is noted in the database before it happens, and the original is removed last. A crash
 //! or power cut at any point leaves either the original or the finished trim.
 use super::*;
+use clip_media::Quiet;
 use rusqlite::{params, Connection, OptionalExtension};
-use std::{os::windows::process::CommandExt, process::Command};
+use std::process::Command;
 
 /// Folders holding a trim in progress start with this, and are never indexed.
 pub const WORK: &str = ".clip-manager-";
@@ -32,7 +33,7 @@ struct Contents {
 
 fn describe(probe: &Path, video: &Path) -> Result<Contents> {
     let output = Command::new(probe)
-        .creation_flags(0x08000000)
+        .quiet()
         .args(["-v", "error", "-protocol_whitelist", "file,pipe"])
         .args([
             "-show_entries",
@@ -69,7 +70,7 @@ fn describe(probe: &Path, video: &Path) -> Result<Contents> {
 /// Cuts `start..end` into `output`, copying every stream as it is.
 fn cut(ffmpeg: &Path, input: &Path, output: &Path, start: f64, end: f64) -> Result<()> {
     let mut cmd = Command::new(ffmpeg);
-    cmd.creation_flags(0x08000000)
+    cmd.quiet()
         .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"])
         .args(["-ss", &start.to_string()])
         .args(["-protocol_whitelist", "file,pipe", "-i"])
@@ -344,8 +345,8 @@ pub async fn trim_clip(
         .and_then(|v| Path::new(&v).canonicalize().ok());
     let job = Job {
         data: state.data.clone(),
-        ffmpeg: media.join("ffmpeg.exe"),
-        probe: media.join("ffprobe.exe"),
+        ffmpeg: media.join(clip_media::program("ffmpeg")),
+        probe: media.join(clip_media::program("ffprobe")),
         path: library::selected(&state, id).map_err(|e| e.to_string())?,
         vault,
         id,
@@ -364,7 +365,7 @@ mod tests {
         let media = Path::new(env!("CARGO_MANIFEST_DIR")).join("media");
         let folder = folder.canonicalize()?;
         let path = folder.join(name);
-        let made = Command::new(media.join("ffmpeg.exe"))
+        let made = Command::new(media.join(clip_media::program("ffmpeg")))
             .args([
                 "-v",
                 "error",
@@ -397,8 +398,8 @@ mod tests {
         )?;
         Ok(Job {
             data: folder.clone(),
-            ffmpeg: media.join("ffmpeg.exe"),
-            probe: media.join("ffprobe.exe"),
+            ffmpeg: media.join(clip_media::program("ffmpeg")),
+            probe: media.join(clip_media::program("ffprobe")),
             path,
             vault: None,
             id: 1,

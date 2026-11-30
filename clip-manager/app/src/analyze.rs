@@ -2,11 +2,9 @@
 //! for the trim timeline.
 use super::*;
 use base64::Engine;
+use clip_media::Quiet;
 use serde::Serialize;
-use std::os::windows::process::CommandExt;
 
-/// CREATE_NO_WINDOW and BELOW_NORMAL_PRIORITY_CLASS.
-const QUIETLY: u32 = 0x0800_0000 | 0x0000_4000;
 /// Held for reading while a helper has a video open, so that deleting, renaming or
 /// trimming it can wait for the helper to finish instead of failing.
 static OPEN_VIDEOS: std::sync::RwLock<()> = std::sync::RwLock::new(());
@@ -127,7 +125,7 @@ fn area(frames: &[Vec<u8>], width: u32, height: u32) -> Area {
 fn frame(ffmpeg: &Path, video: &Path, at: f64, filter: &str, format: &[&str]) -> Result<Vec<u8>> {
     let _open = reading();
     let out = std::process::Command::new(ffmpeg)
-        .creation_flags(QUIETLY)
+        .gently()
         .args(["-threads", "1"])
         .args([
             "-v",
@@ -150,7 +148,7 @@ fn details(app: &tauri::AppHandle, video: &Path) -> Result<(PathBuf, u32, u32, f
     let media = app.path().resource_dir()?.join("media");
     let meta = {
         let _open = reading();
-        clip_media::metadata(&media.join("ffprobe.exe"), video)
+        clip_media::metadata(&media.join(clip_media::program("ffprobe")), video)
     };
     let stream = &meta["streams"][0];
     let width = stream["width"].as_u64().context("Unknown size")? as u32;
@@ -159,7 +157,12 @@ fn details(app: &tauri::AppHandle, video: &Path) -> Result<(PathBuf, u32, u32, f
         .as_str()
         .and_then(|s| s.parse().ok())
         .unwrap_or(0.0);
-    Ok((media.join("ffmpeg.exe"), width, height, duration))
+    Ok((
+        media.join(clip_media::program("ffmpeg")),
+        width,
+        height,
+        duration,
+    ))
 }
 
 #[tauri::command]

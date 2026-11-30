@@ -150,7 +150,8 @@ fn Search(state: State, section: RwSignal<&'static str>) -> impl IntoView {
         e.stop_propagation();
     };
     let shortcut = window_event_listener(leptos::ev::keydown, move |e| {
-        if e.ctrl_key() && e.key().eq_ignore_ascii_case("k") {
+        let command = e.ctrl_key() || (crate::util::mac() && e.meta_key());
+        if command && e.key().eq_ignore_ascii_case("k") {
             e.prevent_default();
             if let Some(el) = input.get_untracked() {
                 let _ = el.focus();
@@ -175,7 +176,7 @@ fn Search(state: State, section: RwSignal<&'static str>) -> impl IntoView {
                         query.set(event_target_value(&e))
                     }
                 />
-                <kbd>"Ctrl K"</kbd>
+                <kbd>{if crate::util::mac() { "⌘K" } else { "Ctrl K" }}</kbd>
             </label>
             <Show when=move || open.get()>
                 <div class="search-shade" on:click=move |_| close()></div>

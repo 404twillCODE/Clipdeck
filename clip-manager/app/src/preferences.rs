@@ -11,6 +11,11 @@ pub fn enabled(data: &Path, key: &str) -> bool {
         .unwrap_or(true)
 }
 
+#[cfg(target_os = "macos")]
+fn starts_with_windows(name: &str) -> bool {
+    mac::starts_at_login(name)
+}
+#[cfg(windows)]
 fn starts_with_windows(name: &str) -> bool {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
     RegKey::predef(HKEY_CURRENT_USER)

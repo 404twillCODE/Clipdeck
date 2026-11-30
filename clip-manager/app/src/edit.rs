@@ -1,5 +1,5 @@
 use super::*;
-use std::os::windows::process::CommandExt;
+use clip_media::Quiet;
 use std::process::{Command, Stdio};
 static QUEUE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 static CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -35,7 +35,8 @@ pub async fn export_clip(
         .path()
         .resource_dir()
         .map_err(|e| e.to_string())?
-        .join("media/ffmpeg.exe");
+        .join("media")
+        .join(clip_media::program("ffmpeg"));
     let data = state.data.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let run = || render(&ffmpeg, &input, &dir, start, end, &mode);
@@ -95,14 +96,19 @@ pub(crate) fn render(
     } else if mode == "webm" {
         &["libaom-av1"]
     } else if matches!(mode, "precise" | "vertical") {
-        &["h264_nvenc", "h264_amf", "h264_qsv", "libopenh264"]
+        if cfg!(target_os = "macos") {
+            // The Mac's own hardware encoder, as NVENC, AMF and QSV are on Windows.
+            &["h264_videotoolbox", "libopenh264"]
+        } else {
+            &["h264_nvenc", "h264_amf", "h264_qsv", "libopenh264"]
+        }
     } else {
         &["copy"]
     };
     let mut last = String::new();
     for encoder in encoders {
         let mut cmd = Command::new(ffmpeg);
-        cmd.creation_flags(0x08000000).stdin(Stdio::null()).args([
+        cmd.quiet().stdin(Stdio::null()).args([
             "-hide_banner",
             "-loglevel",
             "error",
@@ -215,7 +221,9 @@ mod tests {
     #[test]
     fn remux_and_trim_keep_original() -> Result<()> {
         let temp = tempfile::tempdir()?;
-        let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR")).join("media/ffmpeg.exe");
+        let ffmpeg = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("media")
+            .join(clip_media::program("ffmpeg"));
         let video = temp.path().join("input.mkv");
         let result = Command::new(&ffmpeg)
             .args([

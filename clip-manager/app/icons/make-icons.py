@@ -1,9 +1,12 @@
 """Draw every Clipdeck icon from one design: three neon-outline cards and a play mark.
 
 Run `python make-icons.py` after changing the design. Needs Pillow and Microsoft Edge.
+On a Mac, `python3 make-icons.py --mac` draws only the Mac icons (icon.icns and icon.png)
+with Edge or Google Chrome, leaving the Windows files as they are.
 """
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -45,6 +48,12 @@ def edge():
         path = Path(os.environ.get(base, "")) / "Microsoft/Edge/Application/msedge.exe"
         if path.is_file():
             return path
+    for path in (
+        Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+        Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+    ):
+        if path.is_file():
+            return path
     raise SystemExit("Microsoft Edge was not found")
 
 
@@ -80,7 +89,32 @@ def shrink(image, size):
     return image.resize((size, size), Image.LANCZOS)
 
 
+def mac():
+    """The Dock icon: the same tile on Apple's icon grid, 824 of 1024 pixels with room around it."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        work = Path(folder)
+        full = render(FULL, work, "full")
+        small = render(SMALL, work, "small")
+        canvas = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+        canvas.alpha_composite(shrink(full, 824), (100, 100))
+        compact = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+        compact.alpha_composite(shrink(small, 896), (64, 64))
+        canvas.resize((512, 512), Image.LANCZOS).save(HERE / "icon.png")
+        iconset = work / "icon.iconset"
+        iconset.mkdir()
+        for size in (16, 32, 128, 256, 512):
+            for scale in (1, 2):
+                pixels = size * scale
+                art = compact if pixels <= 32 else canvas
+                suffix = "" if scale == 1 else "@2x"
+                art.resize((pixels, pixels), Image.LANCZOS).save(iconset / f"icon_{size}x{size}{suffix}.png")
+        subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(HERE / "icon.icns")], check=True)
+
+
 def main():
+    if "--mac" in sys.argv:
+        mac()
+        return
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         work = Path(folder)
         full = render(FULL, work, "full")

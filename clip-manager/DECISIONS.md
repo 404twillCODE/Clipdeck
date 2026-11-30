@@ -11,6 +11,9 @@
 | Use an authenticated Noise XX connection for companion game reports. | Only the streaming PC uses OBS credentials. The gaming PC needs no incoming server or mounted library. |
 | Ship unsigned installers through Actions and leave the updater disabled. | Signing ownership and distribution policy stay with the project owner. No signing keys were created. |
 | Keep automatic highlight detection as an extension. | Capture events, a Detector trait, and SQLite markers reserve a place for later detectors. |
+| Build the Mac app from the same code, with Mac code behind platform checks. | One app on both systems. [MAC.md](../MAC.md) lists each Windows feature's Mac equivalent and where a Mac differs. |
+| Build FFmpeg for macOS from the pinned Windows source revision. | No LGPL-only macOS build is published. The same revision keeps exports and probing identical. |
+| Ad-hoc sign the Mac app and replace it in place on update. | There is no paid Apple developer account. Gatekeeper asks once; self-installed updates are not quarantined. |
 | Pin the CI compiler and Trunk build tool. | Local and CI Clippy versions otherwise produce different diagnostics. |
 
 ## Current limits

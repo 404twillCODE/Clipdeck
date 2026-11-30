@@ -1,6 +1,6 @@
 use super::*;
+use clip_media::Quiet;
 use serde_json::Value;
-use std::os::windows::process::CommandExt;
 use std::process::Command;
 #[tauri::command]
 pub async fn track_mix(
@@ -22,8 +22,8 @@ pub async fn track_mix(
             cache.canonicalize()?.starts_with(&root),
             "Preview cache is outside the library"
         );
-        let out = Command::new(media.join("ffprobe.exe"))
-            .creation_flags(0x08000000)
+        let out = Command::new(media.join(clip_media::program("ffprobe")))
+            .quiet()
             .args([
                 "-v",
                 "error",
@@ -56,8 +56,8 @@ pub async fn track_mix(
                     .suffix(".partial")
                     .tempfile_in(&cache)?
                     .into_temp_path();
-                let result = Command::new(media.join("ffmpeg.exe"))
-                    .creation_flags(0x08000000)
+                let result = Command::new(media.join(clip_media::program("ffmpeg")))
+                    .quiet()
                     .args([
                         "-nostdin",
                         "-y",

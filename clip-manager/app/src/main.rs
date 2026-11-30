@@ -6,6 +6,8 @@ mod art;
 mod desktop;
 mod edit;
 mod library;
+#[cfg(target_os = "macos")]
+mod mac;
 mod names;
 mod obs;
 mod peer;
@@ -71,6 +73,18 @@ fn recent(state: State<Session>) -> Result<String, String> {
         })
     })()
     .map_err(|e| e.to_string())
+}
+/// A path written with Windows' backslashes, in this computer's own style.
+pub fn native(path: &str) -> std::borrow::Cow<'_, str> {
+    if cfg!(windows) {
+        path.into()
+    } else {
+        path.replace('\\', "/").into()
+    }
+}
+/// A folder followed by this computer's separator, so `Clips` never matches `Clips2`.
+pub fn folder_prefix(folder: &Path) -> String {
+    format!("{}{}", folder.display(), std::path::MAIN_SEPARATOR)
 }
 /// A fresh session: nothing watching, nothing connected.
 fn session(data: PathBuf) -> Session {
@@ -140,6 +154,10 @@ fn start_library(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 }
 fn main() {
     let mut builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    }
     if std::env::var_os("CLIP_MANAGER_SMOKE_DATA").is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
             desktop::show_window(app);
@@ -245,12 +263,17 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("Could not start Clipdeck")
-        .run(|_, event| {
+        .run(|_app, event| {
             // With no window the app keeps sorting, sharing and reporting until Quit.
-            if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {
                 if role::chosen() && code.is_none() {
                     api.prevent_exit();
                 }
+            }
+            // Clicking Clipdeck in the Dock opens the window again.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                desktop::show_window(_app);
             }
         });
 }

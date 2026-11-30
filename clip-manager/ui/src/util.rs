@@ -27,6 +27,22 @@ pub fn tidy(text: &str) -> String {
     text.replace(r"\\?\UNC\", r"\\").replace(r"\\?\", "")
 }
 
+/// Running on a Mac. The screens are the same; a few words follow the Mac's names.
+pub fn mac() -> bool {
+    thread_local! {
+        static MAC: bool = web_sys::window()
+            .and_then(|w| w.navigator().user_agent().ok())
+            .is_some_and(|agent| agent.contains("Mac OS X"));
+    }
+    MAC.with(|mac| *mac)
+}
+
+/// The folder a file is in, whichever kind of computer the path came from.
+pub fn folder_of(path: &str) -> String {
+    path.rsplit_once(['\\', '/'])
+        .map_or(path.to_owned(), |(dir, _)| dir.to_owned())
+}
+
 pub fn file_name(path: &str) -> String {
     path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned()
 }

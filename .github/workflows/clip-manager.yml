@@ -1,4 +1,4 @@
-name: Clipdeck Windows installer
+name: Clipdeck Windows installer and Mac app
 on:
   workflow_dispatch:
   # One build per change. It runs on main, so each build can reuse the last one's cache.
@@ -37,9 +37,55 @@ jobs:
           path: clip-manager/release/*.exe
           if-no-files-found: error
 
+  # The same app for Macs: Apple Silicon and Intel. Each makes a disk image to install from
+  # and a packed app that installed Macs update to.
+  macos:
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        arch: [arm64, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the tested Rust toolchain
+        run: |
+          rustup toolchain install 1.93.1 --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown,aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default 1.93.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: clip-manager
+          key: ${{ matrix.arch }}
+      - name: Install pinned Trunk binary
+        run: |
+          archive="$RUNNER_TEMP/trunk.tar.gz"
+          curl -fsSL -o "$archive" https://github.com/trunk-rs/trunk/releases/download/v0.21.14/trunk-aarch64-apple-darwin.tar.gz
+          echo "764e299dd50d89442a4e96a236349f57961984b701e74d3dbdb39cd1c9f5101e  $archive" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/clip-tools"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/clip-tools"
+          echo "$RUNNER_TEMP/clip-tools" >> "$GITHUB_PATH"
+      - name: Install tools that build FFmpeg
+        run: brew install nasm yasm meson ninja
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/clipdeck-media
+          key: clipdeck-media-${{ matrix.arch }}-${{ hashFiles('clip-manager/prepare-media.sh') }}
+      - run: npm install -g @tauri-apps/cli@2
+      - name: Build and test
+        env:
+          TAURI: tauri
+          CLIPDECK_MEDIA_CACHE: ${{ runner.temp }}/clipdeck-media
+        run: ./clip-manager/build-mac.sh ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Clipdeck-Mac-${{ matrix.arch }}
+          path: |
+            clip-manager/release/*.dmg
+            clip-manager/release/*.app.tar.gz
+          if-no-files-found: error
+
   # A version number that has no release yet publishes this build as the one apps update to.
+  # Installed Windows apps look for the installer by its exact name, so it never changes.
   release:
-    needs: windows
+    needs: [windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -49,6 +95,11 @@ jobs:
         with:
           name: Clipdeck-Windows
           path: out
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Clipdeck-Mac-*
+          path: out
+          merge-multiple: true
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,6 +110,8 @@ jobs:
             exit 0
           fi
           gh release create "v$version" out/Clipdeck_"$version"_x64-setup.exe \
+            out/Clipdeck_"$version"_aarch64.dmg out/Clipdeck_"$version"_aarch64.app.tar.gz \
+            out/Clipdeck_"$version"_x64.dmg out/Clipdeck_"$version"_x64.app.tar.gz \
             --target "$GITHUB_SHA" \
             --title "Clipdeck $version" \
             --notes-file clip-manager/RELEASE-NOTES.md

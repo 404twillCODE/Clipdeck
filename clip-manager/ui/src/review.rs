@@ -289,6 +289,7 @@ pub fn Review(state: State) -> impl IntoView {
         if state.searching.get_untracked()
             || state.open.with_untracked(Option::is_some)
             || e.ctrl_key()
+            || (crate::util::mac() && e.meta_key())
             || e.alt_key()
             || e.repeat()
         {

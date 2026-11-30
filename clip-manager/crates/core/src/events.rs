@@ -102,9 +102,95 @@ const NOT_GAMES: &[&str] = &[
     "radeonsoftware",
     "gamebar",
 ];
+/// The same on a Mac, by the names of the programs inside each app.
+#[cfg(target_os = "macos")]
+const NOT_GAMES_MAC: &[&str] = &[
+    // This app and recording tools.
+    "obs",
+    "streamlabs",
+    "streamlabs desktop",
+    // macOS itself.
+    "finder",
+    "dock",
+    "loginwindow",
+    "systemuiserver",
+    "controlcenter",
+    "notificationcenter",
+    "spotlight",
+    "windowserver",
+    "screencaptureui",
+    "screenshot",
+    "coreservicesuihelper",
+    "securityagent",
+    "usernotificationcenter",
+    "system settings",
+    "system preferences",
+    "activity monitor",
+    "app store",
+    "terminal",
+    "iterm2",
+    "warp",
+    "ghostty",
+    "textedit",
+    "preview",
+    "quicktime player",
+    "messages",
+    "mail",
+    "facetime",
+    "music",
+    "tv",
+    "podcasts",
+    "photos",
+    "notes",
+    "reminders",
+    "calendar",
+    // Chat, browsers and media.
+    "safari",
+    "google chrome",
+    "brave browser",
+    "microsoft edge",
+    "arc",
+    "zoom.us",
+    "microsoft teams",
+    "iina",
+    "chatgpt",
+    "xcode",
+    "electron",
+    "cursor",
+    "1password",
+    "raycast",
+    "alfred",
+    // Game stores and launchers.
+    "steam_osx",
+    "steam helper",
+    "battle.net",
+    "ea",
+    "ubisoft connect",
+    "gog galaxy",
+    "crossover",
+];
 pub fn is_game(name: &str) -> bool {
-    !name.is_empty() && !NOT_GAMES.contains(&name.to_lowercase().as_str())
+    let lower = name.to_lowercase();
+    #[cfg(target_os = "macos")]
+    if NOT_GAMES_MAC.contains(&lower.as_str()) {
+        return false;
+    }
+    !name.is_empty() && !NOT_GAMES.contains(&lower.as_str())
 }
+/// The app in front and its program file.
+#[cfg(target_os = "macos")]
+pub fn foreground_executable_and_process() -> Option<(u32, PathBuf)> {
+    use objc2_app_kit::NSWorkspace;
+    objc2::rc::autoreleasepool(|_| {
+        let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+        let pid = app.processIdentifier();
+        if pid <= 0 || pid as u32 == std::process::id() {
+            return None;
+        }
+        Some((pid as u32, crate::macos::process_path(pid as u32)?))
+    })
+}
+#[cfg(windows)]
 pub fn foreground_executable_and_process() -> Option<(u32, PathBuf)> {
     use windows_sys::Win32::{
         Foundation::CloseHandle,

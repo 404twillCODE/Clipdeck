@@ -1,6 +1,6 @@
 [package]
 name="clipdeck"
-version="1.0.2"
+version="1.0.3"
 edition="2021"
 build="build.rs"
 [build-dependencies]
@@ -21,13 +21,9 @@ serde= {version="1",features= ["derive"] }
 futures-util="0.3"
 obws= {version="0.15",features= ["events"] }
 chrono="0.4"
-trash="5"
-windows-sys= {version="0.61",features= ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Storage_FileSystem", "Win32_Foundation"] }
 base64="0.22"
 tokio= {version="1",features= ["sync"] }
 tauri-plugin-notification="2"
-winreg="0.55"
-clipboard-win="5"
 
 clip-obs= {path="../crates/obs"}
 rfd="0.15"
@@ -38,3 +34,15 @@ image= {version="0.25",default-features=false,features= ["png"] }
 blake3="1"
 ureq="2"
 sha2="0.10"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys= {version="0.61",features= ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Storage_FileSystem", "Win32_Foundation"] }
+winreg="0.55"
+clipboard-win="5"
+trash="5"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-plugin-global-shortcut="2"
+objc2="0.6"
+objc2-foundation= {version="0.3",features= ["NSString", "NSURL", "NSArray", "NSFileManager", "NSError", "NSUserDefaults", "NSDictionary", "NSData", "NSGeometry"] }
+objc2-app-kit= {version="0.3",features= ["NSPasteboard", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep"] }

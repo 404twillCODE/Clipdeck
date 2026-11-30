@@ -1,6 +1,8 @@
 use super::*;
 use base64::Engine;
+#[cfg(windows)]
 use std::os::windows::ffi::OsStrExt;
+#[cfg(windows)]
 use windows_sys::Win32::{
     Graphics::Gdi::*,
     UI::{
@@ -20,28 +22,40 @@ pub fn remember(data: &Path, game: &str) {
     let Some(exe) = clip_core::games::program_of(game) else {
         return;
     };
-    let wide: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
-    unsafe {
-        let mut icon = std::ptr::null_mut();
-        if ExtractIconExW(wide.as_ptr(), 0, &mut icon, std::ptr::null_mut(), 1) != 1
-            || icon.is_null()
-        {
-            return;
+    // The app's own icon, as Finder shows it.
+    #[cfg(target_os = "macos")]
+    if let Some(img) = mac::icon(&exe) {
+        if let Some(parent) = file.parent() {
+            let _ = fs::create_dir_all(parent);
         }
-        let mut info: ICONINFO = std::mem::zeroed();
-        if GetIconInfo(icon, &mut info) != 0 {
-            if let Some(img) = bitmap(info.hbmColor) {
-                if let Some(parent) = file.parent() {
-                    let _ = fs::create_dir_all(parent);
-                }
-                let _ = img.save(&file);
+        let _ = img.save(&file);
+    }
+    #[cfg(windows)]
+    {
+        let wide: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
+        unsafe {
+            let mut icon = std::ptr::null_mut();
+            if ExtractIconExW(wide.as_ptr(), 0, &mut icon, std::ptr::null_mut(), 1) != 1
+                || icon.is_null()
+            {
+                return;
             }
-            DeleteObject(info.hbmColor);
-            DeleteObject(info.hbmMask);
+            let mut info: ICONINFO = std::mem::zeroed();
+            if GetIconInfo(icon, &mut info) != 0 {
+                if let Some(img) = bitmap(info.hbmColor) {
+                    if let Some(parent) = file.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    let _ = img.save(&file);
+                }
+                DeleteObject(info.hbmColor);
+                DeleteObject(info.hbmMask);
+            }
+            DestroyIcon(icon);
         }
-        DestroyIcon(icon);
     }
 }
+#[cfg(windows)]
 unsafe fn bitmap(handle: HBITMAP) -> Option<image::RgbaImage> {
     let mut bm: BITMAP = std::mem::zeroed();
     if handle.is_null()

@@ -1,6 +1,6 @@
 use super::*;
 use base64::Engine;
-use std::os::windows::process::CommandExt;
+use clip_media::Quiet;
 use std::time::UNIX_EPOCH;
 use tauri::AppHandle;
 static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
@@ -18,7 +18,8 @@ pub async fn thumbnail(
         .path()
         .resource_dir()
         .map_err(|e| e.to_string())?
-        .join("media/ffmpeg.exe");
+        .join("media")
+        .join(clip_media::program("ffmpeg"));
     tauri::async_runtime::spawn_blocking(move || -> Result<String> {
         let m = p.metadata()?;
         let changed = m.modified()?.duration_since(UNIX_EPOCH)?.as_nanos();
@@ -29,7 +30,7 @@ pub async fn thumbnail(
         if !path.exists() {
             let _open = analyze::reading();
             let result = std::process::Command::new(ffmpeg)
-                .creation_flags(0x08000000)
+                .quiet()
                 .args([
                     "-v",
                     "error",
