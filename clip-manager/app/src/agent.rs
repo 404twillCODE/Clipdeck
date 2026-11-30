@@ -1,5 +1,5 @@
-//! On the gaming PC: pairs with the streaming PC, reports the game in front and asks for
-//! replays with Alt+Shift+F10.
+//! On a viewing computer: connects to the library computer, reports the game in front and
+//! asks for replays with Alt+Shift+F10.
 use super::*;
 use std::{
     net::{SocketAddr, TcpStream},
@@ -98,9 +98,9 @@ fn observe() {
     }
 }
 
-/// The address saved after pairing, or typed by hand. Notepad may add a byte order mark.
+/// The address saved after connecting, or typed by hand. Notepad may add a byte order mark.
 pub fn saved_address(data: &Path) -> Option<std::net::Ipv4Addr> {
-    let text = fs::read_to_string(data.join("streaming-pc.txt")).ok()?;
+    let text = fs::read_to_string(data.join("peer").join("library-address.txt")).ok()?;
     text.trim_start_matches('\u{feff}').trim().parse().ok()
 }
 
@@ -112,7 +112,7 @@ fn connect(data: &Path) -> Result<clip_peer::Channel> {
         peers.extend(clip_peer::discover(interface.ip)?);
     }
     if let Some(ip) = saved_address(data) {
-        peers.insert(0, (ip, "Streaming PC".into()));
+        peers.insert(0, (ip, "the other computer".into()));
     }
     for (ip, name) in peers {
         if !interfaces.iter().any(|i| i.contains(ip)) {
@@ -122,20 +122,21 @@ fn connect(data: &Path) -> Result<clip_peer::Channel> {
         let Ok(socket) = TcpStream::connect_timeout(&address, Duration::from_secs(3)) else {
             continue;
         };
-        let chan = clip_peer::pair(socket, data, true, |code| {
+        let chan = clip_peer::pair(socket, &data.join("peer"), true, |code| {
             rfd::MessageDialog::new()
-                .set_title("Pair streaming PC")
-                .set_description(format!("Does {name} show this code?\n\n{code}"))
+                .set_title("Connect to your clips")
+                .set_description(format!("Found {name}.\n\nDoes it show this code: {code}?"))
                 .set_buttons(rfd::MessageButtons::YesNo)
                 .show()
                 == rfd::MessageDialogResult::Yes
         })?;
-        fs::write(data.join("streaming-pc.txt"), ip.to_string())?;
+        fs::write(
+            data.join("peer").join("library-address.txt"),
+            ip.to_string(),
+        )?;
         return Ok(chan);
     }
-    anyhow::bail!(
-        "Waiting for the streaming PC. On it, choose Settings > Companion > Find gaming PC."
-    )
+    anyhow::bail!("Looking for the computer with your clips. Keep Clipdeck open there.")
 }
 
 fn relay(app: tauri::AppHandle, rx: Receiver<Action>) {
@@ -143,7 +144,9 @@ fn relay(app: tauri::AppHandle, rx: Receiver<Action>) {
     loop {
         let result = (|| -> Result<()> {
             let mut chan = connect(&data)?;
-            desktop::record(&data, "Connected to the streaming PC");
+            desktop::record(&data, "Connected to the computer with your clips");
+            chan.write(format!("hello:{}", remote::about()).as_bytes())?;
+            chan.read()?;
             let mut payload = format!(
                 "game:{}",
                 clip_core::events::foreground_game().unwrap_or_default()

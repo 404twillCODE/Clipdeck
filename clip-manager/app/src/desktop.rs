@@ -40,13 +40,14 @@ pub fn tray(app: &tauri::App) -> tauri::Result<()> {
         .icon(tray_icon("paused").unwrap_or_else(|| app.default_window_icon().unwrap().clone()))
         .tooltip("Clipdeck")
         .menu(&menu)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                }
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let tauri::tray::TrayIconEvent::DoubleClick { .. } = event {
+                show_window(tray.app_handle());
             }
+        })
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => show_window(app),
             "pause" => {
                 super::stop(app.clone(), app.state::<Session>());
             }
@@ -84,8 +85,8 @@ pub fn window_fullscreen(app: AppHandle, on: bool) -> Result<(), String> {
         None => Ok(()),
     }
 }
-/// The gaming PC's tray: open the library, save a replay or quit.
-pub fn remote_tray(app: &tauri::App) -> tauri::Result<()> {
+/// A viewing computer's tray: open the library, save a replay or quit.
+pub fn remote_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = MenuBuilder::new(app)
         .text("open", "Open library")
         .text("replay", "Save replay (Alt+Shift+F10)")
@@ -94,7 +95,7 @@ pub fn remote_tray(app: &tauri::App) -> tauri::Result<()> {
         .build()?;
     tauri::tray::TrayIconBuilder::with_id("main")
         .icon(tray_icon("ready").unwrap_or_else(|| app.default_window_icon().unwrap().clone()))
-        .tooltip("Clipdeck Companion")
+        .tooltip("Clipdeck")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
@@ -285,23 +286,14 @@ mod packaging_tests {
     }
     #[test]
     fn installer_choices_match_the_desktop_defaults() {
-        let main = include_str!("../windows/installer-hooks.nsh");
-        for option in ["MB_DEFBUTTON2", "profile=private", "remoteip=LocalSubnet"] {
-            assert!(main.contains(option));
+        let hooks = include_str!("../windows/installer-hooks.nsh");
+        for option in [
+            "MB_DEFBUTTON2",
+            "profile=private",
+            "remoteip=LocalSubnet",
+            "SpliceWren Companion",
+        ] {
+            assert!(hooks.contains(option), "{option}");
         }
-        let companion = include_str!("../windows/companion-hooks.nsh");
-        for option in ["--autostart", "taskkill.exe", "NSIS_HOOK_POSTUNINSTALL"] {
-            assert!(companion.contains(option));
-        }
-        let config: serde_json::Value =
-            serde_json::from_str(include_str!("../tauri.companion.conf.json")).unwrap();
-        assert!(config["identifier"]
-            .as_str()
-            .unwrap()
-            .ends_with(".companion"));
-        assert_eq!(
-            config["bundle"]["windows"]["nsis"]["installMode"],
-            "currentUser"
-        );
     }
 }

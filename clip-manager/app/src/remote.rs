@@ -1,5 +1,5 @@
-//! The gaming PC's side of remote viewing. The same screens as the streaming PC, with
-//! each command carried to it. Files come across only when they are watched or needed here.
+//! A computer that watches another's library. The same screens, with each command
+//! carried across. Files come over only when they are watched or needed here.
 use super::*;
 use serde_json::{json, Value};
 use std::{
@@ -15,6 +15,19 @@ use tauri::{
 };
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// What the library computer said about itself when it was last reached.
+static LIBRARY: Mutex<Option<Library>> = Mutex::new(None);
+
+#[derive(Clone, Default, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct Library {
+    pub version: String,
+    pub commands: Vec<String>,
+}
+
+pub fn library() -> Option<Library> {
+    LIBRARY.lock().unwrap().clone()
+}
 static POOL: Mutex<Vec<(clip_peer::Channel, Instant)>> = Mutex::new(Vec::new());
 const MEDIA: &str = "http://clipdeck.localhost/";
 
@@ -28,11 +41,13 @@ fn test_address() -> Option<SocketAddr> {
     std::env::var("CLIPDECK_TEST_REMOTE").ok()?.parse().ok()
 }
 
-/// The companion build is this app under its own identifier.
-pub fn detect(app: &tauri::App) -> bool {
-    let remote = test_address().is_some() || app.config().identifier.ends_with(".companion");
-    ACTIVE.store(remote, Ordering::Relaxed);
-    remote
+/// Whether this computer watches another one. Decided at start, or at first launch.
+pub fn set_active(on: bool) {
+    ACTIVE.store(on, Ordering::Relaxed);
+}
+
+pub fn testing() -> bool {
+    test_address().is_some()
 }
 
 pub fn begin(app: &AppHandle) {
@@ -43,10 +58,18 @@ pub fn begin(app: &AppHandle) {
     thread::spawn(move || watch_for_changes(app));
 }
 
+static REACHED: AtomicBool = AtomicBool::new(false);
+/// Whether the last look at the library computer got an answer.
+pub fn reachable() -> bool {
+    REACHED.load(Ordering::Relaxed)
+}
+
 fn watch_for_changes(app: AppHandle) {
     let mut seen = String::new();
     loop {
-        let now = call(&app, "version", json!({}))
+        let answer = call(&app, "version", json!({}));
+        REACHED.store(answer.is_ok(), Ordering::Relaxed);
+        let now = answer
             .ok()
             .and_then(|v| v.as_str().map(str::to_owned))
             .unwrap_or_default();
@@ -65,28 +88,31 @@ fn connect(app: &AppHandle) -> Result<clip_peer::Channel> {
         Some(address) => address,
         None => {
             let ip = agent::saved_address(&data).context(
-                "Not paired yet. On the streaming PC choose Settings > Companion > Find gaming PC.",
+                "Not connected yet. Keep Clipdeck open on the computer that has your clips.",
             )?;
             let interfaces = peer::private_interfaces()?;
             ensure!(!interfaces.is_empty(), agent::PUBLIC_NETWORK);
             ensure!(
                 interfaces.iter().any(|i| i.contains(ip)),
-                "The streaming PC is not on this network"
+                "The computer with your clips is not on this network"
             );
             SocketAddr::from((ip, clip_peer::PORT))
         }
     };
     let socket = TcpStream::connect_timeout(&address, Duration::from_secs(4))
-        .context("The streaming PC is not answering. Is Clipdeck open there?")?;
+        .context("The computer with your clips is not answering. Is Clipdeck open there?")?;
     // Pairing happens once, in the background; this connection never asks.
-    let mut chan = clip_peer::pair(socket, &data, true, |_| test.is_some())?;
-    chan.write(share::HELLO.as_bytes())?;
-    ensure!(
-        chan.read()? == b"ok",
-        "Update Clipdeck on both PCs to the same version"
-    );
+    let mut chan = clip_peer::pair(socket, &data.join("peer"), true, |_| test.is_some())?;
+    chan.write(format!("{}{}", share::HELLO, about()).as_bytes())?;
+    // Any version is accepted; its list of commands says what it can do.
+    *LIBRARY.lock().unwrap() = Some(serde_json::from_slice(&chan.read()?).unwrap_or_default());
     chan.set_read_timeout(Duration::from_secs(60))?;
     Ok(chan)
+}
+
+/// What this computer says about itself.
+pub fn about() -> Value {
+    json!({"name": clip_peer::local_name(), "version": env!("CARGO_PKG_VERSION")})
 }
 
 /// Limits how many requests are in flight, so a screen of thumbnails does not open
@@ -169,6 +195,11 @@ pub fn call(app: &AppHandle, command: &str, args: Value) -> Result<Value, String
     // A change is only ever sent on a new connection, so a stale one cannot half-send it.
     let (reply, _) = attempt(!repeatable).map_err(|e| format!("{e:#}"))?;
     match reply.get("err").and_then(Value::as_str) {
+        // A newer app here, an older one there: say what to do about it.
+        _ if reply["code"] == share::UNSUPPORTED => Err(share::unsupported()["err"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()),
         Some(error) => Err(error.to_owned()),
         None => Ok(reply["ok"].clone()),
     }
@@ -371,13 +402,13 @@ fn drag(app: &AppHandle, id: i64) -> Result<Value, String> {
 fn health(app: &AppHandle) -> Value {
     match call(app, "health", json!({})) {
         Ok(Value::Array(mut parts)) if parts.len() == 4 => {
-            parts[2] = json!("Stream PC connected");
+            parts[2] = json!("Connected");
             Value::Array(parts)
         }
         _ => json!([
-            "Stream PC watcher unknown",
+            "Watcher unknown",
             "OBS unknown",
-            "Stream PC not connected",
+            "Not connected",
             "No recent clip"
         ]),
     }
@@ -387,10 +418,9 @@ fn run(app: &AppHandle, command: &str, args: Value) -> Result<Value, String> {
     let id = args["id"].as_i64().unwrap_or_default();
     let url = |group: &str, number: i64, ext: &str| format!("{MEDIA}{group}/{number}.{ext}");
     match command {
-        "app_mode" => Ok(json!("remote")),
         "preferences" => Ok(preferences::current(
             &app.state::<Session>().data,
-            "Clipdeck Companion",
+            "Clipdeck",
         )),
         // A configured library, so the first-run assistant stays closed here.
         "configuration" => Ok(json!({"source": "", "library": "remote", "options": null})),
@@ -417,11 +447,8 @@ fn run(app: &AppHandle, command: &str, args: Value) -> Result<Value, String> {
             _ => call(app, command, args),
         },
         "drag_clip" => drag(app, id),
-        "startup" => desktop::startup_as(
-            "Clipdeck Companion",
-            args["enable"].as_bool().unwrap_or(false),
-        )
-        .map(Value::from),
+        "startup" => desktop::startup_as("Clipdeck", args["enable"].as_bool().unwrap_or(false))
+            .map(Value::from),
         "network_settings" => desktop::network_settings().map(|_| Value::Null),
         "window_fullscreen" => {
             desktop::window_fullscreen(app.clone(), args["on"].as_bool().unwrap_or(false))
@@ -430,7 +457,7 @@ fn run(app: &AppHandle, command: &str, args: Value) -> Result<Value, String> {
         "browse" | "categories" | "thumbnail" | "favorite" | "frame_interval" | "export_clip"
         | "export_status" | "game_icon" | "undo" | "index_library" | "overview" | "recent"
         | "logs" | "replay" | "crop_detect" | "filmstrip" => call(app, command, args),
-        _ => Err("Do this on the streaming PC".into()),
+        _ => Err("Do this on the computer that keeps your clips".into()),
     }
 }
 

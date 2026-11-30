@@ -135,6 +135,8 @@ fn send(s: &mut TcpStream, data: &[u8]) -> Result<()> {
 pub struct Channel {
     socket: TcpStream,
     noise: TransportState,
+    /// The other computer's public key, as hex. It names that computer for good.
+    pub remote: String,
 }
 impl Channel {
     pub fn write(&mut self, data: &[u8]) -> Result<()> {
@@ -183,6 +185,20 @@ impl Channel {
         Ok(self.socket.set_read_timeout(Some(timeout))?)
     }
 }
+/// One file per trusted computer, named by its key.
+pub const TRUSTED: &str = "trusted";
+
+/// Early versions trusted a single computer. Carry that pairing into the set, once.
+pub fn adopt_single_pairing(dir: &Path) -> Result<()> {
+    if dir.join(TRUSTED).exists() {
+        return Ok(());
+    }
+    let Ok(old) = fs::read(dir.join("trusted.peer")) else {
+        return Ok(());
+    };
+    let name: String = old.iter().map(|b| format!("{b:02x}")).collect();
+    persist(&dir.join(TRUSTED), &name, b"{}")
+}
 pub fn pair(
     mut socket: TcpStream,
     dir: &Path,
@@ -220,25 +236,37 @@ pub fn pair(
         .to_vec();
     let hash = state.get_handshake_hash();
     let code = u32::from_be_bytes(hash[..4].try_into()?) % 1_000_000;
-    let trusted = dir.join("trusted.peer");
-    let known = match fs::read(&trusted) {
-        Ok(old) => {
-            ensure!(old == remote, "The peer identity changed");
-            true
+    let name: String = remote.iter().map(|b| format!("{b:02x}")).collect();
+    // A computer that connects (initiator) belongs to one other computer. A computer
+    // that is connected to (responder) may be trusted by any number of them.
+    let known = if initiator {
+        match fs::read(dir.join("trusted.peer")) {
+            Ok(old) => {
+                ensure!(old == remote, "The peer identity changed");
+                true
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => return Err(e.into()),
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-        Err(e) => return Err(e.into()),
+    } else {
+        adopt_single_pairing(dir)?;
+        dir.join(TRUSTED).join(&name).is_file()
     };
     let mut chan = Channel {
         socket,
         noise: state.into_transport_mode()?,
+        remote: name.clone(),
     };
     ensure!(known || approve(&format!("{code:06}")), "Pairing declined");
     chan.set_read_timeout(Duration::from_secs(120))?;
     chan.write(b"approved")?;
     ensure!(chan.read()? == b"approved", "Peer did not approve");
     if !known {
-        persist(dir, "trusted.peer", &remote)?;
+        if initiator {
+            persist(dir, "trusted.peer", &remote)?;
+        } else {
+            persist(&dir.join(TRUSTED), &name, b"{}")?;
+        }
     }
     chan.socket
         .set_read_timeout(Some(Duration::from_secs(75)))?;

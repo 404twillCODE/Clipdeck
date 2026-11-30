@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "The app draws its own title bar, which has to move and maximize the window.",
+  "windows": ["main"],
+  "permissions": ["core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize"]
+}

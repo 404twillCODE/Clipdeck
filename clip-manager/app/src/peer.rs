@@ -7,34 +7,102 @@ use std::{
 pub struct Service {
     active: AtomicBool,
     message: Mutex<String>,
-    peers: Mutex<HashMap<IpAddr, (String, std::time::Instant)>>,
+    /// Computers connected for game reports, by connection number.
+    live: Mutex<HashMap<u64, Live>>,
     pub game: Mutex<String>,
+}
+struct Live {
+    key: String,
+    game: String,
+}
+/// What is remembered about each trusted computer.
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+#[serde(default)]
+pub struct Computer {
+    pub key: String,
+    pub name: String,
+    pub version: String,
+    pub seen: i64,
+    pub online: bool,
+}
+fn trusted(data: &Path) -> PathBuf {
+    data.join("peer").join(clip_peer::TRUSTED)
+}
+/// Records what a connected computer said about itself.
+fn remember(data: &Path, key: &str, about: &str) {
+    let path = trusted(data).join(key);
+    let mut known: Computer = fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let said: Computer = serde_json::from_str(about).unwrap_or_default();
+    let clean = |text: &str| text.chars().filter(|c| !c.is_control()).take(64).collect();
+    if !said.name.is_empty() {
+        known.name = clean(&said.name);
+    }
+    if !said.version.is_empty() {
+        known.version = clean(&said.version);
+    }
+    known.key = key.to_owned();
+    known.seen = chrono::Utc::now().timestamp();
+    // A computer removed meanwhile must stay removed.
+    if path.is_file() {
+        if let Ok(bytes) = serde_json::to_vec(&known) {
+            let _ = fs::write(path, bytes);
+        }
+    }
+}
+pub fn trusted_computers(app: &tauri::AppHandle) -> Vec<Computer> {
+    let state = app.state::<Session>();
+    let _ = clip_peer::adopt_single_pairing(&state.data.join("peer"));
+    let live: Vec<String> = state
+        .peer
+        .live
+        .lock()
+        .unwrap()
+        .values()
+        .map(|l| l.key.clone())
+        .collect();
+    let now = chrono::Utc::now().timestamp();
+    let mut found: Vec<Computer> = fs::read_dir(trusted(&state.data))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let key = entry.file_name().into_string().ok()?;
+            let mut computer: Computer = fs::read(entry.path())
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or_default();
+            computer.online = live.contains(&key) || now - computer.seen < 90;
+            computer.key = key;
+            Some(computer)
+        })
+        .collect();
+    found.sort_by(|a, b| b.online.cmp(&a.online).then(a.name.cmp(&b.name)));
+    found
+}
+/// Stops trusting a computer. It has to be confirmed again to come back.
+pub fn forget(data: &Path, key: &str) -> Result<()> {
+    ensure!(
+        !key.is_empty() && key.chars().all(|c| c.is_ascii_hexdigit()),
+        "Unknown computer"
+    );
+    fs::remove_file(trusted(data).join(key))?;
+    // An earlier single pairing would otherwise be adopted again.
+    let _ = fs::remove_file(data.join("peer").join("trusted.peer"));
+    fs::create_dir_all(trusted(data))?;
+    Ok(())
 }
 #[tauri::command]
 pub fn status(app: tauri::AppHandle) -> String {
     let state = app.state::<Session>();
     let text = state.peer.message.lock().unwrap().clone();
     if text.is_empty() {
-        "Companion offline".into()
+        "Not sharing".into()
     } else {
         text
     }
-}
-#[tauri::command]
-pub fn devices(app: tauri::AppHandle) -> String {
-    let state = app.state::<Session>();
-    let peers = state.peer.peers.lock().unwrap();
-    let mut rows = vec![status(app.clone())];
-    for (ip, (name, seen)) in peers
-        .iter()
-        .filter(|(_, (_, t))| t.elapsed() < Duration::from_secs(180))
-    {
-        rows.push(format!(
-            "{name} ({ip}), seen {}s ago",
-            seen.elapsed().as_secs()
-        ));
-    }
-    rows.join("\n")
 }
 fn message(app: &tauri::AppHandle, text: String) {
     let state = app.state::<Session>();
@@ -64,7 +132,7 @@ pub fn enable(app: tauri::AppHandle) -> String {
                     None => listen(&handle),
                 };
                 if let Err(e) = result {
-                    message(&handle, format!("Companion: {e:#}"));
+                    message(&handle, format!("Sharing: {e:#}"));
                 }
                 thread::sleep(Duration::from_secs(10));
             }
@@ -79,17 +147,17 @@ fn loopback_test_port() -> Option<u16> {
 }
 fn listen_loopback(app: &tauri::AppHandle, port: u16) -> Result<()> {
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))?;
-    message(app, "Waiting for companion on this PC".into());
+    message(app, "Ready for other computers".into());
     loop {
         let (socket, _) = listener.accept()?;
-        handle_connection(app, socket, "Waiting for companion on this PC");
+        handle_connection(app, socket);
     }
 }
 /// Each connection runs on its own thread: one for game reports, more for browsing.
-fn handle_connection(app: &tauri::AppHandle, socket: TcpStream, waiting: &str) {
-    // One game link and a few browsing connections is all a paired PC needs.
+fn handle_connection(app: &tauri::AppHandle, socket: TcpStream) {
+    // Each computer uses one game link and a few browsing connections.
     static OPEN: AtomicUsize = AtomicUsize::new(0);
-    if OPEN.fetch_add(1, Ordering::AcqRel) >= 12 {
+    if OPEN.fetch_add(1, Ordering::AcqRel) >= 96 {
         OPEN.fetch_sub(1, Ordering::AcqRel);
         return;
     }
@@ -101,11 +169,10 @@ fn handle_connection(app: &tauri::AppHandle, socket: TcpStream, waiting: &str) {
     }
     let slot = Slot;
     let app = app.clone();
-    let waiting = waiting.to_owned();
     thread::spawn(move || {
         let _slot = slot;
         let addr = socket.peer_addr().ok();
-        if let Err(e) = session(&app, socket, &waiting) {
+        if let Err(e) = session(&app, socket) {
             let ended = e.to_string();
             // Idle browsing connections close by timing out, which is not a fault.
             if !ended.contains("os error 10060") && !ended.contains("failed to fill") {
@@ -137,21 +204,18 @@ fn listen(app: &tauri::AppHandle) -> Result<()> {
             )),
         };
     }
-    let addresses: Vec<_> = bound.iter().map(|(ip, ..)| ip.to_string()).collect();
-    let waiting = format!("Waiting for companion on {}", addresses.join(", "));
-    message(app, waiting.clone());
+    message(app, "Ready for other computers".into());
     let workers: Vec<_> = bound
         .into_iter()
         .map(|(ip, listener, udp)| {
             let app = app.clone();
-            let waiting = waiting.clone();
-            thread::spawn(move || serve(&app, ip, listener, udp, &waiting))
+            thread::spawn(move || serve(&app, ip, listener, udp))
         })
         .collect();
     for worker in workers {
         match worker.join() {
             Ok(result) => result?,
-            Err(_) => anyhow::bail!("The companion listener stopped"),
+            Err(_) => anyhow::bail!("Sharing stopped"),
         }
     }
     Ok(())
@@ -161,31 +225,20 @@ fn serve(
     ip: std::net::Ipv4Addr,
     listener: TcpListener,
     udp: UdpSocket,
-    waiting: &str,
 ) -> Result<()> {
-    let handle = app.clone();
     thread::spawn(move || {
-        let _ = clip_peer::reply(udp, |remote, name| {
-            let IpAddr::V4(remote4) = remote else {
+        // Answer anyone on this Private network who is looking; trust comes later.
+        let _ = clip_peer::reply(udp, |remote, _| {
+            let IpAddr::V4(remote) = remote else {
                 return false;
             };
-            if !clip_peer::interfaces()
-                .is_ok_and(|v| v.iter().any(|i| i.ip == ip && i.contains(remote4)))
-            {
-                return false;
-            }
-            let state = handle.state::<Session>();
-            let mut peers = state.peer.peers.lock().unwrap();
-            peers.retain(|_, (_, t)| t.elapsed() < Duration::from_secs(180));
-            if peers.len() < 64 {
-                peers.insert(remote, (name.to_owned(), std::time::Instant::now()));
-            }
-            true
+            clip_peer::interfaces()
+                .is_ok_and(|v| v.iter().any(|i| i.ip == ip && i.contains(remote)))
         });
     });
     loop {
         let (socket, _) = listener.accept()?;
-        handle_connection(app, socket, waiting);
+        handle_connection(app, socket);
     }
 }
 /// Reading Windows network profiles starts PowerShell, so remember them briefly.
@@ -201,7 +254,7 @@ pub fn private_interfaces() -> Result<Vec<clip_peer::Interface>> {
     *CACHE.lock().unwrap() = Some((std::time::Instant::now(), found.clone()));
     Ok(found)
 }
-fn session(app: &tauri::AppHandle, socket: TcpStream, waiting: &str) -> Result<()> {
+fn session(app: &tauri::AppHandle, socket: TcpStream) -> Result<()> {
     let addr = socket.local_addr()?.ip();
     let remote = socket.peer_addr()?;
     let test = loopback_test_port().is_some() && remote.ip().is_loopback();
@@ -224,36 +277,78 @@ fn session(app: &tauri::AppHandle, socket: TcpStream, waiting: &str) -> Result<(
             return false;
         };
         rfd::MessageDialog::new()
-            .set_title("Pair gaming PC")
-            .set_description(format!("Does {remote} show the same code?\n\n{code}"))
+            .set_title("Connect a computer")
+            .set_description(format!(
+                "A computer at {} wants to see your clips.\n\nIt should show this code: {code}\n\nAllow it?",
+                remote.ip()
+            ))
             .set_buttons(rfd::MessageButtons::YesNo)
             .show()
             == rfd::MessageDialogResult::Yes
     })?;
+    let key = chan.remote.clone();
+    let state = app.state::<Session>();
     let mut bytes = chan.read()?;
-    if bytes == share::HELLO.as_bytes() {
-        return share::serve(app, chan, &private);
+    if let Some(about) = std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|t| t.strip_prefix(share::HELLO))
+    {
+        remember(&state.data, &key, about);
+        // Removing a computer must also end what it already has open.
+        let file = trusted(&state.data).join(&key);
+        return share::serve(app, chan, &|| {
+            ensure!(file.is_file(), "This computer was removed");
+            private()
+        });
     }
-    message(app, format!("Companion connected: {}", remote.ip()));
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    state.peer.live.lock().unwrap().insert(
+        id,
+        Live {
+            key: key.clone(),
+            game: String::new(),
+        },
+    );
+    desktop::notify_state(app);
     // The game report connection: tidy up when it ends, however it ends.
     let result = (|| -> Result<()> {
         loop {
             private()?;
+            ensure!(
+                trusted(&state.data).join(&key).is_file(),
+                "This computer was removed"
+            );
             let command = std::str::from_utf8(&bytes)?;
+            // Anything unknown is simply acknowledged, so newer computers still work.
             if command == "save" {
-                let client = app.state::<Session>().client.lock().unwrap().clone();
+                let client = state.client.lock().unwrap().clone();
                 if let Some(c) = client {
                     tauri::async_runtime::block_on(c.replay_buffer().save())?;
                 }
             } else if let Some(game) = command.strip_prefix("game:") {
-                *app.state::<Session>().peer.game.lock().unwrap() =
-                    game.chars().filter(|c| !c.is_control()).take(128).collect();
+                let game: String = game.chars().filter(|c| !c.is_control()).take(128).collect();
+                if let Some(live) = state.peer.live.lock().unwrap().get_mut(&id) {
+                    live.game = game.clone();
+                }
+                *state.peer.game.lock().unwrap() = game;
+            } else if let Some(about) = command.strip_prefix("hello:") {
+                remember(&state.data, &key, about);
             }
             chan.write(b"ok")?;
             bytes = chan.read()?;
         }
     })();
-    app.state::<Session>().peer.game.lock().unwrap().clear();
-    message(app, waiting.to_owned());
+    let other = {
+        let mut live = state.peer.live.lock().unwrap();
+        live.remove(&id);
+        live.values()
+            .map(|l| l.game.clone())
+            .find(|game| !game.is_empty())
+            .unwrap_or_default()
+    };
+    *state.peer.game.lock().unwrap() = other;
+    remember(&state.data, &key, "{}");
+    desktop::notify_state(app);
     result
 }

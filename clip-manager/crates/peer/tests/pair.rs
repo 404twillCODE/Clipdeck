@@ -80,7 +80,7 @@ fn one_decline_leaves_both_devices_untrusted() -> Result<()> {
         assert!(clip_peer::pair(TcpStream::connect(addr)?, &b, true, |_| true).is_err());
         other.join().expect("Pairing responder panicked")
     })?;
-    assert!(!a.join("trusted.peer").exists());
+    assert!(!a.join(clip_peer::TRUSTED).exists());
     assert!(!b.join("trusted.peer").exists());
     Ok(())
 }
@@ -112,4 +112,51 @@ fn large_messages_arrive_whole() -> Result<()> {
         echo.join().expect("echo")?;
         Ok(())
     })
+}
+
+#[test]
+fn any_number_of_computers_can_be_trusted() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let server = temp.path().join("server");
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let addr = listener.local_addr()?;
+    std::thread::scope(|scope| -> Result<()> {
+        let accepting = scope.spawn(|| -> Result<Vec<bool>> {
+            let mut asked = Vec::new();
+            for _ in 0..4 {
+                let (socket, _) = listener.accept()?;
+                let mut question = false;
+                clip_peer::pair(socket, &server, false, |_| {
+                    question = true;
+                    true
+                })?;
+                asked.push(question);
+            }
+            Ok(asked)
+        });
+        // Two computers, each coming back a second time.
+        for client in ["gaming", "laptop", "gaming", "laptop"] {
+            clip_peer::pair(
+                TcpStream::connect(addr)?,
+                &temp.path().join(client),
+                true,
+                |_| true,
+            )?;
+        }
+        let asked = accepting.join().expect("server")?;
+        assert_eq!(asked, [true, true, false, false]);
+        Ok(())
+    })?;
+    assert_eq!(fs::read_dir(server.join(clip_peer::TRUSTED))?.count(), 2);
+    Ok(())
+}
+
+#[test]
+fn an_earlier_single_pairing_is_kept() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    fs::write(temp.path().join("trusted.peer"), [0xab, 0x01])?;
+    clip_peer::adopt_single_pairing(temp.path())?;
+    clip_peer::adopt_single_pairing(temp.path())?;
+    assert!(temp.path().join(clip_peer::TRUSTED).join("ab01").is_file());
+    Ok(())
 }

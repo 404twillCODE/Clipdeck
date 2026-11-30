@@ -1,6 +1,6 @@
 {
   "productName": "Clipdeck",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "identifier": "dev.404twill.clipdeck",
   "build": {
     "frontendDist": "../ui/dist"
@@ -10,9 +10,12 @@
     "windows": [
       {
         "title": "Clipdeck",
+        "decorations": false,
+        "minWidth": 940,
+        "minHeight": 600,
         "dragDropEnabled": false,
-        "width": 1080,
-        "height": 720
+        "width": 1280,
+        "height": 800
       }
     ],
     "security": {

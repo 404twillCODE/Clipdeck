@@ -1,16 +1,42 @@
-//! The streaming PC's side of remote viewing: runs a paired PC's requests against this
-//! library. Clips are only ever named by id, never by a path the other PC chooses.
+//! The library computer's side: runs a trusted computer's requests against this library.
+//! Clips are only ever named by id, never by a path the other computer chooses.
+//! PROTOCOL.md holds the rules that keep every version working with every other.
 use super::*;
 use serde_json::{json, Value};
 use std::io::{Read, Seek, SeekFrom};
 use tauri::async_runtime::block_on;
 
-/// Both PCs must speak the same version.
-pub const HELLO: &str = "api:2";
+/// Starts a browsing connection. Never changes: every version must recognise it.
+/// Details about the caller follow it as JSON, and unknown fields are ignored.
+pub const HELLO: &str = "clipdeck/1 ";
+/// Marks a request this version does not know, so the caller can hide the feature.
+pub const UNSUPPORTED: &str = "unsupported";
 /// Largest slice of a video sent for one request.
 pub const SLICE: u64 = 4 * 1024 * 1024;
 
-/// Actions a paired PC may run on a clip. Copying and revealing happen on its own side.
+/// Everything this version answers, told to each computer as it connects.
+pub const COMMANDS: [&str; 18] = [
+    "browse",
+    "thumbnail",
+    "categories",
+    "info",
+    "favorite",
+    "manage",
+    "frame_interval",
+    "track_mix",
+    "export_clip",
+    "export_status",
+    "crop_detect",
+    "filmstrip",
+    "game_icon",
+    "undo",
+    "overview",
+    "health",
+    "version",
+    "media",
+];
+
+/// Actions another computer may run on a clip. Copying and revealing happen on its own side.
 const ACTIONS: [&str; 6] = ["rename", "category", "tag", "marker", "vault", "delete"];
 
 pub fn serve(
@@ -18,7 +44,12 @@ pub fn serve(
     mut channel: clip_peer::Channel,
     still_allowed: &dyn Fn() -> Result<()>,
 ) -> Result<()> {
-    channel.write(b"ok")?;
+    let welcome = json!({
+        "clipdeck": 1,
+        "version": env!("CARGO_PKG_VERSION"),
+        "commands": COMMANDS,
+    });
+    channel.write(welcome.to_string().as_bytes())?;
     channel.set_read_timeout(Duration::from_secs(120))?;
     loop {
         let request: Value = serde_json::from_slice(&channel.receive_large(1 << 20)?)?;
@@ -52,10 +83,11 @@ pub fn serve(
         let reply = loop {
             match result.recv_timeout(Duration::from_secs(15)) {
                 Ok(Ok(value)) => break json!({"ok": value}),
+                Ok(Err(e)) if e == UNSUPPORTED => break unsupported(),
                 Ok(Err(e)) => break json!({"err": e}),
                 Err(mpsc::RecvTimeoutError::Timeout) => channel.send_large(br#"{"wait":true}"#)?,
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    break json!({"err": "The streaming PC could not finish that."})
+                    break json!({"err": "The other computer could not finish that."})
                 }
             }
         };
@@ -67,6 +99,13 @@ pub fn serve(
             desktop::library_changed(app);
         }
     }
+}
+
+pub fn unsupported() -> Value {
+    json!({
+        "err": "Update Clipdeck on the computer that keeps your clips to use this.",
+        "code": UNSUPPORTED,
+    })
 }
 
 fn dispatch(app: &tauri::AppHandle, command: &str, args: &Value) -> Result<Value, String> {
@@ -97,10 +136,10 @@ fn dispatch(app: &tauri::AppHandle, command: &str, args: &Value) -> Result<Value
         "manage" => {
             let action = text("action");
             if action == "delete" && !preferences::enabled(&state().data, "remote_delete") {
-                return Err("Deleting from the other PC is turned off on this one".into());
+                return Err("Deleting from other computers is turned off there".into());
             }
             if !ACTIONS.contains(&action.as_str()) {
-                return Err("That action is not available from another PC".into());
+                return Err(UNSUPPORTED.into());
             }
             out(block_on(actions::manage(
                 state(),
@@ -152,7 +191,7 @@ fn dispatch(app: &tauri::AppHandle, command: &str, args: &Value) -> Result<Value
         "health" => out(desktop::health(app.clone(), state())),
         "replay" => out(block_on(obs::replay(state(), flag("save")))?),
         "version" => out(version(&state().data).map_err(|e| e.to_string())?),
-        _ => Err("Do this on the streaming PC".into()),
+        _ => Err(UNSUPPORTED.into()),
     }
 }
 
@@ -196,4 +235,39 @@ pub fn read_slice(path: &Path, offset: u64, len: u64) -> Result<(u64, Vec<u8>)> 
     let mut bytes = Vec::new();
     file.take(len.min(SLICE)).read_to_end(&mut bytes)?;
     Ok((total, bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Old and new versions meet on this. Changing it strands installed copies.
+    #[test]
+    fn the_first_words_never_change() {
+        assert_eq!(HELLO, "clipdeck/1 ");
+        assert_eq!(unsupported()["code"], "unsupported");
+        // Commands may be added, never removed or renamed.
+        for command in [
+            "browse",
+            "thumbnail",
+            "categories",
+            "info",
+            "favorite",
+            "manage",
+            "frame_interval",
+            "track_mix",
+            "export_clip",
+            "export_status",
+            "crop_detect",
+            "filmstrip",
+            "game_icon",
+            "undo",
+            "overview",
+            "health",
+            "version",
+            "media",
+        ] {
+            assert!(COMMANDS.contains(&command), "{command}");
+        }
+    }
 }

@@ -1,6 +1,6 @@
 [package]
 name="clipdeck"
-version="0.1.0"
+version="1.0.0"
 edition="2021"
 build="build.rs"
 [build-dependencies]
@@ -36,3 +36,5 @@ drag="2.1.1"
 clip-peer= {path="../crates/peer"}
 image= {version="0.25",default-features=false,features= ["png"] }
 blake3="1"
+ureq="2"
+sha2="0.10"

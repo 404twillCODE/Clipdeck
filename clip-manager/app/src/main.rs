@@ -11,9 +11,12 @@ mod peer;
 mod preferences;
 mod remote;
 mod retention;
+mod role;
 mod share;
+mod shell;
 mod thumbnail;
 mod tracks;
+mod update;
 mod watch;
 use anyhow::{ensure, Context, Result};
 
@@ -67,10 +70,6 @@ fn recent(state: State<Session>) -> Result<String, String> {
     })()
     .map_err(|e| e.to_string())
 }
-#[tauri::command]
-fn app_mode() -> &'static str {
-    "local"
-}
 /// A fresh session: nothing watching, nothing connected.
 fn session(data: PathBuf) -> Session {
     Session {
@@ -96,24 +95,29 @@ fn test_data() -> Result<Option<PathBuf>> {
     );
     Ok(Some(path))
 }
-fn start_remote(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let data = match test_data()? {
-        Some(path) => path,
-        None => {
-            let path = app.path().app_local_data_dir()?;
-            clip_core::migration::migrate_companion(path.parent().context("Missing data parent")?)?;
-            path
-        }
-    };
-    fs::create_dir_all(&data)?;
-    app.manage(session(data));
-    desktop::remote_tray(app)?;
-    if std::env::args().any(|a| a == "--autostart") {
+/// Opened by Windows at sign-in: stay in the tray until asked for.
+fn started_quietly(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().any(|a| a == "--autostart") && role::chosen() {
         if let Some(window) = app.get_webview_window("main") {
             window.destroy()?;
         }
     }
-    remote::begin(app.handle());
+    Ok(())
+}
+fn start_library(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    desktop::tray(app)?;
+    if role::chosen() {
+        peer::enable(app.handle().clone());
+    }
+    let state = app.state::<Session>();
+    let cfg = clip_core::settings::load(&state.data);
+    if let (Some(src), Some(lib)) = (cfg["source"].as_str(), cfg["library"].as_str()) {
+        let opt = cfg["options"].to_string();
+        if let Ok(p) = clip_core::profile::Profile::parse(src, lib, &opt) {
+            *state.preview.lock().unwrap() = Some(p);
+            let _ = watch::start(app.handle().clone(), src.into(), lib.into(), opt, state);
+        }
+    }
     Ok(())
 }
 fn main() {
@@ -125,7 +129,14 @@ fn main() {
     }
     let local: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> =
         Box::new(tauri::generate_handler![
-            app_mode,
+            shell::app_mode,
+            shell::choose_role,
+            shell::computers,
+            shell::forget_computer,
+            shell::forget_library,
+            shell::window_action,
+            update::check_update,
+            update::install_update,
             library::categories,
             preferences::preferences,
             preferences::set_preference,
@@ -161,7 +172,6 @@ fn main() {
             edit::export_clip,
             edit::export_status,
             peer::enable,
-            peer::devices,
             peer::status,
             obs::replay,
             obs::connect_obs
@@ -172,40 +182,37 @@ fn main() {
             thread::spawn(move || responder.respond(remote::media_response(&app, request)));
         })
         .setup(|app| {
-            if remote::detect(app) {
-                return start_remote(app);
-            }
-            let data = match test_data()? {
-                Some(path) => path,
+            let (data, parent) = match test_data()? {
+                Some(path) => (path, None),
                 None => {
                     let path = app.path().app_local_data_dir()?;
-                    clip_core::migration::migrate(path.parent().context("Missing data parent")?)?;
-                    path
+                    let parent = path.parent().context("Missing data parent")?.to_owned();
+                    clip_core::migration::migrate(&parent)?;
+                    (path, Some(parent))
                 }
             };
             fs::create_dir_all(&data)?;
-            let paired = data.join("peer/trusted.peer").is_file();
-            app.manage(session(data));
-            desktop::tray(app)?;
-            if paired {
-                peer::enable(app.handle().clone());
-            }
-            {
-                let state = app.state::<Session>();
-                let cfg = clip_core::settings::load(&state.data);
-                if let (Some(src), Some(lib)) = (cfg["source"].as_str(), cfg["library"].as_str()) {
-                    let opt = cfg["options"].to_string();
-                    if let Ok(p) = clip_core::profile::Profile::parse(src, lib, &opt) {
-                        *state.preview.lock().unwrap() = Some(p);
-                        let _ =
-                            watch::start(app.handle().clone(), src.into(), lib.into(), opt, state);
-                    }
+            let role = if remote::testing() {
+                Some(role::Role::Viewer)
+            } else {
+                match &parent {
+                    Some(parent) => role::decide(&data, parent)?,
+                    None => role::load(&data),
                 }
+            };
+            if role.is_some() {
+                role::mark_chosen();
             }
-            Ok(())
+            app.manage(session(data));
+            if role == Some(role::Role::Viewer) {
+                shell::start_viewer(app.handle())?;
+            } else {
+                start_library(app)?;
+            }
+            started_quietly(app)
         })
         .invoke_handler(move |invoke| {
-            if remote::active() {
+            if remote::active() && !shell::LOCAL.contains(&invoke.message.command()) {
                 let app = invoke.message.webview_ref().app_handle().clone();
                 remote::forward(app, invoke);
                 return true;
@@ -215,9 +222,9 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Could not start Clipdeck")
         .run(|_, event| {
-            // With no window the gaming PC keeps reporting games until Quit is chosen.
+            // With no window the app keeps sorting, sharing and reporting until Quit.
             if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
-                if remote::active() && code.is_none() {
+                if role::chosen() && code.is_none() {
                     api.prevent_exit();
                 }
             }

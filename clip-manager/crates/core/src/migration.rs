@@ -15,15 +15,6 @@ pub fn migrate(parent: &Path) -> Result<()> {
     step(parent, "dev.404twill.splicewren", "dev.404twill.clipdeck")
 }
 
-/// The viewing app, which keeps its pairing here.
-pub fn migrate_companion(parent: &Path) -> Result<()> {
-    step(
-        parent,
-        "dev.404twill.splicewren.companion",
-        "dev.404twill.clipdeck.companion",
-    )
-}
-
 fn only_cache(dir: &Path) -> Result<bool> {
     for entry in fs::read_dir(dir)? {
         if entry?.file_name() != CACHE {
@@ -123,28 +114,6 @@ mod tests {
         assert!(arrived(p, "dev.404twill.clipdeck", "settings.json"));
         assert!(!p.join("dev.404twill.clipdeck.migrating").exists());
         assert!(!p.join("dev.404twill.splicewren").exists());
-        Ok(())
-    }
-
-    #[test]
-    fn keeps_the_pairing_of_the_viewing_app() -> Result<()> {
-        let temp = tempfile::tempdir()?;
-        put(
-            temp.path(),
-            "dev.404twill.splicewren.companion",
-            "trusted.peer",
-        )?;
-        fs::create_dir_all(
-            temp.path()
-                .join("dev.404twill.clipdeck.companion")
-                .join(CACHE),
-        )?;
-        migrate_companion(temp.path())?;
-        assert!(arrived(
-            temp.path(),
-            "dev.404twill.clipdeck.companion",
-            "trusted.peer"
-        ));
         Ok(())
     }
 
