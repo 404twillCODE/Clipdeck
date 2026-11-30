@@ -8,9 +8,9 @@ const features = [
   { number: "03", title: "Review. Then organize.", text: "See each file’s category and destination before you copy or move it. Existing destination videos are never overwritten.", icon: "check" },
 ];
 const faqs = [
-  { question: "Which installer do I use?", answer: "Install SpliceWren on the PC that saves recordings. For a two-PC setup, install SpliceWren Companion on the gaming PC." },
-  { question: "Where is my library stored?", answer: "Your videos stay in the folders you choose. SpliceWren keeps its local index under %LOCALAPPDATA%\\dev.404twill.splicewren." },
-  { question: "Does sorting run automatically?", answer: "SpliceWren watches your capture folders and waits for recordings to finish before importing them." },
+  { question: "Which installer do I use?", answer: "Install Clipdeck on the PC that saves recordings. For a two-PC setup, install Clipdeck Companion on the gaming PC." },
+  { question: "Where is my library stored?", answer: "Your videos stay in the folders you choose. Clipdeck keeps its local index under %LOCALAPPDATA%\\dev.404twill.clipdeck." },
+  { question: "Does sorting run automatically?", answer: "Clipdeck watches your capture folders and waits for recordings to finish before importing them." },
 ];
 
 function Mark() {
@@ -25,7 +25,7 @@ export default function HomePage() {
   return <>
     <a className="skip-link" href="#main">Skip to content</a>
     <header className="site-header"><nav className="container navigation" aria-label="Main navigation">
-      <a href="#" className="brand" aria-label="SpliceWren home"><Mark/><span>SpliceWren</span></a>
+      <a href="#" className="brand" aria-label="Clipdeck home"><Mark/><span>Clipdeck</span></a>
       <div className="nav-links"><a href="#how-it-works">How it works</a><a href="#your-rules">Your rules</a><a href="#help">Help</a></div>
       <a className="button button-small" href={`${REPOSITORY}/actions/workflows/clip-manager.yml`}><Arrow/> Windows builds</a>
     </nav></header>
@@ -39,7 +39,7 @@ export default function HomePage() {
           <div className="hero-facts"><span><span aria-hidden="true">✓</span> Windows desktop</span><span><span aria-hidden="true">✓</span> Files stay local</span><span><span aria-hidden="true">✓</span> Review before sorting</span></div>
         </div>
         <div className="hero-visual"><div className="visual-topline"><span className="micro">A LITTLE ORDER. A LOT MORE ROOM.</span><span className="visual-label">WINDOWS APP</span></div>
-          <div className="app-preview"><Image src={assetPath("media/workspace.png")} alt="SpliceWren workspace showing example recordings, their categories, and the action to organize them." width={1280} height={820} priority sizes="(max-width: 900px) 100vw, 720px"/></div>
+          <div className="app-preview"><Image src={assetPath("media/workspace.png")} alt="Clipdeck workspace showing example recordings, their categories, and the action to organize them." width={1280} height={820} priority sizes="(max-width: 900px) 100vw, 720px"/></div>
           <div className="visual-caption"><span className="caption-dot"/> Earlier Windows edition, with example recordings.<span>Made for your library.</span></div>
         </div>
       </section>
@@ -49,10 +49,10 @@ export default function HomePage() {
         <div className="setup-strip"><div><span className="micro">GUIDED SETUP, BUILT IN</span><p>Choose your folders. Pick a layout.<br/><strong>Preview your files before anything changes.</strong></p></div><div className="setup-flow"><span>01 <b>Folders</b></span><i aria-hidden="true">→</i><span>02 <b>Rules</b></span><i aria-hidden="true">→</i><span>03 <b>Review</b></span></div></div>
       </section>
       <section className="rules-section" id="your-rules"><div className="container rules-layout"><div className="rules-copy"><span className="eyebrow">YOUR FILES DON’T ALL LOOK THE SAME</span><h2>So your rules<br/>shouldn’t have to.</h2><p>Start with one category, split clips from sessions, or keep vertical and replay recordings separate.</p><p>Then choose your own keywords and destinations. The first matching rule wins.</p><a href={REPOSITORY} className="text-link">Make room for your workflow <span aria-hidden="true">↗</span></a><div className="quiet-note"><span aria-hidden="true">↳</span> Keep original names. Add date folders. Copy or move. You choose.</div></div><RulePlayground/></div></section>
-      <section className="section container" id="inside"><div className="section-heading"><div><span className="eyebrow">LESS GUESSING</span><h2>Know where each clip goes.</h2></div><p>Examples when you set up.<br/>Real destinations when you review.</p></div><div className="screenshot-grid"><figure><div className="screenshot-frame"><Image src={assetPath("media/presets.png")} alt="SpliceWren first-run setup for capture folders." width={1280} height={820} sizes="(max-width: 700px) 100vw, 600px"/></div><figcaption><strong>A starting point that makes sense.</strong><span>Choose your capture and library folders.</span></figcaption></figure><figure><div className="screenshot-frame"><Image src={assetPath("media/rule-editor.png")} alt="SpliceWren editor with a local recording and trim controls." width={1280} height={820} sizes="(max-width: 700px) 100vw, 600px"/></div><figcaption><strong>Trim a saved clip.</strong><span>Choose in and out points, then export a new file.</span></figcaption></figure></div></section>
+      <section className="section container" id="inside"><div className="section-heading"><div><span className="eyebrow">LESS GUESSING</span><h2>Know where each clip goes.</h2></div><p>Examples when you set up.<br/>Real destinations when you review.</p></div><div className="screenshot-grid"><figure><div className="screenshot-frame"><Image src={assetPath("media/presets.png")} alt="Clipdeck first-run setup for capture folders." width={1280} height={820} sizes="(max-width: 700px) 100vw, 600px"/></div><figcaption><strong>A starting point that makes sense.</strong><span>Choose your capture and library folders.</span></figcaption></figure><figure><div className="screenshot-frame"><Image src={assetPath("media/rule-editor.png")} alt="Clipdeck editor with a local recording and trim controls." width={1280} height={820} sizes="(max-width: 700px) 100vw, 600px"/></div><figcaption><strong>Trim a saved clip.</strong><span>Choose in and out points, then export a new file.</span></figcaption></figure></div></section>
       <section className="help-section container" id="help"><div><span className="eyebrow">GOOD TO KNOW</span><h2>A few answers<br/>before you start.</h2><a className="text-link" href={`${REPOSITORY}/issues`}>Have another question? <span aria-hidden="true">↗</span></a></div><div className="faq-list">{faqs.map((faq) => <details key={faq.question}><summary>{faq.question}<span aria-hidden="true">+</span></summary><p>{faq.answer}</p></details>)}</div></section>
-      <section className="download-section container" id="download"><h2>SpliceWren for Windows</h2><p>Get the Windows installers from the feature branch workflow artifacts.</p><a href={`${REPOSITORY}/actions/workflows/clip-manager.yml`}>View Windows builds</a></section>
+      <section className="download-section container" id="download"><h2>Clipdeck for Windows</h2><p>Get the Windows installers from the feature branch workflow artifacts.</p><a href={`${REPOSITORY}/actions/workflows/clip-manager.yml`}>View Windows builds</a></section>
     </main>
-    <footer className="site-footer container"><a href="#" className="brand"><Mark/><span>SpliceWren</span></a><p>A place for every recording.</p><div><a href={REPOSITORY}>Source on GitHub ↗</a><a href={`${REPOSITORY}/releases`}>Previous releases ↗</a></div></footer>
+    <footer className="site-footer container"><a href="#" className="brand"><Mark/><span>Clipdeck</span></a><p>A place for every recording.</p><div><a href={REPOSITORY}>Source on GitHub ↗</a><a href={`${REPOSITORY}/releases`}>Previous releases ↗</a></div></footer>
   </>;
 }

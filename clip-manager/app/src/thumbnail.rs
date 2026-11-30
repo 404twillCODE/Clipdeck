@@ -9,6 +9,7 @@ pub async fn thumbnail(
     app: AppHandle,
     state: State<'_, Session>,
     id: i64,
+    large: Option<bool>,
 ) -> Result<String, String> {
     let _permit = SLOTS.acquire().await.map_err(|e| e.to_string())?;
     let p = library::selected(&state, id).map_err(|e| e.to_string())?;
@@ -22,7 +23,9 @@ pub async fn thumbnail(
         let m = p.metadata()?;
         let changed = m.modified()?.duration_since(UNIX_EPOCH)?.as_nanos();
         fs::create_dir_all(&cache)?;
-        let path = cache.join(format!("{id}-{}-{changed}.jpg", m.len()));
+        // Large posters fill the home screen; small ones fill the grid.
+        let width = if large == Some(true) { 1280 } else { 320 };
+        let path = cache.join(format!("{id}-{}-{changed}-{width}.jpg", m.len()));
         if !path.exists() {
             let result = std::process::Command::new(ffmpeg)
                 .creation_flags(0x08000000)
@@ -38,7 +41,7 @@ pub async fn thumbnail(
                 .args([
                     "-an",
                     "-vf",
-                    "thumbnail=12,scale=320:-2",
+                    &format!("thumbnail=12,scale={width}:-2"),
                     "-frames:v",
                     "1",
                     "-f",

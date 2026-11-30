@@ -12,7 +12,7 @@ pub const PORT: u16 = 39741;
 /// Largest piece carried in one encrypted packet.
 const CHUNK: usize = 60_000;
 const PROTOCOL: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
-const DISCOVER: &str = "SpliceWren discovery 1 ";
+const DISCOVER: &str = "Clipdeck discovery 1 ";
 pub fn local_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".into())
 }
@@ -71,7 +71,7 @@ pub fn reply(
                 .take(63)
                 .collect();
             if found(peer.ip(), &clean) {
-                socket.send_to(format!("SpliceWren/1 {}", local_name()).as_bytes(), peer)?;
+                socket.send_to(format!("Clipdeck/1 {}", local_name()).as_bytes(), peer)?;
             }
         }
     }
@@ -94,7 +94,7 @@ pub fn discover_at(ip: Ipv4Addr, target: (Ipv4Addr, u16)) -> Result<Vec<(Ipv4Add
         if let std::net::IpAddr::V4(addr) = from.ip() {
             if let Some(name) = std::str::from_utf8(&data[..size])
                 .ok()
-                .and_then(|s| s.strip_prefix("SpliceWren/1 "))
+                .and_then(|s| s.strip_prefix("Clipdeck/1 "))
             {
                 peers.push((
                     addr,

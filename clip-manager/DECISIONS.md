@@ -15,7 +15,7 @@
 
 ## Current limits
 
-Naming review: SpliceWren, Shelflick, Cutwarren, FrameHearth, Takeburrow. Web searches found no well-known app using SpliceWren; FrameHearth already appears in video editing examples. SpliceWren connects editing with a recognizable bird silhouette.
+Name: Clipdeck, chosen by the user (earlier working names were Clip Manager and SpliceWren). An unrelated Apple app is called Clip Deck. The bird artwork (wren.svg) stays until the new logo is picked.
 
 ## Desktop refresh
 

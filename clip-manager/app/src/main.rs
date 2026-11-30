@@ -1,12 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod actions;
 mod agent;
+mod analyze;
 mod art;
 mod desktop;
 mod edit;
 mod library;
 mod obs;
 mod peer;
+mod preferences;
 mod remote;
 mod retention;
 mod share;
@@ -97,14 +99,18 @@ fn test_data() -> Result<Option<PathBuf>> {
 fn start_remote(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let data = match test_data()? {
         Some(path) => path,
-        None => app.path().app_local_data_dir()?,
+        None => {
+            let path = app.path().app_local_data_dir()?;
+            clip_core::migration::migrate_companion(path.parent().context("Missing data parent")?)?;
+            path
+        }
     };
     fs::create_dir_all(&data)?;
     app.manage(session(data));
     desktop::remote_tray(app)?;
     if std::env::args().any(|a| a == "--autostart") {
         if let Some(window) = app.get_webview_window("main") {
-            window.hide()?;
+            window.destroy()?;
         }
     }
     remote::begin(app.handle());
@@ -114,15 +120,18 @@ fn main() {
     let mut builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
     if std::env::var_os("CLIP_MANAGER_SMOKE_DATA").is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.show();
-                let _ = w.set_focus();
-            }
+            desktop::show_window(app);
         }));
     }
     let local: Box<dyn Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync> =
         Box::new(tauri::generate_handler![
             app_mode,
+            library::categories,
+            preferences::preferences,
+            preferences::set_preference,
+            analyze::crop_detect,
+            analyze::filmstrip,
+            desktop::window_fullscreen,
             watch::configuration,
             watch::preview,
             watch::test_filename,
@@ -158,18 +167,9 @@ fn main() {
             obs::connect_obs
         ]);
     builder
-        .register_asynchronous_uri_scheme_protocol("wren", |context, request, responder| {
+        .register_asynchronous_uri_scheme_protocol("clipdeck", |context, request, responder| {
             let app = context.app_handle().clone();
             thread::spawn(move || responder.respond(remote::media_response(&app, request)));
-        })
-        .on_window_event(|window, event| {
-            // On the gaming PC, closing keeps game reporting and the hotkey running.
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if remote::active() {
-                    api.prevent_close();
-                    let _ = window.hide();
-                }
-            }
         })
         .setup(|app| {
             if remote::detect(app) {
@@ -212,6 +212,14 @@ fn main() {
             }
             local(invoke)
         })
-        .run(tauri::generate_context!())
-        .expect("Could not start SpliceWren");
+        .build(tauri::generate_context!())
+        .expect("Could not start Clipdeck")
+        .run(|_, event| {
+            // With no window the gaming PC keeps reporting games until Quit is chosen.
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+                if remote::active() && code.is_none() {
+                    api.prevent_exit();
+                }
+            }
+        });
 }

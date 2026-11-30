@@ -1,9 +1,9 @@
-//! The selected clip: player, details and trimming.
+//! The selected clip, filling the window: watching, trimming and details.
 use super::*;
 use crate::gallery::{file_url, Change, Entry, Id};
 use crate::icons::Icon;
 use crate::util::{clock, day_label, duration, file_name, request, stem, tidy};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
 struct Export {
@@ -18,15 +18,52 @@ struct ExportStatus {
 }
 /// Shortest selection the trim handles allow, in seconds.
 const MIN_TRIM: f64 = 0.1;
+const SPEEDS: [&str; 5] = ["0.25", "0.5", "1", "1.5", "2"];
+
+/// Where the picture sits inside the video, leaving out black bars.
+#[derive(Clone, Copy, Deserialize)]
+struct Area {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+/// Size and position for the video element so the chosen part fits, or covers, the stage.
+fn placement(stage: (f64, f64), video: (f64, f64), area: Option<Area>, fill: bool) -> String {
+    let area = area.unwrap_or(Area {
+        x: 0.0,
+        y: 0.0,
+        w: video.0,
+        h: video.1,
+    });
+    if stage.0 <= 0.0 || stage.1 <= 0.0 || area.w <= 0.0 || area.h <= 0.0 {
+        return "width:100%;height:100%".to_owned();
+    }
+    let across = stage.0 / area.w;
+    let down = stage.1 / area.h;
+    let scale = if fill {
+        across.max(down)
+    } else {
+        across.min(down)
+    };
+    format!(
+        "width:{:.1}px;height:{:.1}px;left:{:.1}px;top:{:.1}px",
+        video.0 * scale,
+        video.1 * scale,
+        (stage.0 - area.w * scale) / 2.0 - area.x * scale,
+        (stage.1 - area.h * scale) / 2.0 - area.y * scale,
+    )
+}
 
 #[component]
 pub fn Inspector(
     current: RwSignal<Option<Entry>>,
     mode: RwSignal<&'static str>,
-    screen: ReadSignal<&'static str>,
     status: RwSignal<String>,
     refresh: Callback<()>,
     remote: ReadSignal<bool>,
+    searching: ReadSignal<bool>,
 ) -> impl IntoView {
     let id = Memo::new(move |_| current.with(|c| c.as_ref().map_or(0, |e| e.id)));
     let entry = move || current.get();
@@ -54,6 +91,75 @@ pub fn Inspector(
     let tag = RwSignal::new(String::new());
     let category = RwSignal::new(String::new());
 
+    let speed = RwSignal::new(String::from("1"));
+    let volume = RwSignal::new(1.0f64);
+    let looping = RwSignal::new(false);
+    let zoom = RwSignal::new(String::from("auto"));
+    let area = RwSignal::new(None::<Area>);
+    let natural = RwSignal::new((0.0f64, 0.0f64));
+    let room = RwSignal::new((0.0f64, 0.0f64));
+    let strip = RwSignal::new(Vec::<String>::new());
+    // Playing just the trim selection stops at its end.
+    let previewing = RwSignal::new(false);
+    let stage = NodeRef::<leptos::html::Div>::new();
+    let measure = move || {
+        if let Some(el) = stage.try_get_untracked().flatten() {
+            let size = (f64::from(el.client_width()), f64::from(el.client_height()));
+            if size.0 > 0.0 {
+                room.try_set(size);
+            }
+        }
+    };
+    // Layout changes settle a moment after the signal that caused them.
+    let remeasure = move || {
+        leptos::prelude::request_animation_frame(measure);
+        set_timeout(measure, std::time::Duration::from_millis(250));
+    };
+    Effect::new(move |_| {
+        mode.track();
+        audio.track();
+        remeasure();
+    });
+    let resized = window_event_listener(leptos::ev::resize, move |_| remeasure());
+    on_cleanup(move || resized.remove());
+    let full_changed = window_event_listener(
+        leptos::ev::Custom::new("fullscreenchange"),
+        move |_: web_sys::Event| {
+            let on = document().fullscreen_element().is_some();
+            spawn_local(async move {
+                let _ = request("window_fullscreen", serde_json::json!({ "on": on })).await;
+            });
+            remeasure();
+        },
+    );
+    on_cleanup(move || {
+        full_changed.remove();
+        if document().fullscreen_element().is_some() {
+            document().exit_fullscreen();
+        }
+        spawn_local(async move {
+            let _ = request("window_fullscreen", serde_json::json!({ "on": false })).await;
+        });
+    });
+    let asked_strip = StoredValue::new(0i64);
+    Effect::new(move |_| {
+        let chosen = id.get();
+        if mode.get() != "Editor" || asked_strip.get_value() == chosen {
+            return;
+        }
+        asked_strip.set_value(chosen);
+        spawn_local(async move {
+            let frames = request("filmstrip", Id { id: chosen }).await.and_then(|v| {
+                serde_wasm_bindgen::from_value::<Vec<String>>(v).map_err(|e| e.to_string())
+            });
+            if let Ok(frames) = frames {
+                if still_open(chosen) {
+                    strip.set(frames);
+                }
+            }
+        });
+    });
+
     // A different clip resets the player. Renaming the open clip only moves its file.
     let path = Memo::new(move |_| current.with(|c| c.as_ref().map(|e| e.path.clone())));
     Effect::new(move |_| {
@@ -69,6 +175,11 @@ pub fn Inspector(
         length.set(0.0);
         start.set(0.0);
         end.set(0.0);
+        area.set(None);
+        natural.set((0.0, 0.0));
+        strip.set(Vec::new());
+        previewing.set(false);
+        speed.set("1".into());
         spawn_local(async move {
             match request("playback", Id { id: chosen }).await {
                 Ok(v) if still_open(chosen) => {
@@ -84,14 +195,6 @@ pub fn Inspector(
             }
         });
     });
-    Effect::new(move |_| {
-        if !matches!(screen.get(), "Library" | "Editor") {
-            if let Some(v) = video.get_untracked() {
-                let _ = v.pause();
-            }
-        }
-    });
-
     let sync = move || crate::mixer::sync(audio.get_untracked().len());
     let toggle = move || {
         if let Some(v) = video.get_untracked() {
@@ -122,6 +225,37 @@ pub fn Inspector(
             status.set("Frame rate unavailable.".into());
         }
     };
+    let play_selection = move || {
+        if let Some(v) = video.get_untracked() {
+            seek(start.get_untracked());
+            previewing.set(true);
+            let _ = v.play();
+        }
+    };
+    let set_speed = move |value: String| {
+        if let (Some(v), Ok(rate)) = (video.get_untracked(), value.parse::<f64>()) {
+            v.set_playback_rate(rate);
+        }
+        speed.set(value);
+    };
+    let asked_area = StoredValue::new(0i64);
+    Effect::new(move |_| {
+        let chosen = id.get();
+        if zoom.get() == "original" || asked_area.get_value() == chosen {
+            return;
+        }
+        asked_area.set_value(chosen);
+        spawn_local(async move {
+            let found = request("crop_detect", Id { id: chosen })
+                .await
+                .and_then(|v| serde_wasm_bindgen::from_value::<Area>(v).map_err(|e| e.to_string()));
+            if let Ok(found) = found {
+                if still_open(chosen) {
+                    area.set(Some(found));
+                }
+            }
+        });
+    });
     let fullscreen = move || {
         if document().fullscreen_element().is_some() {
             document().exit_fullscreen();
@@ -137,6 +271,15 @@ pub fn Inspector(
         let floor = start.get_untracked() + MIN_TRIM;
         let top = length.get_untracked();
         end.set(value.clamp(floor.min(top), top));
+    };
+    let nudge = move |direction: f64, at_start: bool| {
+        if at_start {
+            set_start(start.get_untracked() + direction * 0.1);
+            seek(start.get_untracked());
+        } else {
+            set_end(end.get_untracked() + direction * 0.1);
+            seek(end.get_untracked());
+        }
     };
     let percent = move |value: f64| {
         if length.get() > 0.0 {
@@ -239,176 +382,494 @@ pub fn Inspector(
         });
     };
 
-    let expanded = move || mode.get() != "Details";
+    let keys = window_event_listener(leptos::ev::keydown, move |e| {
+        use wasm_bindgen::JsCast;
+        // The search box takes its keys first.
+        if searching.get_untracked() {
+            return;
+        }
+        let typing = e
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(|el| matches!(el.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA"));
+        if e.key() == "Escape" {
+            if document().fullscreen_element().is_some() {
+                document().exit_fullscreen();
+            } else if typing {
+                if let Some(field) = e
+                    .target()
+                    .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok())
+                {
+                    let _ = field.blur();
+                }
+            } else {
+                current.set(None);
+            }
+            return;
+        }
+        if typing || e.ctrl_key() || e.alt_key() {
+            return;
+        }
+        match e.key().as_str() {
+            " " | "k" | "K" => toggle(),
+            "j" | "J" => skip(-5.0),
+            "l" | "L" => skip(5.0),
+            "ArrowLeft" => skip(-1.0),
+            "ArrowRight" => skip(1.0),
+            "," => step(-1.0),
+            "." => step(1.0),
+            "f" | "F" => fullscreen(),
+            "i" | "I" => set_start(time.get_untracked()),
+            "o" | "O" => set_end(time.get_untracked()),
+            _ => return,
+        }
+        e.prevent_default()
+    });
+    on_cleanup(move || keys.remove());
+    let video_style = move || {
+        let choice = zoom.get();
+        let crop = (choice != "original").then(|| area.get()).flatten();
+        placement(room.get(), natural.get(), crop, choice == "fill")
+    };
 
     view! {
-        <aside class="inspector" class:expanded=expanded class:editing=move || mode.get() == "Editor">
+        <aside class="inspector viewer" class:editing=move || mode.get() == "Editor">
             <header class="inspector-head">
-                <h3 title=name>{name}</h3>
-                <Show when=expanded>
-                    <div class="segmented">
-                        <ModeTabs mode=mode />
-                    </div>
-                </Show>
                 <button
                     class="icon-button"
                     data-test="close-inspector"
-                    aria-label="Close"
-                    title="Close"
+                    aria-label="Back"
+                    title="Back (Esc)"
                     on:click=move |_| current.set(None)
                 >
                     <Icon name="close" />
                 </button>
-            </header>
-            <Show when=move || !expanded()>
-                <div class="segmented">
-                    <ModeTabs mode=mode />
-                </div>
-            </Show>
-            <div class="inspector-body stack">
-                <div
-                    class="player"
-                    node_ref=player
-                    tabindex="0"
-                    on:keydown=move |e| {
-                        match e.key().as_str() {
-                            " " | "k" | "K" => toggle(),
-                            "j" | "J" => skip(-5.0),
-                            "l" | "L" => skip(5.0),
-                            "ArrowLeft" => skip(-1.0),
-                            "ArrowRight" => skip(1.0),
-                            "," => step(-1.0),
-                            "." => step(1.0),
-                            "f" | "F" => fullscreen(),
-                            _ => return,
+                <h3 title=name>{name}</h3>
+                <button
+                    class="quiet"
+                    data-test="favorite"
+                    aria-pressed=move || entry().is_some_and(|e| e.favorite).to_string()
+                    on:click=favorite
+                >
+                    <Icon name="star" />
+                    "Favorite"
+                </button>
+                <button class="quiet" on:click=move |_| manage("vault", String::new())>
+                    <Icon name="vault" />
+                    "Vault"
+                </button>
+                <button class="quiet" on:click=move |_| manage("clipboard", String::new())>
+                    <Icon name="copy" />
+                    "Copy file"
+                </button>
+                <Show when=move || remote.get()>
+                    <button class="quiet" on:click=move |_| manage("download", String::new())>
+                        <Icon name="down" />
+                        "Keep here"
+                    </button>
+                </Show>
+                <button
+                    class="danger"
+                    data-test="delete"
+                    on:click=move |_| {
+                        if confirm_delete.get_untracked() {
+                            manage("delete", String::new())
+                        } else {
+                            confirm_delete.set(true)
                         }
-                        e.prevent_default()
+                    }
+                    on:blur=move |_| confirm_delete.set(false)
+                >
+                    <Icon name="trash" />
+                    {move || if confirm_delete.get() { "Delete forever?" } else { "Delete" }}
+                </button>
+                <button
+                    class="quiet"
+                    data-test="mode-Details"
+                    aria-pressed=move || (mode.get() == "Details").to_string()
+                    on:click=move |_| {
+                        mode.set(if mode.get_untracked() == "Details" { "Player" } else { "Details" })
                     }
                 >
-                    <video
-                        id="clip-player"
-                        node_ref=video
-                        preload="metadata"
-                        src=url
-                        prop:muted=move || muted.get() || !audio.with(Vec::is_empty)
-                        on:click=move |_| toggle()
-                        on:loadedmetadata=move |_| {
-                            if let Some(v) = video.get_untracked() {
-                                length.set(v.duration());
-                                start.set(0.0);
-                                end.set(v.duration());
-                            }
-                        }
-                        on:timeupdate=move |_| {
-                            if let Some(v) = video.get_untracked() {
-                                time.set(v.current_time());
-                            }
-                            sync()
-                        }
-                        on:play=move |_| {
-                            playing.set(true);
-                            sync()
-                        }
-                        on:pause=move |_| {
-                            playing.set(false);
-                            sync()
-                        }
-                        on:seeking=move |_| sync()
-                    ></video>
-                    <div class="controls">
-                        <button
-                            class="icon-button"
-                            data-test="play"
-                            aria-label=move || if playing.get() { "Pause" } else { "Play" }
-                            title="Play or pause (Space)"
+                    <Icon name="info" />
+                    "Details"
+                </button>
+            </header>
+            <div class="viewer-body" class:with-side=move || mode.get() == "Details">
+                <div class="viewer-main">
+                    <div class="player" node_ref=player>
+                        <div
+                            class="stage"
+                            node_ref=stage
                             on:click=move |_| toggle()
+                            on:dblclick=move |_| fullscreen()
                         >
-                            <Show when=move || playing.get() fallback=|| view! { <Icon name="play" /> }>
-                                <Icon name="pause" />
-                            </Show>
-                        </button>
-                        <button
-                            class="icon-button extra"
-                            aria-label="Previous frame"
-                            title="Previous frame (,)"
-                            on:click=move |_| step(-1.0)
-                        >
-                            <Icon name="back" />
-                        </button>
-                        <button
-                            class="icon-button extra"
-                            aria-label="Next frame"
-                            title="Next frame (.)"
-                            on:click=move |_| step(1.0)
-                        >
-                            <Icon name="forward" />
-                        </button>
-                        <input
-                            type="range"
-                            aria-label="Position"
-                            min="0"
-                            step="0.001"
-                            max=move || length.get().to_string()
-                            prop:value=move || time.get().to_string()
-                            on:input=move |e| {
-                                if let Ok(v) = event_target_value(&e).parse() {
-                                    seek(v)
+                            <video
+                                id="clip-player"
+                                node_ref=video
+                                preload="auto"
+                                autoplay
+                                src=url
+                                style=video_style
+                                prop:muted=move || muted.get() || !audio.with(Vec::is_empty)
+                                prop:loop=move || looping.get()
+                                on:loadedmetadata=move |_| {
+                                    if let Some(v) = video.get_untracked() {
+                                        length.set(v.duration());
+                                        start.set(0.0);
+                                        end.set(v.duration());
+                                        natural
+                                            .set((
+                                                f64::from(v.video_width()),
+                                                f64::from(v.video_height()),
+                                            ));
+                                        v.set_volume(volume.get_untracked());
+                                        remeasure();
+                                    }
+                                }
+                                on:timeupdate=move |_| {
+                                    if let Some(v) = video.get_untracked() {
+                                        time.set(v.current_time());
+                                        if previewing.get_untracked()
+                                            && v.current_time() >= end.get_untracked()
+                                        {
+                                            previewing.set(false);
+                                            let _ = v.pause();
+                                        }
+                                    }
+                                    sync()
+                                }
+                                on:play=move |_| {
+                                    playing.set(true);
+                                    sync()
+                                }
+                                on:pause=move |_| {
+                                    playing.set(false);
+                                    sync()
+                                }
+                                on:seeking=move |_| sync()
+                                on:ratechange=move |_| sync()
+                            ></video>
+                        </div>
+                        <div class="controls">
+                            <input
+                                type="range"
+                                class="scrubber"
+                                aria-label="Position"
+                                min="0"
+                                step="0.001"
+                                max=move || length.get().to_string()
+                                prop:value=move || time.get().to_string()
+                                on:input=move |e| {
+                                    if let Ok(v) = event_target_value(&e).parse() {
+                                        previewing.set(false);
+                                        seek(v)
+                                    }
+                                }
+                            />
+                            <div class="control-row">
+                                <button
+                                    class="icon-button"
+                                    data-test="play"
+                                    aria-label=move || if playing.get() { "Pause" } else { "Play" }
+                                    title="Play or pause (Space)"
+                                    on:click=move |_| toggle()
+                                >
+                                    <Show
+                                        when=move || playing.get()
+                                        fallback=|| view! { <Icon name="play" /> }
+                                    >
+                                        <Icon name="pause" />
+                                    </Show>
+                                </button>
+                                <button
+                                    class="quiet"
+                                    title="Back 5 seconds (J)"
+                                    on:click=move |_| skip(-5.0)
+                                >
+                                    "-5s"
+                                </button>
+                                <button
+                                    class="quiet"
+                                    title="Forward 5 seconds (L)"
+                                    on:click=move |_| skip(5.0)
+                                >
+                                    "+5s"
+                                </button>
+                                <button
+                                    class="icon-button"
+                                    title="Previous frame (,)"
+                                    on:click=move |_| step(-1.0)
+                                >
+                                    <Icon name="back" />
+                                </button>
+                                <button
+                                    class="icon-button"
+                                    title="Next frame (.)"
+                                    on:click=move |_| step(1.0)
+                                >
+                                    <Icon name="forward" />
+                                </button>
+                                <span class="time">
+                                    {move || {
+                                        format!("{} / {}", clock(time.get()), clock(length.get()))
+                                    }}
+                                </span>
+                                <span class="grow"></span>
+                                <div class="seg-group" role="group" aria-label="Speed">
+                                    {SPEEDS
+                                        .map(|value| {
+                                            view! {
+                                                <button
+                                                    class="seg"
+                                                    data-test=format!("speed-{value}")
+                                                    aria-pressed=move || {
+                                                        (speed.get() == value).to_string()
+                                                    }
+                                                    on:click=move |_| set_speed(value.to_owned())
+                                                >
+                                                    {format!("{value}x")}
+                                                </button>
+                                            }
+                                        })}
+                                </div>
+                                <div class="seg-group" role="group" aria-label="Zoom">
+                                    {[("auto", "No bars"), ("original", "Original"), ("fill", "Fill")]
+                                        .map(|(value, label)| {
+                                            view! {
+                                                <button
+                                                    class="seg"
+                                                    data-test=format!("zoom-{value}")
+                                                    aria-pressed=move || {
+                                                        (zoom.get() == value).to_string()
+                                                    }
+                                                    on:click=move |_| zoom.set(value.to_owned())
+                                                >
+                                                    {label}
+                                                </button>
+                                            }
+                                        })}
+                                </div>
+                                <button
+                                    class="icon-button"
+                                    title="Mute"
+                                    disabled=move || !audio.with(Vec::is_empty)
+                                    on:click=move |_| muted.update(|m| *m = !*m)
+                                >
+                                    <Show
+                                        when=move || muted.get()
+                                        fallback=|| view! { <Icon name="volume" /> }
+                                    >
+                                        <Icon name="muted" />
+                                    </Show>
+                                </button>
+                                <input
+                                    type="range"
+                                    class="volume"
+                                    aria-label="Volume"
+                                    min="0"
+                                    max="1"
+                                    step="0.05"
+                                    prop:value=move || volume.get().to_string()
+                                    on:input=move |e| {
+                                        if let (Some(v), Ok(level)) = (
+                                            video.get_untracked(),
+                                            event_target_value(&e).parse::<f64>(),
+                                        ) {
+                                            volume.set(level);
+                                            muted.set(false);
+                                            v.set_volume(level);
+                                        }
+                                    }
+                                />
+                                <button
+                                    class="quiet"
+                                    aria-pressed=move || looping.get().to_string()
+                                    on:click=move |_| looping.update(|l| *l = !*l)
+                                >
+                                    "Loop"
+                                </button>
+                                <button class="quiet" data-test="mix" on:click=mix>
+                                    "Audio tracks"
+                                </button>
+                                <button
+                                    data-test="mode-Editor"
+                                    class="trim-toggle"
+                                    aria-pressed=move || (mode.get() == "Editor").to_string()
+                                    on:click=move |_| {
+                                        mode.set(
+                                            if mode.get_untracked() == "Editor" {
+                                                "Player"
+                                            } else {
+                                                "Editor"
+                                            },
+                                        )
+                                    }
+                                >
+                                    <Icon name="trim" />
+                                    "Trim"
+                                </button>
+                                <button
+                                    class="icon-button"
+                                    title="Full screen (F)"
+                                    on:click=move |_| fullscreen()
+                                >
+                                    <Icon name="full" />
+                                </button>
+                            </div>
+                            <crate::mixer::Mixer paths=audio.read_only() />
+                        </div>
+                    </div>
+
+                    <div class="trim" hidden=move || mode.get() != "Editor">
+                        <div
+                            class="trim-track"
+                            on:click=move |e| {
+                                use wasm_bindgen::JsCast;
+                                if let Some(track) = e
+                                    .current_target()
+                                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                                {
+                                    let bounds = track.get_bounding_client_rect();
+                                    let part = (f64::from(e.client_x()) - bounds.left())
+                                        / bounds.width();
+                                    previewing.set(false);
+                                    seek(part * length.get_untracked());
                                 }
                             }
-                        />
-                        <span class="time">
-                            {move || format!("{} / {}", clock(time.get()), clock(length.get()))}
-                        </span>
-                        <button
-                            class="icon-button extra"
-                            aria-label="Mute"
-                            title="Mute"
-                            disabled=move || !audio.with(Vec::is_empty)
-                            on:click=move |_| muted.update(|m| *m = !*m)
                         >
-                            <Show when=move || muted.get() fallback=|| view! { <Icon name="volume" /> }>
-                                <Icon name="muted" />
-                            </Show>
-                        </button>
-                        <button
-                            class="icon-button"
-                            aria-label="Full screen"
-                            title="Full screen (F)"
-                            on:click=move |_| fullscreen()
-                        >
-                            <Icon name="full" />
-                        </button>
+                            <div class="filmstrip">
+                                {move || {
+                                    strip
+                                        .get()
+                                        .into_iter()
+                                        .map(|src| view! { <img alt="" src=src /> })
+                                        .collect_view()
+                                }}
+                            </div>
+                            <div
+                                class="trim-shade"
+                                style:left="0"
+                                style:width=move || format!("{}%", percent(start.get()))
+                            ></div>
+                            <div
+                                class="trim-shade"
+                                style:right="0"
+                                style:width=move || format!("{}%", 100.0 - percent(end.get()))
+                            ></div>
+                            <div
+                                class="trim-region"
+                                style:left=move || format!("{}%", percent(start.get()))
+                                style:width=move || {
+                                    format!("{}%", percent(end.get() - start.get()))
+                                }
+                            ></div>
+                            <div
+                                class="playhead"
+                                style:left=move || format!("{}%", percent(time.get()))
+                            ></div>
+                            <input
+                                type="range"
+                                data-test="trim-start"
+                                aria-label="Trim start"
+                                min="0"
+                                step="0.001"
+                                max=move || length.get().to_string()
+                                prop:value=move || start.get().to_string()
+                                on:input=move |e| {
+                                    if let Ok(v) = event_target_value(&e).parse() {
+                                        set_start(v);
+                                        seek(start.get_untracked());
+                                    }
+                                }
+                            />
+                            <input
+                                type="range"
+                                data-test="trim-end"
+                                aria-label="Trim end"
+                                min="0"
+                                step="0.001"
+                                max=move || length.get().to_string()
+                                prop:value=move || end.get().to_string()
+                                on:input=move |e| {
+                                    if let Ok(v) = event_target_value(&e).parse() {
+                                        set_end(v);
+                                        seek(end.get_untracked());
+                                    }
+                                }
+                            />
+                        </div>
+                        <div class="trim-fields">
+                            <div class="point">
+                                <span class="muted">"Start"</span>
+                                <button class="quiet" on:click=move |_| nudge(-1.0, true)>
+                                    "-0.1"
+                                </button>
+                                <strong>{move || clock(start.get())}</strong>
+                                <button class="quiet" on:click=move |_| nudge(1.0, true)>
+                                    "+0.1"
+                                </button>
+                                <button
+                                    title="I"
+                                    on:click=move |_| set_start(time.get_untracked())
+                                >
+                                    "Set here"
+                                </button>
+                            </div>
+                            <div class="point">
+                                <span class="muted">"End"</span>
+                                <button class="quiet" on:click=move |_| nudge(-1.0, false)>
+                                    "-0.1"
+                                </button>
+                                <strong>{move || clock(end.get())}</strong>
+                                <button class="quiet" on:click=move |_| nudge(1.0, false)>
+                                    "+0.1"
+                                </button>
+                                <button title="O" on:click=move |_| set_end(time.get_untracked())>
+                                    "Set here"
+                                </button>
+                            </div>
+                            <button on:click=move |_| play_selection()>
+                                <Icon name="play" />
+                                "Play selection"
+                            </button>
+                            <span class="selection time">
+                                {move || format!("Selection {}", clock(end.get() - start.get()))}
+                            </span>
+                        </div>
+                        <div class="row">
+                            <button class="primary" on:click=move |_| export("trim")>
+                                "Save trim"
+                            </button>
+                            <button
+                                title="Re-encodes so the cut lands on the exact frame"
+                                on:click=move |_| export("precise")
+                            >
+                                "Precise trim"
+                            </button>
+                            <span class="muted">"Export as"</span>
+                            <button class="quiet" on:click=move |_| export("remux")>"MP4"</button>
+                            <button class="quiet" on:click=move |_| export("vertical")>
+                                "Vertical 9:16"
+                            </button>
+                            <button class="quiet" on:click=move |_| export("gif")>"GIF"</button>
+                            <button class="quiet" on:click=move |_| export("webm")>"WebM"</button>
+                            <span class="grow"></span>
+                            <button class="quiet" on:click=move |_| progress(false)>
+                                "Progress"
+                            </button>
+                            <button class="quiet" on:click=move |_| progress(true)>
+                                "Cancel export"
+                            </button>
+                        </div>
                     </div>
                 </div>
-
-                <div class="stack" hidden=expanded>
-                    <div class="tools">
-                        <button
-                            data-test="favorite"
-                            aria-pressed=move || entry().is_some_and(|e| e.favorite).to_string()
-                            on:click=favorite
-                        >
-                            <Icon name="star" />
-                            "Favorite"
-                        </button>
-                        <button on:click=move |_| manage("vault", String::new())>
-                            <Icon name="vault" />
-                            "To Vault"
-                        </button>
-                        <button on:click=move |_| manage("clipboard", String::new())>
-                            <Icon name="copy" />
-                            "Copy file"
-                        </button>
+                <div class="stack side" hidden=move || mode.get() != "Details">
+                    <div class="row">
                         <button on:click=move |_| manage("reveal", String::new())>
                             <Icon name="folder" />
                             "Show file"
                         </button>
-                        <Show when=move || remote.get()>
-                            <button on:click=move |_| manage("download", String::new())>
-                                <Icon name="down" />
-                                "Keep here"
-                            </button>
-                        </Show>
                     </div>
                     <dl class="facts">
                         <dt>"Game"</dt>
@@ -467,145 +928,10 @@ pub fn Inspector(
                             <Icon name="plus" />
                             {move || format!("Marker at {}", clock(time.get()))}
                         </button>
-                        <button
-                            class="danger"
-                            data-test="delete"
-                            on:click=move |_| {
-                                if confirm_delete.get_untracked() {
-                                    manage("delete", String::new())
-                                } else {
-                                    confirm_delete.set(true)
-                                }
-                            }
-                            on:blur=move |_| confirm_delete.set(false)
-                        >
-                            <Icon name="trash" />
-                            {move || if confirm_delete.get() { "Delete forever?" } else { "Delete" }}
-                        </button>
                     </div>
                 </div>
 
-                <div class="row">
-                    <button class="quiet" data-test="mix" on:click=mix>
-                        <Icon name="volume" />
-                        "Mix audio tracks"
-                    </button>
-                </div>
-                <crate::mixer::Mixer paths=audio.read_only() />
-
-                <div class="trim" hidden=move || mode.get() != "Editor">
-                    <div class="trim-track">
-                        <div
-                            class="trim-region"
-                            style:left=move || format!("{}%", percent(start.get()))
-                            style:width=move || format!("{}%", percent(end.get() - start.get()))
-                        ></div>
-                        <div class="playhead" style:left=move || format!("{}%", percent(time.get()))></div>
-                        <input
-                            type="range"
-                            data-test="trim-start"
-                            aria-label="Trim start"
-                            min="0"
-                            step="0.001"
-                            max=move || length.get().to_string()
-                            prop:value=move || start.get().to_string()
-                            on:input=move |e| {
-                                if let Ok(v) = event_target_value(&e).parse() {
-                                    set_start(v);
-                                    seek(start.get_untracked());
-                                }
-                            }
-                        />
-                        <input
-                            type="range"
-                            data-test="trim-end"
-                            aria-label="Trim end"
-                            min="0"
-                            step="0.001"
-                            max=move || length.get().to_string()
-                            prop:value=move || end.get().to_string()
-                            on:input=move |e| {
-                                if let Ok(v) = event_target_value(&e).parse() {
-                                    set_end(v);
-                                    seek(end.get_untracked());
-                                }
-                            }
-                        />
-                    </div>
-                    <div class="trim-fields">
-                        <label class="field">
-                            "Start (seconds)"
-                            <input
-                                type="number"
-                                min="0"
-                                step="0.1"
-                                prop:value=move || format!("{:.2}", start.get())
-                                on:change=move |e| {
-                                    if let Ok(v) = event_target_value(&e).parse() {
-                                        set_start(v)
-                                    }
-                                }
-                            />
-                        </label>
-                        <button on:click=move |_| set_start(time.get_untracked())>"Set start here"</button>
-                        <label class="field">
-                            "End (seconds)"
-                            <input
-                                type="number"
-                                min="0"
-                                step="0.1"
-                                prop:value=move || format!("{:.2}", end.get())
-                                on:change=move |e| {
-                                    if let Ok(v) = event_target_value(&e).parse() {
-                                        set_end(v)
-                                    }
-                                }
-                            />
-                        </label>
-                        <button on:click=move |_| set_end(time.get_untracked())>"Set end here"</button>
-                        <span class="selection time">
-                            {move || format!("Selection {}", clock(end.get() - start.get()))}
-                        </span>
-                    </div>
-                    <div class="row">
-                        <button class="primary" on:click=move |_| export("trim")>"Save trim"</button>
-                        <button
-                            title="Re-encodes so the cut lands on the exact frame"
-                            on:click=move |_| export("precise")
-                        >
-                            "Precise trim"
-                        </button>
-                        <span class="muted">"Export as"</span>
-                        <button class="quiet" on:click=move |_| export("remux")>"MP4"</button>
-                        <button class="quiet" on:click=move |_| export("vertical")>"Vertical 9:16"</button>
-                        <button class="quiet" on:click=move |_| export("gif")>"GIF"</button>
-                        <button class="quiet" on:click=move |_| export("webm")>"WebM"</button>
-                        <span class="grow"></span>
-                        <button class="quiet" on:click=move |_| progress(false)>"Progress"</button>
-                        <button class="quiet" on:click=move |_| progress(true)>"Cancel export"</button>
-                    </div>
-                </div>
             </div>
         </aside>
     }
-}
-
-#[component]
-fn ModeTabs(mode: RwSignal<&'static str>) -> impl IntoView {
-    [
-        ("Details", "Details"),
-        ("Player", "Watch"),
-        ("Editor", "Trim"),
-    ]
-    .map(|(value, label)| {
-        view! {
-            <button
-                data-test=format!("mode-{value}")
-                aria-pressed=move || (mode.get() == value).to_string()
-                on:click=move |_| mode.set(value)
-            >
-                {label}
-            </button>
-        }
-    })
 }

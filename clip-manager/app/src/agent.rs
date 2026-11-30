@@ -104,12 +104,12 @@ pub fn saved_address(data: &Path) -> Option<std::net::Ipv4Addr> {
     text.trim_start_matches('\u{feff}').trim().parse().ok()
 }
 
-fn connect(data: &Path) -> Result<splice_peer::Channel> {
-    let interfaces = splice_peer::interfaces()?;
+fn connect(data: &Path) -> Result<clip_peer::Channel> {
+    let interfaces = clip_peer::interfaces()?;
     ensure!(!interfaces.is_empty(), PUBLIC_NETWORK);
     let mut peers = Vec::new();
     for interface in &interfaces {
-        peers.extend(splice_peer::discover(interface.ip)?);
+        peers.extend(clip_peer::discover(interface.ip)?);
     }
     if let Some(ip) = saved_address(data) {
         peers.insert(0, (ip, "Streaming PC".into()));
@@ -118,11 +118,11 @@ fn connect(data: &Path) -> Result<splice_peer::Channel> {
         if !interfaces.iter().any(|i| i.contains(ip)) {
             continue;
         }
-        let address = SocketAddr::from((ip, splice_peer::PORT));
+        let address = SocketAddr::from((ip, clip_peer::PORT));
         let Ok(socket) = TcpStream::connect_timeout(&address, Duration::from_secs(3)) else {
             continue;
         };
-        let chan = splice_peer::pair(socket, data, true, |code| {
+        let chan = clip_peer::pair(socket, data, true, |code| {
             rfd::MessageDialog::new()
                 .set_title("Pair streaming PC")
                 .set_description(format!("Does {name} show this code?\n\n{code}"))

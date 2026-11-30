@@ -6,7 +6,7 @@ use std::io::{Read, Seek, SeekFrom};
 use tauri::async_runtime::block_on;
 
 /// Both PCs must speak the same version.
-pub const HELLO: &str = "api:1";
+pub const HELLO: &str = "api:2";
 /// Largest slice of a video sent for one request.
 pub const SLICE: u64 = 4 * 1024 * 1024;
 
@@ -15,7 +15,7 @@ const ACTIONS: [&str; 6] = ["rename", "category", "tag", "marker", "vault", "del
 
 pub fn serve(
     app: &tauri::AppHandle,
-    mut channel: splice_peer::Channel,
+    mut channel: clip_peer::Channel,
     still_allowed: &dyn Fn() -> Result<()>,
 ) -> Result<()> {
     channel.write(b"ok")?;
@@ -80,7 +80,13 @@ fn dispatch(app: &tauri::AppHandle, command: &str, args: &Value) -> Result<Value
     }
     match command {
         "browse" => out(library::browse(state(), text("query"), text("view"))?),
-        "thumbnail" => out(block_on(thumbnail::thumbnail(app.clone(), state(), id()?))?),
+        "thumbnail" => out(block_on(thumbnail::thumbnail(
+            app.clone(),
+            state(),
+            id()?,
+            Some(flag("large")),
+        ))?),
+        "categories" => out(library::categories(state())),
         "info" => {
             let path = library::selected(&state(), id()?).map_err(|e| e.to_string())?;
             let size = path.metadata().map_err(|e| e.to_string())?.len();
@@ -90,6 +96,9 @@ fn dispatch(app: &tauri::AppHandle, command: &str, args: &Value) -> Result<Value
         "favorite" => out(library::favorite(state(), id()?)?),
         "manage" => {
             let action = text("action");
+            if action == "delete" && !preferences::enabled(&state().data, "remote_delete") {
+                return Err("Deleting from the other PC is turned off on this one".into());
+            }
             if !ACTIONS.contains(&action.as_str()) {
                 return Err("That action is not available from another PC".into());
             }
@@ -132,6 +141,8 @@ fn dispatch(app: &tauri::AppHandle, command: &str, args: &Value) -> Result<Value
             text("mode"),
         ))?),
         "export_status" => out(edit::export_status(flag("cancel"))),
+        "crop_detect" => out(block_on(analyze::crop_detect(app.clone(), state(), id()?))?),
+        "filmstrip" => out(block_on(analyze::filmstrip(app.clone(), state(), id()?))?),
         "game_icon" => out(art::game_icon(state(), text("game"))),
         "undo" => out(block_on(actions::undo(state()))?),
         "index_library" => out(block_on(library::index_library(state()))?),

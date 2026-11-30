@@ -39,17 +39,6 @@ pub fn stem(path: &str) -> String {
     }
 }
 
-/// A one-line version of a status message for the bottom bar.
-pub fn summary(text: &str) -> String {
-    let clean = tidy(text);
-    let first = clean.lines().next().unwrap_or_default();
-    if first.get(1..3) == Some(r":\") {
-        format!("Saved {}", file_name(first))
-    } else {
-        first.to_owned()
-    }
-}
-
 pub fn duration(seconds: i64) -> String {
     if seconds <= 0 {
         String::new()
@@ -108,8 +97,6 @@ mod tests {
     #[test]
     fn paths_and_dates_are_readable() {
         assert_eq!(tidy(r"\\?\D:\Library\001.mp4"), r"D:\Library\001.mp4");
-        assert_eq!(summary(r"\\?\D:\Library\001.mp4"), "Saved 001.mp4");
-        assert_eq!(summary("2 videos.\nmore"), "2 videos.");
         assert_eq!(stem(r"D:\a\Last Light.mp4"), "Last Light");
         assert_eq!(day_label("2026-11-07"), "7 November 2026");
         assert_eq!(day_label("Summit Rally"), "Summit Rally");

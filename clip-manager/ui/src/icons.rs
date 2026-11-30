@@ -4,6 +4,10 @@ use leptos::prelude::*;
 #[component]
 pub fn Icon(name: &'static str) -> impl IntoView {
     let path = match name {
+        "home" => "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
+        "review" => "M4 13l3-8h10l3 8v6H4z M4 13h5l2 3h2l2-3h5",
+        "trim" => "M6 4a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5z M6 15a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5z M8 8l12 10 M8 16L20 6",
+        "info" => "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 11v6 M12 7.5v.5",
         "all" => "M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z",
         "new" => "M4 13l2.5-8h11L20 13v6H4z M4 13h5l1.5 2.5h3L15 13h5",
         "clips" => "M4 5h16v14H4z M10 9l5 3-5 3z",

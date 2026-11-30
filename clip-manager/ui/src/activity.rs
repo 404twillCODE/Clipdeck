@@ -1,5 +1,5 @@
+//! Undo, history and logs, shown inside Settings.
 use super::*;
-use crate::forms::Output;
 use crate::state::State;
 
 /// Command, title, explanation and button label.
@@ -37,34 +37,26 @@ const ACTIONS: [(&str, &str, &str, &str); 5] = [
 ];
 
 #[component]
-pub fn Activity(state: State) -> impl IntoView {
+pub fn Actions(state: State) -> impl IntoView {
     view! {
-        <div class="page">
-            <div class="page-head">
-                <h2>"Activity"</h2>
-            </div>
-            <div class="action-list">
-                {ACTIONS
-                    .map(|(cmd, title, text, button)| {
-                        view! {
+        <div class="action-list">
+            {ACTIONS
+                .map(|(cmd, title, text, button)| {
+                    view! {
+                        <div>
                             <div>
-                                <div>
-                                    <h3>{title}</h3>
-                                    <p>{text}</p>
-                                </div>
-                                <button
-                                    data-test=format!("activity-{cmd}")
-                                    on:click=move |_| state.run(cmd)
-                                >
-                                    {button}
-                                </button>
+                                <h3>{title}</h3>
+                                <p>{text}</p>
                             </div>
-                        }
-                    })}
-            </div>
-            <div class="activity-output">
-                <Output state=state />
-            </div>
+                            <button
+                                data-test=format!("activity-{cmd}")
+                                on:click=move |_| state.run(cmd)
+                            >
+                                {button}
+                            </button>
+                        </div>
+                    }
+                })}
         </div>
     }
 }

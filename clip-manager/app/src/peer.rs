@@ -75,7 +75,7 @@ pub fn enable(app: tauri::AppHandle) -> String {
 /// Set only by the UI test, which runs both apps on this PC. Never listens off-machine.
 fn loopback_test_port() -> Option<u16> {
     std::env::var_os("CLIP_MANAGER_SMOKE_DATA")?;
-    std::env::var("SPLICE_TEST_PORT").ok()?.parse().ok()
+    std::env::var("CLIPDECK_TEST_PORT").ok()?.parse().ok()
 }
 fn listen_loopback(app: &tauri::AppHandle, port: u16) -> Result<()> {
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))?;
@@ -121,9 +121,9 @@ fn handle_connection(app: &tauri::AppHandle, socket: TcpStream, waiting: &str) {
 fn listen(app: &tauri::AppHandle) -> Result<()> {
     let mut bound = Vec::new();
     let mut failure = None;
-    for ip in splice_peer::private_addresses()? {
-        match TcpListener::bind((ip, splice_peer::PORT))
-            .and_then(|tcp| Ok((ip, tcp, UdpSocket::bind((ip, splice_peer::PORT))?)))
+    for ip in clip_peer::private_addresses()? {
+        match TcpListener::bind((ip, clip_peer::PORT))
+            .and_then(|tcp| Ok((ip, tcp, UdpSocket::bind((ip, clip_peer::PORT))?)))
         {
             Ok(sockets) => bound.push(sockets),
             Err(e) => failure = Some(e),
@@ -165,11 +165,11 @@ fn serve(
 ) -> Result<()> {
     let handle = app.clone();
     thread::spawn(move || {
-        let _ = splice_peer::reply(udp, |remote, name| {
+        let _ = clip_peer::reply(udp, |remote, name| {
             let IpAddr::V4(remote4) = remote else {
                 return false;
             };
-            if !splice_peer::interfaces()
+            if !clip_peer::interfaces()
                 .is_ok_and(|v| v.iter().any(|i| i.ip == ip && i.contains(remote4)))
             {
                 return false;
@@ -189,16 +189,15 @@ fn serve(
     }
 }
 /// Reading Windows network profiles starts PowerShell, so remember them briefly.
-pub fn private_interfaces() -> Result<Vec<splice_peer::Interface>> {
-    static CACHE: Mutex<Option<(std::time::Instant, Vec<splice_peer::Interface>)>> =
-        Mutex::new(None);
+pub fn private_interfaces() -> Result<Vec<clip_peer::Interface>> {
+    static CACHE: Mutex<Option<(std::time::Instant, Vec<clip_peer::Interface>)>> = Mutex::new(None);
     if let Some((read, found)) = CACHE.lock().unwrap().as_ref() {
         if read.elapsed() < Duration::from_secs(20) {
             return Ok(found.clone());
         }
     }
     // Not held while PowerShell runs, so one slow answer does not stall every connection.
-    let found = splice_peer::interfaces()?;
+    let found = clip_peer::interfaces()?;
     *CACHE.lock().unwrap() = Some((std::time::Instant::now(), found.clone()));
     Ok(found)
 }
@@ -215,7 +214,7 @@ fn session(app: &tauri::AppHandle, socket: TcpStream, waiting: &str) -> Result<(
     };
     private()?;
     let data = app.state::<Session>().data.join("peer");
-    let mut chan = splice_peer::pair(socket, &data, false, |code| {
+    let mut chan = clip_peer::pair(socket, &data, false, |code| {
         if test {
             return true;
         }

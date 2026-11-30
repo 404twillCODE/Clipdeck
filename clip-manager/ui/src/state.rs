@@ -1,5 +1,6 @@
 //! Settings shared by the setup assistant, Settings and Activity.
 use super::*;
+use crate::gallery::Entry;
 use crate::util::{call, request, tidy};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -40,12 +41,23 @@ pub struct State {
     pub obs_host: RwSignal<String>,
     pub obs_password: RwSignal<String>,
     pub cleanup_days: RwSignal<String>,
+    /// The clip in the viewer, which may be opened from any screen.
+    pub open: RwSignal<Option<Entry>>,
+    pub mode: RwSignal<&'static str>,
+    pub toast: RwSignal<String>,
+    /// Goes up whenever the library changes, so open screens reload.
+    pub revision: RwSignal<u32>,
+    /// Which library tab is showing.
+    pub tab: RwSignal<String>,
+    pub searching: RwSignal<bool>,
+    /// Clips marked for deletion during Review, waiting for one confirmation.
+    pub marked: RwSignal<Vec<i64>>,
 }
 
 impl State {
     pub fn new() -> Self {
         Self {
-            screen: RwSignal::new("Library"),
+            screen: RwSignal::new("Home"),
             source: RwSignal::new(String::new()),
             library: RwSignal::new(String::new()),
             options: RwSignal::new(DEFAULT_OPTIONS.to_owned()),
@@ -58,7 +70,44 @@ impl State {
             obs_host: RwSignal::new(String::from("127.0.0.1")),
             obs_password: RwSignal::new(String::new()),
             cleanup_days: RwSignal::new(String::from("30")),
+            open: RwSignal::new(None),
+            mode: RwSignal::new("Player"),
+            toast: RwSignal::new(String::new()),
+            revision: RwSignal::new(0),
+            tab: RwSignal::new(String::from("All")),
+            searching: RwSignal::new(false),
+            marked: RwSignal::new(Vec::new()),
         }
+    }
+
+    /// Opens a clip in the viewer.
+    pub fn show(self, entry: Entry, mode: &'static str) {
+        self.searching.set(false);
+        self.mode.set(mode);
+        self.open.set(Some(entry));
+    }
+
+    /// Reloads the screens, and keeps the open clip's details current.
+    pub fn changed(self) {
+        self.revision.update(|n| *n += 1);
+        let Some(open) = self.open.get_untracked() else {
+            return;
+        };
+        spawn_local(async move {
+            let found = request("browse", json!({"view": "All", "query": ""}))
+                .await
+                .and_then(|v| {
+                    serde_wasm_bindgen::from_value::<Vec<Entry>>(v).map_err(|e| e.to_string())
+                });
+            let Ok(found) = found else {
+                return;
+            };
+            let latest = found.into_iter().find(|e| e.id == open.id);
+            let still = self.open.get_untracked().is_some_and(|c| c.id == open.id);
+            if let Some(latest) = latest.filter(|l| still && *l != open) {
+                self.open.set(Some(latest));
+            }
+        });
     }
 
     pub fn say(self, result: Result<JsValue, String>) {
@@ -96,7 +145,7 @@ impl State {
             }
             let started = cmd == "start" && result.is_ok();
             if started {
-                self.screen.set("Library");
+                self.screen.set("Home");
             }
             self.say(result);
             if started {

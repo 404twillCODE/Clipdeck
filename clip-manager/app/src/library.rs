@@ -34,6 +34,42 @@ pub(crate) fn selected(state: &Session, id: i64) -> Result<PathBuf> {
     );
     Ok(p)
 }
+/// The category names set up for sorting, for the library tabs.
+#[tauri::command]
+pub fn categories(state: State<Session>) -> Vec<String> {
+    state
+        .preview
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map_or_else(Vec::new, |p| {
+            p.options
+                .rules
+                .iter()
+                .filter(|r| r.enabled)
+                .map(|r| r.name.clone())
+                .collect()
+        })
+}
+/// For a "cat:Name" view, the lowercase folder that category sorts into.
+fn folder_of(state: &Session, view: &str) -> String {
+    let Some(name) = view.strip_prefix("cat:") else {
+        return String::new();
+    };
+    let preview = state.preview.lock().unwrap();
+    let Some(profile) = preview.as_ref() else {
+        return String::new();
+    };
+    let chosen = profile
+        .options
+        .rules
+        .iter()
+        .find(|r| r.name == name && !r.destination.is_empty())
+        .map(|r| PathBuf::from(&r.destination))
+        .unwrap_or_else(|| profile.library.join(name));
+    let folder = chosen.canonicalize().unwrap_or(chosen);
+    format!("{}\\", folder.display()).to_lowercase()
+}
 #[tauri::command]
 pub fn browse(state: State<Session>, query: String, view: String) -> Result<Vec<Entry>, String> {
     if state.preview.lock().unwrap().is_none() {
@@ -42,9 +78,9 @@ pub fn browse(state: State<Session>, query: String, view: String) -> Result<Vec<
     (|| -> Result<_>{
         let db=clip_core::open_db(&state.data.join("library.sqlite"))?;
         let mut q=db.prepare("SELECT id,path,favorite,coalesce(details.day,''),coalesce(details.game,''),coalesce(details.duration,0)
-            FROM clips LEFT JOIN details ON details.clip=clips.id WHERE instr(path,?1)=1 AND NOT EXISTS (SELECT 1 FROM history WHERE clip=clips.id AND kind='recycle' AND undone=0) AND (instr(lower(path),lower(?2))>0 OR instr(lower(coalesce(details.game,'')),lower(?2))>0 OR EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND instr(lower(tag),lower(?2))>0)) AND CASE ?3 WHEN 'Favorites' THEN favorite=1 WHEN 'Vault' THEN vault_path IS NOT NULL OR instr(lower(path),'\\vault\\')>0 WHEN 'New' THEN NOT EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND tag='reviewed') WHEN 'Clips' THEN instr(lower(path),'clips\\')>0 WHEN 'Recordings' THEN instr(lower(path),'recordings\\')>0 WHEN 'Duplicates' THEN digest IN(SELECT digest FROM clips GROUP BY digest HAVING count(*)>1) ELSE 1 END ORDER BY CASE WHEN ?3='By game' THEN details.game END, details.day DESC, id DESC")?;
+            FROM clips LEFT JOIN details ON details.clip=clips.id WHERE instr(path,?1)=1 AND NOT EXISTS (SELECT 1 FROM history WHERE clip=clips.id AND kind='recycle' AND undone=0) AND (instr(lower(path),lower(?2))>0 OR instr(lower(coalesce(details.game,'')),lower(?2))>0 OR EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND instr(lower(tag),lower(?2))>0)) AND CASE ?3 WHEN 'Favorites' THEN favorite=1 WHEN 'Vault' THEN vault_path IS NOT NULL OR instr(lower(path),'\\vault\\')>0 WHEN 'New' THEN source<>path AND NOT EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND tag IN('reviewed','seen')) WHEN 'Clips' THEN instr(lower(path),'clips\\')>0 WHEN 'Recordings' THEN instr(lower(path),'recordings\\')>0 WHEN 'Duplicates' THEN digest IN(SELECT digest FROM clips GROUP BY digest HAVING count(*)>1) ELSE (?4='' OR instr(lower(path),?4)=1) END ORDER BY CASE WHEN ?3='By game' THEN details.game END, details.day DESC, id DESC")?;
         let prefix=format!("{}\\",root(&state)?.display());
-        let rows=q.query_map(params![prefix,query,view],|r|Ok(Entry{id:r.get(0)?,path:r.get(1)?,favorite:r.get(2)?,day:r.get(3)?,game:r.get(4)?,seconds:r.get(5)?}))?.collect::<Result<Vec<_>,_>>()?;
+        let rows=q.query_map(params![prefix,query,view,folder_of(&state,&view)],|r|Ok(Entry{id:r.get(0)?,path:r.get(1)?,favorite:r.get(2)?,day:r.get(3)?,game:r.get(4)?,seconds:r.get(5)?}))?.collect::<Result<Vec<_>,_>>()?;
         Ok(rows)
     })().map_err(|e|e.to_string())
 }
@@ -124,7 +160,7 @@ pub async fn index_library(state: State<'_, Session>) -> Result<String, String> 
                     "INSERT OR IGNORE INTO clips(source,path,digest) VALUES (?1,?1,?2)",
                     params![path, hash],
                 )?;
-                if inserted>0{let clip=db.last_insert_rowid();db.execute("INSERT INTO identities(clip,file_key) VALUES (?,?)",params![clip,identity])?;let day:chrono::DateTime<chrono::Local>=f.metadata()?.modified()?.into();db.execute("INSERT OR IGNORE INTO details VALUES (?,?,'',0)",params![clip,day.format("%Y-%m-%d").to_string()])?;added+=1;}
+                if inserted>0{let clip=db.last_insert_rowid();db.execute("INSERT INTO identities(clip,file_key) VALUES (?,?)",params![clip,identity])?;let day:chrono::DateTime<chrono::Local>=f.metadata()?.modified()?.into();db.execute("INSERT OR IGNORE INTO details VALUES (?,?,'',0)",params![clip,day.format("%Y-%m-%d").to_string()])?;db.execute("INSERT OR IGNORE INTO tags VALUES (?,'seen')",[clip])?;added+=1;}
             }
         }
         Ok(format!("Indexed {added} existing videos."))

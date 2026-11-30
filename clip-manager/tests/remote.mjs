@@ -25,7 +25,7 @@ const pending = new Map(), crashes = [];
 let next = 0;
 ws.onmessage = e => {
   const m = JSON.parse(e.data);
-  if (m.method === "Runtime.exceptionThrown") crashes.push(m.params.exceptionDetails.text);
+  if (m.method === "Runtime.exceptionThrown") crashes.push(String(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text).slice(0,900));if(m.method==="Runtime.consoleAPICalled")console.error(m.params.args.map(a=>a.value||a.description).join(" ").slice(0,900));
   if (m.id) pending.get(m.id)?.(m);
 };
 const send = (method, params) => new Promise(resolve => {
@@ -51,17 +51,19 @@ const fileOf = id => db.prepare("SELECT path FROM clips WHERE id=?").get(id)?.pa
 
 try {
   await until(() => evaluate("window.__TAURI__.core.invoke('app_mode').then(m=>m==='remote')"), "Remote mode");
+  await until(() => evaluate("!!document.querySelector('.hero > img')"), "Home from the other PC");
+  await click("nav-Library");
   await click("refresh");
   await until(async () => (await tiles()) === total, "The other PC's library");
+  await until(() => evaluate("!!document.querySelector(\"[data-test='view-Vertical clips']\")"), "Category tabs from the other PC");
   assert(!(await evaluate("document.querySelector('main').classList.contains('setup')")), "No setup on the gaming PC");
-  await until(() => evaluate("document.querySelectorAll('.poster img').length>=6"), "Thumbnails over the network");
-  await until(() => evaluate("document.querySelector('.statusbar').textContent.includes('Stream PC connected')"), "Connection status");
+  await until(() => evaluate("document.querySelectorAll('.tile .poster img').length>=6"), "Thumbnails over the network");
+  await until(() => evaluate("!!document.querySelector('.health span[title=\"Stream PC connected\"]')"), "Connection status");
 
   // Open a clip that exists, by name.
   await evaluate("Array.from(document.querySelectorAll('.tile .open')).find(b=>b.title==='Overtime.mp4').click()");
   await until(() => evaluate("document.querySelector('#clip-player')?.readyState>=1"), "Video metadata from the other PC");
-  assert((await evaluate("document.querySelector('#clip-player').src")).startsWith("http://wren.localhost/clip/"));
-  await click("play");
+  assert((await evaluate("document.querySelector('#clip-player').src")).startsWith("http://clipdeck.localhost/clip/"));
   await until(() => evaluate("!document.querySelector('#clip-player').paused"), "Playback");
   await click("play");
   await evaluate("document.querySelector('#clip-player').currentTime=2");
@@ -77,6 +79,7 @@ try {
   await until(() => existsSync(path.join(clientData, "downloads", "Overtime [" + id + "].mp4")), "Downloaded copy");
 
   await click("mode-Editor");
+  await until(() => evaluate("document.querySelectorAll('.filmstrip img').length>=10"), "Timeline frames from the other PC");
   await evaluate("(()=>{for(const [n,v] of [['trim-start','0.5'],['trim-end','2.5']]){const el=document.querySelector('[data-test='+n+']');el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));}})()");
   await evaluate("Array.from(document.querySelectorAll('.trim button')).find(b=>b.textContent==='Save trim').click()");
   const root = path.dirname(path.dirname(path.dirname(fileOf(id))));
@@ -97,6 +100,7 @@ try {
   await until(() => !existsSync(file), "Deleted on the other PC");
   await until(async () => (await tiles()) >= total - 1 && !(await evaluate("Array.from(document.querySelectorAll('.tile .open')).some(b=>b.title==='Overtime.mp4')")), "Gallery updated");
   assert(await evaluate("window.__TAURI__.core.invoke('start',{source:'',library:'',options:''}).then(()=>false,()=>true)"), "Sorting cannot be changed remotely");
+  if(crashes.length)console.error("CRASH",crashes);
   assert.deepEqual(crashes, [], "The interface threw an error");
   console.log("Remote smoke passed: browse, thumbnails, playback, seek, audio, favorite, download, trim and delete.");
 } finally {

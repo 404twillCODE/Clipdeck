@@ -180,7 +180,7 @@ pub(crate) fn apply(
                 let file = clip_core::exclusive(p).context("The video is in use. Try again.")?;
                 ensure!(
                     clip_core::journal::identity(&file)? == known,
-                    "This file changed outside SpliceWren. Index the library again first."
+                    "This file changed outside Clipdeck. Index the library again first."
                 );
             }
             std::fs::remove_file(p)?;

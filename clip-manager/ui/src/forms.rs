@@ -116,3 +116,49 @@ pub fn Output(state: State) -> impl IntoView {
         </pre>
     }
 }
+
+/// The on/off choices kept outside the sorting options.
+#[derive(Clone, Copy, Default, serde::Deserialize)]
+pub struct Preferences {
+    pub notify: bool,
+    pub remote_delete: bool,
+    pub startup: bool,
+}
+
+#[component]
+pub fn Switch(
+    label: &'static str,
+    detail: &'static str,
+    test: &'static str,
+    on: Signal<bool>,
+    flip: Callback<bool>,
+) -> impl IntoView {
+    view! {
+        <div class="setting">
+            <div>
+                <strong>{label}</strong>
+                <p class="muted">{detail}</p>
+            </div>
+            <button
+                class="switch"
+                role="switch"
+                data-test=test
+                aria-label=label
+                aria-checked=move || on.get().to_string()
+                on:click=move |_| flip.run(!on.get_untracked())
+            >
+                <span></span>
+            </button>
+        </div>
+    }
+}
+
+pub fn load_preferences(into: RwSignal<Preferences>) {
+    spawn_local(async move {
+        if let Ok(v) = crate::util::call("preferences").await {
+            if let Ok(found) = serde_wasm_bindgen::from_value(v) {
+                into.try_set(found);
+            }
+        }
+    });
+}

@@ -1,14 +1,14 @@
-# SpliceWren for Windows
+# Clipdeck for Windows
 
-Install **SpliceWren** on the PC that writes your videos. For a two-PC setup, install **SpliceWren Companion** on the gaming PC as well. The companion is optional. Both x64 installers are unsigned. Local builds land in `release/`. The feature-branch [Windows workflow](https://github.com/404twillCODE/OBS-File-Sorter/actions/workflows/clip-manager.yml) distributes them together as the **SpliceWren-Windows** artifact.
+Install **Clipdeck** on the PC that writes your videos. For a two-PC setup, install **Clipdeck Companion** on the gaming PC as well. The companion is optional. Both x64 installers are unsigned. Local builds land in `release/`. The feature-branch [Windows workflow](https://github.com/404twillCODE/Clipdeck/actions/workflows/clip-manager.yml) distributes them together as the **Clipdeck-Windows** artifact.
 
 ## Upgrading from Clip Manager
 
-Quit the old Clip Manager from its tray before opening SpliceWren for the first time. The first launch moves the old local application data folder, including the SQLite index and settings, to the new identifier. Existing videos stay in their current folders. If both locations already contain conflicting data, keep both folders and resolve the conflict before retrying.
+Quit the old Clip Manager from its tray before opening Clipdeck for the first time. The first launch moves the old local application data folder, including the SQLite index and settings, to the new identifier. Existing videos stay in their current folders. If both locations already contain conflicting data, keep both folders and resolve the conflict before retrying.
 
 ## First run
 
-1. Open SpliceWren from Start. Add the folder your recorder saves into, then choose your main video folder. It can be the same folder, with Horizontal clips, Vertical clips and Recordings sorted into folders inside it. **Import old settings** reads the legacy settings and recovery copies into the setup form. Review the proposed folders and rules.
+1. Open Clipdeck from Start. Add the folder your recorder saves into, then choose your main video folder. It can be the same folder, with Horizontal clips, Vertical clips and Recordings sorted into folders inside it. **Import old settings** reads the legacy settings and recovery copies into the setup form. Review the proposed folders and rules.
 2. The last setup step lists what will happen by itself; choose **Confirm and start**. Categories are yours to add, rename or remove. New setups move each verified video into its folder; choose Copy to keep originals. Numbered names are assigned at publication. A number in a preview is represented by its template token.
 3. The library searches as you type. **Activity > Index existing videos** adds existing recordings in place. Select a thumbnail to open the clip, then use **Watch** for a large player or **Trim** to drag the start and end handles. **Mix audio tracks** prepares separate local audio previews. Exports are new files. Index again to see an export.
 4. To keep the watcher running while you play, minimize the app. The tray menu opens the window, pauses sorting, or quits. **Start with Windows** enables startup for the current Windows user and restores the last applied capture configuration.
@@ -19,15 +19,15 @@ Use Settings for layout, naming, Vault and visual sorting rules. Advanced JSON e
 
 Enable the WebSocket server in OBS under Tools → WebSocket Server Settings. Use port 4455. In the main app enter 127.0.0.1 when OBS runs on the same machine, then enter the OBS password and connect. **OBS status** checks the replay buffer. Start the buffer in OBS before using **Save replay**. Folder watching works independently.
 
-On both PCs, set your home network to Private in Windows Settings. On the streaming PC choose Settings > Companion > Find gaming PC, start SpliceWren Companion on the gaming PC, and approve the matching six digits on both screens.
+On both PCs, set your home network to Private in Windows Settings. On the streaming PC choose Settings > Companion > Find gaming PC, start Clipdeck Companion on the gaming PC, and approve the matching six digits on both screens.
 
-SpliceWren Companion is the same app in viewing mode. It shows the streaming PC's library: watch, rename, move, favorite, tag, Vault, delete, download and drag out. Videos stream over your network and are saved to Videos\SpliceWren on the gaming PC only when you copy, show or keep one. Edits run on the streaming PC and are saved there. Delete removes the file permanently, with no Recycle Bin. It also reports the game in front and saves a replay with Alt+Shift+F10 (the streaming PC must be connected to OBS). Sorting and OBS are set up only on the streaming PC. Update both PCs together.
+Clipdeck Companion is the same app in viewing mode. It shows the streaming PC's library: watch, rename, move, favorite, tag, Vault, delete, download and drag out. Videos stream over your network and are saved to Videos\Clipdeck on the gaming PC only when you copy, show or keep one. Edits run on the streaming PC and are saved there. Delete removes the file permanently, with no Recycle Bin. It also reports the game in front and saves a replay with Alt+Shift+F10 (the streaming PC must be connected to OBS). Sorting and OBS are set up only on the streaming PC. Update both PCs together.
 
 ## Data and removal
 
-The main app stores `settings.json`, `settings.last-good.json`, `library.sqlite` (including its WAL files), watcher diagnostics, and cached JPEG thumbnails in `%LOCALAPPDATA%\dev.404twill.splicewren`. Activity > Activity log displays watcher and connection diagnostics. Logs rotate at 1 MiB between activity.log and activity.1.log. The main app stores pairing keys under peer, and the companion stores its keys under %LOCALAPPDATA%\dev.404twill.splicewren.companion. The optional track mixer creates disposable audio previews in `.clip-manager-preview` under the library. Vault copies are normal video files in the configured Vault directory. Previewing legacy settings leaves the original settings file untouched.
+The main app stores `settings.json`, `settings.last-good.json`, `library.sqlite` (including its WAL files), watcher diagnostics, and cached JPEG thumbnails in `%LOCALAPPDATA%\dev.404twill.clipdeck`. Activity > Activity log displays watcher and connection diagnostics. Logs rotate at 1 MiB between activity.log and activity.1.log. The main app stores pairing keys under peer, and the companion stores its keys under %LOCALAPPDATA%\dev.404twill.clipdeck.companion. The optional track mixer creates disposable audio previews in `.clip-manager-preview` under the library. Vault copies are normal video files in the configured Vault directory. Previewing legacy settings leaves the original settings file untouched.
 
-To uninstall, disable **Start with Windows**, quit from the tray, and remove SpliceWren and, if installed, SpliceWren Companion through Windows Settings → Apps. Keep the application data folder to retain tags, favorites, settings, and operation history. For a clean removal, delete that specific application data folder after quitting and remove the optional preview cache from your library. Clips and Vault copies are user media.
+To uninstall, disable **Start with Windows**, quit from the tray, and remove Clipdeck and, if installed, Clipdeck Companion through Windows Settings → Apps. Keep the application data folder to retain tags, favorites, settings, and operation history. For a clean removal, delete that specific application data folder after quitting and remove the optional preview cache from your library. Clips and Vault copies are user media.
 
 ## Build and verify
 

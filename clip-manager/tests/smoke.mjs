@@ -13,7 +13,7 @@ const target=await until(async()=> (await(await fetch("http://127.0.0.1:"+port+"
 const ws=new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject});
 const pending=new Map();let next=0;const crashes=[];
-ws.onmessage=e=>{const message=JSON.parse(e.data);if(["Log.entryAdded","Runtime.exceptionThrown"].includes(message.method)) console.error(JSON.stringify(message.params).slice(0,1600));if(message.method==="Runtime.exceptionThrown")crashes.push(message.params.exceptionDetails.text);if(message.id)pending.get(message.id)?.(message);};
+ws.onmessage=e=>{const message=JSON.parse(e.data);if(["Log.entryAdded","Runtime.exceptionThrown"].includes(message.method)) console.error(JSON.stringify(message.params).slice(0,1600));if(message.method==="Runtime.exceptionThrown")crashes.push(String(message.params.exceptionDetails.exception?.description||message.params.exceptionDetails.text).slice(0,900));if(message.method==="Runtime.consoleAPICalled"&&message.params.type==="error")console.error("CONSOLE",message.params.args.map(a=>a.value||a.description).join(" ").slice(0,900));if(message.id)pending.get(message.id)?.(message);};
 function send(method,params){const id=++next;return new Promise(resolve=>{pending.set(id,m=>{pending.delete(id);resolve(m)});ws.send(JSON.stringify({method,params,id}));});}
 async function evaluate(expression){const m=await send("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true,userGesture:true});if(m.result?.exceptionDetails)throw Error(m.result.exceptionDetails.exception?.description||m.result.exceptionDetails.text);return m.result?.result?.value;}
 const q=selector=>"document.querySelector("+JSON.stringify(selector)+")";
@@ -79,7 +79,9 @@ async function screenshot(screen) {
  } finally {await evaluate("window.restoreFixtureLabels()");}
 }
 try {
- await until(()=>evaluate("document.querySelector('h1')?.textContent==='SpliceWren'"),"Rust UI mount");
+ await until(()=>evaluate("!!document.querySelector('.rail img.brand')"),"Rust UI mount");
+ // Screenshots must not catch things half way through an animation.
+ await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]});
  await until(()=>evaluate("document.querySelector('main').classList.contains('setup')"),"Setup");
  const input=(selector,value)=>evaluate("(()=>{const el="+q(selector)+";if(!el.getClientRects().length)throw Error('Hidden input');el.value="+JSON.stringify(value)+";el.dispatchEvent(new Event('input',{bubbles:true}));})()");
  const has=(selector,text)=>evaluate("!!"+q(selector)+"?.textContent.includes("+JSON.stringify(text)+")");
@@ -109,7 +111,7 @@ await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"
  await screenshot("setup-review");
  await click("apply");
  await until(()=>evaluate("!document.querySelector('main').classList.contains('setup')"),"Wizard completion");
- await click("nav-All"); await screenshot("empty-library");
+ await click("nav-Library"); await screenshot("empty-library");
  await click("nav-Settings");
  for (const section of ["Naming","Vault","OBS","Companion","Cleanup","Startup","Advanced","Sorting"]) {
    await click("tab-"+section);
@@ -119,10 +121,10 @@ await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"
  const sorted=kind=>{const root=path.join(source,kind);return readdirSync(root).filter(day=>day!=="2025-10-16").some(day=>existsSync(path.join(root,day,"001.mp4")));};
  await until(()=>[".Clips/Horizontal",".Clips/Vertical",".Recordings"].every(sorted),"Each kind moved to its folder");
  await until(()=>!readdirSync(source).some(name=>name.endsWith(".mp4")),"Capture folder emptied");
- await click("nav-Activity");
+ await click("nav-Settings");await click("tab-Activity");
  await until(async()=>{await click("activity-recent");return has("[data-test=output]","001.mp4")},"Recent clips");
  await screenshot("activity");
- await click("nav-All");
+ await click("nav-Library");
  await click("refresh");await until(()=>has(".tile .open","001.mp4"),"Gallery");
  await until(()=>evaluate("document.querySelector('.poster img')?.complete"),"Thumbnail");
  const db=new DatabaseSync(path.join(process.env.CLIP_MANAGER_SMOKE_DATA,"library.sqlite"));
@@ -136,39 +138,96 @@ await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"
     const png=path.join(process.env.CLIP_MANAGER_SMOKE_DATA,name+".png");
     await writeFile(png,Buffer.from(image.split(",")[1],"base64"));
     const ffmpeg=fileURLToPath(new URL("../target/release/media/ffmpeg.exe",import.meta.url));
-    execFileSync(ffmpeg,["-v","error","-loop","1","-framerate","10","-i",png,"-i",original,"-map","0:v","-map","1:a","-t","3","-c:v","libopenh264","-pix_fmt","yuv420p","-c:a","copy",clip],{windowsHide:true});
+    execFileSync(ffmpeg,["-v","error","-loop","1","-framerate","10","-i",png,"-i",original,"-map","0:v","-map","1:a","-vf",name==="Overtime"?"scale=640:272,pad=640:360:0:44":"null","-t","3","-c:v","libopenh264","-pix_fmt","yuv420p","-c:a","copy",clip],{windowsHide:true});
     const row=insert.run(clip,clip,"fictional");
     db.prepare("INSERT INTO details VALUES(?,?,?,?)").run(row.lastInsertRowid,"2026-11-27","Summit Rally",3);
  }
  await click("refresh");
  await until(()=>evaluate("document.querySelectorAll('.tile').length===10"),"Sample library");
- await until(()=>evaluate("document.querySelectorAll('.poster img').length===10"),"Sample thumbnails");
+ await until(()=>evaluate("document.querySelectorAll('.tile .poster img').length===10"),"Sample thumbnails");
  assert(await evaluate("Array.from(document.querySelectorAll('.tile .poster img')).every(i=>i.getBoundingClientRect().width>180 && i.getBoundingClientRect().height>120)"), "Thumbnails must be visible");
  await screenshot("library");
+ // Home shows the newest video large, and the sorted ones wait in Review.
+ await click("nav-Home");
+ await until(()=>evaluate("!!document.querySelector('.hero > img')&&document.querySelectorAll('.cards .card').length>=4"),"Home");
+ await until(()=>evaluate("Array.from(document.querySelectorAll('.cards .poster img')).every(i=>i.complete)"),"Home cards");
+ await screenshot("home");
+ await click("open-search");
+ await input("[data-test=palette-input]","Ridge");
+ await until(()=>has(".palette-results","Ridge Run"),"Search finds a video");
+ await screenshot("search");
+ await evaluate("document.querySelector('[data-test=palette-input]').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+ await until(()=>evaluate("!document.querySelector('.palette')"),"Search closes");
+ await click("nav-Review");
+ await until(()=>evaluate("!!document.querySelector('#review-player')"),"Review");
+ await until(()=>evaluate("document.querySelector('#review-player').readyState>=1"),"Review plays the video");
+ await screenshot("review");
+ const waiting=()=>evaluate("document.querySelector('.review-count').textContent");
+ const first=await waiting();
+ await click("review-keep");
+ await until(async()=>(await waiting())!==first,"Keep moves on");
+ await until(()=>db.prepare("SELECT count(*) AS n FROM tags WHERE tag='reviewed'").get().n===1,"Kept clip is tagged");
+ const kept=db.prepare("SELECT count(*) AS n FROM clips WHERE path<>''").get().n;
+ await click("review-delete");
+ await until(()=>has(".marked","1 marked"),"Delete only marks");
+ assert.equal(db.prepare("SELECT count(*) AS n FROM clips WHERE path<>''").get().n,kept,"Nothing is deleted before confirming");
+ await evaluate(q(".marked button.quiet")+".click()");
+ await until(()=>evaluate("document.querySelector('.marked').hidden"),"Marks cleared");
+ await click("nav-Library");
+ await until(()=>evaluate("document.querySelectorAll('[data-test^=view-]').length>=6"),"Tabs from the categories");
+ await click("view-Vertical clips");
+ await until(()=>evaluate("document.querySelectorAll('.tile').length===1"),"Category tab filters");
+ await click("view-All");
+ await until(()=>evaluate("document.querySelectorAll('.tile').length===10"),"All videos again");
  await evaluate("document.querySelector('.tile .open').click()");
  await until(()=>evaluate("document.querySelector('#clip-player')?.readyState>=1"),"Metadata");
+ // Opening a clip starts it, filling the window beside the sidebar.
+ await until(()=>evaluate("!document.querySelector('#clip-player').paused"),"Starts playing");
+ await click("play");
+ await until(()=>evaluate("document.querySelector('#clip-player').paused"),"Pause button");
  await click("play");
  await until(()=>evaluate("!document.querySelector('#clip-player').paused"),"Play button");
  await click("play");
- await until(()=>evaluate("document.querySelector('#clip-player').paused"),"Pause button");
+ await until(()=>evaluate("document.querySelector('#clip-player').paused"),"Paused again");
+ const choose=(name,value)=>evaluate("(()=>{const el="+q("[data-test='"+name+"']")+";el.value="+JSON.stringify(value)+";el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+ await click("speed-1.5");
+ await until(()=>evaluate("document.querySelector('#clip-player').playbackRate===1.5"),"Playback speed");
+ await click("speed-1");
+ await send("Emulation.setDeviceMetricsOverride",{width:1600,height:720,deviceScaleFactor:1,mobile:false});
+ await evaluate("window.dispatchEvent(new Event('resize'))");
+ const shown=()=>evaluate("document.querySelector('#clip-player').getBoundingClientRect().width");
+ await delay(800);const zoomed=await shown();
+ await click("zoom-original");await delay(400);const whole=await shown();
+ assert(zoomed>whole*1.05,"Black bars should be zoomed away: "+zoomed+" against "+whole);
+ await click("zoom-auto");
  await evaluate("document.querySelector('#clip-player').currentTime=1");
  assert(await until(()=>evaluate("document.querySelector('#clip-player').currentTime>=0.9 && !document.querySelector('#clip-player').seeking"),"Video seek"));
  await screenshot("inspector");
- await click("mode-Player");await screenshot("player");
+ await screenshot("player");
  await click("mode-Editor");
  await input("[data-test=trim-start]","0.5");await input("[data-test=trim-end]","2.5");
  await until(()=>has(".trim .selection","0:02.0"),"Trim handles");
+ await until(()=>evaluate("document.querySelectorAll('.filmstrip img').length>=10"),"Timeline frames");
+ await evaluate("Array.from(document.querySelectorAll('.trim button')).find(b=>b.textContent.includes('Play selection')).click()");
+ await until(()=>evaluate("(()=>{const v=document.querySelector('#clip-player');return v.paused&&v.currentTime>=2.4})()"),"Selection stops at its end");
  await screenshot("editor");
  await click("mix");await until(()=>evaluate("document.querySelectorAll('audio').length===2"),"Two independent audio tracks");
- await click("mode-Details");
+ await click("mode-Details");await screenshot("details");
  await click("favorite");
  await until(()=>db.prepare("SELECT count(*) AS n FROM clips WHERE favorite=1").get().n===1,"Inspector favorite");
  await until(()=>evaluate("document.querySelector('[data-test=favorite]').getAttribute('aria-pressed')==='true'"),"Favorite shown");
  await click("close-inspector");
- await click("nav-Favorites");
+ await click("view-Favorites");
  await until(()=>evaluate("document.querySelectorAll('.tile').length===1"),"Favorites filter");
- await click("nav-All");
+ await click("view-All");
  await until(()=>evaluate("document.querySelectorAll('.tile').length===10"),"All clips again");
+ // Choosing another sidebar item leaves the open clip.
+ await evaluate("document.querySelector('.tile .open').click()");
+ await until(()=>evaluate("!!document.querySelector('.inspector')"),"Viewer open");
+ await click("nav-Home");
+ await until(()=>evaluate("!document.querySelector('.inspector')&&!document.querySelector('#clip-player')"),"Sidebar leaves the clip");
+ await click("nav-Library");
+ await until(()=>evaluate("document.querySelectorAll('.tile').length===10"),"Back to all clips");
  // Closing a clip while its requests are still running must not break the interface.
  await evaluate("document.querySelector('.tile .open').click()");
  await until(()=>evaluate("!!document.querySelector(\"[data-test='mix']\")"),"Inspector reopened");
@@ -179,7 +238,7 @@ await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"
  await delay(1500);
  await click("nav-Settings");await until(()=>evaluate("!!document.querySelector('.settings-tabs')"),"Interface still responds");
  assert.deepEqual(crashes,[],"The interface threw an error");
- await click("nav-All");
+ await click("nav-Library");
  db.exec("BEGIN");
  for(let i=0;i<10000;i++) {
    const clip=path.join(path.dirname(original),"Fixture "+i+".mp4");

@@ -15,8 +15,8 @@ use tauri::{
 };
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
-static POOL: Mutex<Vec<(splice_peer::Channel, Instant)>> = Mutex::new(Vec::new());
-const MEDIA: &str = "http://wren.localhost/";
+static POOL: Mutex<Vec<(clip_peer::Channel, Instant)>> = Mutex::new(Vec::new());
+const MEDIA: &str = "http://clipdeck.localhost/";
 
 pub fn active() -> bool {
     ACTIVE.load(Ordering::Relaxed)
@@ -25,7 +25,7 @@ pub fn active() -> bool {
 /// Set only by the UI test, which runs both apps on this PC.
 fn test_address() -> Option<SocketAddr> {
     std::env::var_os("CLIP_MANAGER_SMOKE_DATA")?;
-    std::env::var("SPLICE_TEST_REMOTE").ok()?.parse().ok()
+    std::env::var("CLIPDECK_TEST_REMOTE").ok()?.parse().ok()
 }
 
 /// The companion build is this app under its own identifier.
@@ -58,7 +58,7 @@ fn watch_for_changes(app: AppHandle) {
     }
 }
 
-fn connect(app: &AppHandle) -> Result<splice_peer::Channel> {
+fn connect(app: &AppHandle) -> Result<clip_peer::Channel> {
     let data = app.state::<Session>().data.clone();
     let test = test_address();
     let address = match test {
@@ -73,17 +73,17 @@ fn connect(app: &AppHandle) -> Result<splice_peer::Channel> {
                 interfaces.iter().any(|i| i.contains(ip)),
                 "The streaming PC is not on this network"
             );
-            SocketAddr::from((ip, splice_peer::PORT))
+            SocketAddr::from((ip, clip_peer::PORT))
         }
     };
     let socket = TcpStream::connect_timeout(&address, Duration::from_secs(4))
-        .context("The streaming PC is not answering. Is SpliceWren open there?")?;
+        .context("The streaming PC is not answering. Is Clipdeck open there?")?;
     // Pairing happens once, in the background; this connection never asks.
-    let mut chan = splice_peer::pair(socket, &data, true, |_| test.is_some())?;
+    let mut chan = clip_peer::pair(socket, &data, true, |_| test.is_some())?;
     chan.write(share::HELLO.as_bytes())?;
     ensure!(
         chan.read()? == b"ok",
-        "Update SpliceWren on both PCs to the same version"
+        "Update Clipdeck on both PCs to the same version"
     );
     chan.set_read_timeout(Duration::from_secs(60))?;
     Ok(chan)
@@ -109,7 +109,7 @@ impl Drop for Slot {
 }
 
 /// An idle connection from the pool, or a new one. The other side drops idle ones.
-fn channel(app: &AppHandle) -> Result<(splice_peer::Channel, bool)> {
+fn channel(app: &AppHandle) -> Result<(clip_peer::Channel, bool)> {
     let mut pool = POOL.lock().unwrap();
     while let Some((chan, used)) = pool.pop() {
         if used.elapsed() < Duration::from_secs(45) {
@@ -120,14 +120,14 @@ fn channel(app: &AppHandle) -> Result<(splice_peer::Channel, bool)> {
     Ok((connect(app)?, false))
 }
 
-fn keep(chan: splice_peer::Channel) {
+fn keep(chan: clip_peer::Channel) {
     let mut pool = POOL.lock().unwrap();
     if pool.len() < 4 {
         pool.push((chan, Instant::now()));
     }
 }
 
-fn exchange(chan: &mut splice_peer::Channel, request: &Value) -> Result<Value> {
+fn exchange(chan: &mut clip_peer::Channel, request: &Value) -> Result<Value> {
     chan.send_large(request.to_string().as_bytes())?;
     loop {
         let reply: Value = serde_json::from_slice(&chan.receive_large(64 << 20)?)?;
@@ -176,7 +176,7 @@ pub fn call(app: &AppHandle, command: &str, args: Value) -> Result<Value, String
 
 fn slice(app: &AppHandle, args: Value) -> Result<(u64, Vec<u8>)> {
     let request = json!({"cmd": "media", "args": args});
-    let once = |chan: &mut splice_peer::Channel| -> Result<(u64, Vec<u8>)> {
+    let once = |chan: &mut clip_peer::Channel| -> Result<(u64, Vec<u8>)> {
         let header = exchange(chan, &request)?;
         if let Some(error) = header["err"].as_str() {
             anyhow::bail!("{error}");
@@ -272,7 +272,7 @@ fn downloads() -> Result<PathBuf> {
         return Ok(PathBuf::from(data).join("downloads"));
     }
     let home = std::env::var_os("USERPROFILE").context("Missing user folder")?;
-    Ok(PathBuf::from(home).join("Videos").join("SpliceWren"))
+    Ok(PathBuf::from(home).join("Videos").join("Clipdeck"))
 }
 
 /// Copies a clip to this PC, or reuses the copy already here.
@@ -388,6 +388,10 @@ fn run(app: &AppHandle, command: &str, args: Value) -> Result<Value, String> {
     let url = |group: &str, number: i64, ext: &str| format!("{MEDIA}{group}/{number}.{ext}");
     match command {
         "app_mode" => Ok(json!("remote")),
+        "preferences" => Ok(preferences::current(
+            &app.state::<Session>().data,
+            "Clipdeck Companion",
+        )),
         // A configured library, so the first-run assistant stays closed here.
         "configuration" => Ok(json!({"source": "", "library": "remote", "options": null})),
         "health" => Ok(health(app)),
@@ -414,14 +418,18 @@ fn run(app: &AppHandle, command: &str, args: Value) -> Result<Value, String> {
         },
         "drag_clip" => drag(app, id),
         "startup" => desktop::startup_as(
-            "SpliceWren Companion",
+            "Clipdeck Companion",
             args["enable"].as_bool().unwrap_or(false),
         )
         .map(Value::from),
         "network_settings" => desktop::network_settings().map(|_| Value::Null),
-        "browse" | "thumbnail" | "favorite" | "frame_interval" | "export_clip"
+        "window_fullscreen" => {
+            desktop::window_fullscreen(app.clone(), args["on"].as_bool().unwrap_or(false))
+                .map(|_| Value::Null)
+        }
+        "browse" | "categories" | "thumbnail" | "favorite" | "frame_interval" | "export_clip"
         | "export_status" | "game_icon" | "undo" | "index_library" | "overview" | "recent"
-        | "logs" | "replay" => call(app, command, args),
+        | "logs" | "replay" | "crop_detect" | "filmstrip" => call(app, command, args),
         _ => Err("Do this on the streaming PC".into()),
     }
 }

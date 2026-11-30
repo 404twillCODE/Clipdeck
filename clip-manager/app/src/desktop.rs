@@ -31,14 +31,14 @@ fn tray_art(light: bool, mode: &str) -> Option<tauri::image::Image<'static>> {
 }
 pub fn tray(app: &tauri::App) -> tauri::Result<()> {
     let menu = MenuBuilder::new(app)
-        .text("open", "Open SpliceWren")
+        .text("open", "Open Clipdeck")
         .text("pause", "Pause sorting")
         .separator()
         .text("quit", "Quit")
         .build()?;
     tauri::tray::TrayIconBuilder::with_id("main")
         .icon(tray_icon("paused").unwrap_or_else(|| app.default_window_icon().unwrap().clone()))
-        .tooltip("SpliceWren")
+        .tooltip("Clipdeck")
         .menu(&menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => {
@@ -56,11 +56,32 @@ pub fn tray(app: &tauri::App) -> tauri::Result<()> {
         .build(app)?;
     Ok(())
 }
-fn show_window(app: &AppHandle) {
+pub fn show_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+        return;
+    }
+    // Two quick clicks must not both try to build the window.
+    static OPENING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if OPENING.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+    // Building a window inside an event handler can deadlock on Windows.
+    let app = app.clone();
+    thread::spawn(move || {
+        if let Some(config) = app.config().app.windows.first().cloned() {
+            let _ = tauri::WebviewWindowBuilder::from_config(&app, &config).and_then(|b| b.build());
+        }
+        OPENING.store(false, std::sync::atomic::Ordering::Release);
+    });
+}
+#[tauri::command]
+pub fn window_fullscreen(app: AppHandle, on: bool) -> Result<(), String> {
+    match app.get_webview_window("main") {
+        Some(window) => window.set_fullscreen(on).map_err(|e| e.to_string()),
+        None => Ok(()),
     }
 }
 /// The gaming PC's tray: open the library, save a replay or quit.
@@ -73,7 +94,7 @@ pub fn remote_tray(app: &tauri::App) -> tauri::Result<()> {
         .build()?;
     tauri::tray::TrayIconBuilder::with_id("main")
         .icon(tray_icon("ready").unwrap_or_else(|| app.default_window_icon().unwrap().clone()))
-        .tooltip("SpliceWren Companion")
+        .tooltip("Clipdeck Companion")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
@@ -95,7 +116,7 @@ fn startup_value(enable: bool, exe: &Path) -> Option<String> {
 }
 #[tauri::command]
 pub fn startup(enable: bool) -> Result<String, String> {
-    startup_as("SpliceWren", enable)
+    startup_as("Clipdeck", enable)
 }
 pub fn startup_as(name: &str, enable: bool) -> Result<String, String> {
     (|| -> Result<String> {
@@ -129,6 +150,9 @@ pub fn sorted(app: &AppHandle, p: &Path) {
     notify_state(app);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.eval("window.dispatchEvent(new Event('librarychange'))");
+    }
+    if !preferences::enabled(&app.state::<Session>().data, "notify") {
+        return;
     }
     let _ = app
         .notification()
@@ -170,7 +194,7 @@ pub fn record(data: &Path, message: &str) {
 
 pub fn notify_state(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
-        let _ = window.eval("window.dispatchEvent(new Event('splicestate'))");
+        let _ = window.eval("window.dispatchEvent(new Event('clipstate'))");
     }
 }
 #[tauri::command]
@@ -252,7 +276,7 @@ mod packaging_tests {
             }
         }
         let fixture = tempfile::tempdir().unwrap();
-        let exe = fixture.path().join("Folder With Spaces/SpliceWren.exe");
+        let exe = fixture.path().join("Folder With Spaces/Clipdeck.exe");
         assert_eq!(super::startup_value(false, &exe), None);
         assert_eq!(
             super::startup_value(true, &exe),

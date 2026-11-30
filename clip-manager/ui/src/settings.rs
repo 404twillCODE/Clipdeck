@@ -1,10 +1,11 @@
 use super::*;
-use crate::forms::{LibraryField, Output, SourceList};
+use crate::activity::Actions;
+use crate::forms::{load_preferences, LibraryField, Output, Preferences, SourceList, Switch};
 use crate::options::{Categories, Layout, MoveChoice, Naming, Software, Vault};
 use crate::state::State;
 use serde_json::json;
 
-const SECTIONS: [&str; 8] = [
+const SECTIONS: [&str; 9] = [
     "Sorting",
     "Naming",
     "Vault",
@@ -12,6 +13,7 @@ const SECTIONS: [&str; 8] = [
     "Companion",
     "Cleanup",
     "Startup",
+    "Activity",
     "Advanced",
 ];
 
@@ -26,7 +28,26 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
         state.send("connect_obs", args)
     };
     let replay = move |save: bool| state.send("replay", json!({ "save": save }));
-    let startup = move |enable: bool| state.send("startup", json!({ "enable": enable }));
+    let preferences = RwSignal::new(Preferences::default());
+    load_preferences(preferences);
+    let startup = Callback::new(move |enable: bool| {
+        spawn_local(async move {
+            let result = crate::util::request("startup", json!({ "enable": enable })).await;
+            state.say(result);
+            load_preferences(preferences);
+        })
+    });
+    let prefer = move |key: &'static str| {
+        Callback::new(move |value: bool| {
+            spawn_local(async move {
+                let args = json!({ "key": key, "value": value });
+                if let Err(e) = crate::util::request("set_preference", args).await {
+                    state.message.set(e);
+                }
+                load_preferences(preferences);
+            })
+        })
+    };
     let retention = move |apply: bool| {
         let days = days.get_untracked().parse::<u32>().unwrap_or(0);
         state.send("retention", json!({ "apply": apply, "days": days }))
@@ -92,7 +113,7 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                     </div>
                     <div class="panel" hidden=on("Companion")>
                         <p class="muted">
-                            "Run SpliceWren Companion on your gaming PC. Both screens show a code the first time."
+                            "Run Clipdeck Companion on your gaming PC. Both screens show a code the first time."
                         </p>
                         <p data-test="companion-status">
                             {move || state.health.get().get(2).cloned().unwrap_or_default()}
@@ -106,6 +127,13 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                                 "Open network settings"
                             </button>
                         </div>
+                        <Switch
+                            label="Let the gaming PC delete videos"
+                            detail="Deleting removes them for good."
+                            test="switch-remote-delete"
+                            on=Signal::derive(move || preferences.get().remote_delete)
+                            flip=prefer("remote_delete")
+                        />
                     </div>
                     <div class="panel" hidden=on("Cleanup")>
                         <p class="muted">
@@ -123,13 +151,23 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                         </div>
                     </div>
                     <div class="panel" hidden=on("Startup")>
-                        <p class="muted">"Start SpliceWren when you sign in, so new clips get sorted."</p>
-                        <div class="row">
-                            <button class="primary" on:click=move |_| startup(true)>
-                                "Start with Windows"
-                            </button>
-                            <button on:click=move |_| startup(false)>"Turn off"</button>
-                        </div>
+                        <Switch
+                            label="Start with Windows"
+                            detail="Opens quietly so new videos get sorted."
+                            test="switch-startup"
+                            on=Signal::derive(move || preferences.get().startup)
+                            flip=startup
+                        />
+                        <Switch
+                            label="Tell me when a video is sorted"
+                            detail="A small pop-up in the corner of the screen."
+                            test="switch-notify"
+                            on=Signal::derive(move || preferences.get().notify)
+                            flip=prefer("notify")
+                        />
+                    </div>
+                    <div class="stack" hidden=on("Activity")>
+                        <Actions state=state />
                     </div>
                     <div class="panel" hidden=on("Advanced")>
                         <label class="field">
@@ -166,13 +204,21 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
 /// The gaming PC has little to set: everything about sorting lives on the streaming PC.
 #[component]
 pub fn RemoteSettings(state: State) -> impl IntoView {
-    let startup = move |enable: bool| state.send("startup", json!({ "enable": enable }));
+    let preferences = RwSignal::new(Preferences::default());
+    load_preferences(preferences);
+    let startup = Callback::new(move |enable: bool| {
+        spawn_local(async move {
+            let result = crate::util::request("startup", json!({ "enable": enable })).await;
+            state.say(result);
+            load_preferences(preferences);
+        })
+    });
     view! {
         <div class="page">
             <div class="page-head">
                 <h2>"Settings"</h2>
                 <p class="muted">
-                    "Sorting, categories and OBS are set up in SpliceWren on the streaming PC."
+                    "Sorting, categories and OBS are set up in Clipdeck on the streaming PC."
                 </p>
             </div>
             <div class="stack narrow">
@@ -182,7 +228,7 @@ pub fn RemoteSettings(state: State) -> impl IntoView {
                         {move || state.health.get().get(2).cloned().unwrap_or_default()}
                     </p>
                     <p class="muted">
-                        "Pairing: open SpliceWren on the streaming PC, choose Settings > Companion > \
+                        "Pairing: open Clipdeck on the streaming PC, choose Settings > Companion > \
                          Find gaming PC, then confirm the matching code on both screens. Both \
                          networks must be Private."
                     </p>
@@ -194,13 +240,15 @@ pub fn RemoteSettings(state: State) -> impl IntoView {
                     </div>
                 </div>
                 <div class="panel">
-                    <h3>"Start with Windows"</h3>
-                    <p class="muted">"Keeps game names and Alt+Shift+F10 working."</p>
-                    <div class="row">
-                        <button on:click=move |_| startup(true)>"Turn on"</button>
-                        <button on:click=move |_| startup(false)>"Turn off"</button>
-                    </div>
+                    <Switch
+                        label="Start with Windows"
+                        detail="Keeps game names and Alt+Shift+F10 working."
+                        test="switch-startup"
+                        on=Signal::derive(move || preferences.get().startup)
+                        flip=startup
+                    />
                 </div>
+                <Actions state=state />
                 <Output state=state />
             </div>
         </div>

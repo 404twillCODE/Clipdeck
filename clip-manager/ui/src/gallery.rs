@@ -1,6 +1,6 @@
 use super::*;
 use crate::icons::Icon;
-use crate::inspector::Inspector;
+use crate::state::State;
 use crate::util::{day_label, duration, file_name, request};
 use leptos::leptos_dom::helpers::TimeoutHandle;
 use serde::{Deserialize, Serialize};
@@ -14,7 +14,7 @@ extern "C" {
 
 /// A file on this PC, or a video already addressed on the streaming PC.
 pub fn file_url(path: &str) -> String {
-    if path.starts_with("http://wren.localhost/") {
+    if path.starts_with("http://clipdeck.localhost/") {
         path.to_owned()
     } else {
         convert_file_src(path)
@@ -130,7 +130,7 @@ fn GameLabel(game: String) -> impl IntoView {
 }
 
 #[component]
-fn Poster(id: i64, seconds: i64, favorite: bool) -> impl IntoView {
+pub fn Poster(id: i64, seconds: i64, favorite: bool) -> impl IntoView {
     let (src, set_src) = signal(String::new());
     let (failed, set_failed) = signal(false);
     spawn_local(async move {
@@ -202,6 +202,7 @@ fn Tile(
     batch: RwSignal<Vec<i64>>,
     current: RwSignal<Option<Entry>>,
     status: RwSignal<String>,
+    mode: RwSignal<&'static str>,
 ) -> impl IntoView {
     let id = entry.id;
     let name = file_name(&entry.path);
@@ -237,7 +238,14 @@ fn Tile(
                         })
                 }
             />
-            <button class="open" title=name.clone() on:click=move |_| current.set(Some(opened.clone()))>
+            <button
+                class="open"
+                title=name.clone()
+                on:click=move |_| {
+                    mode.set("Player");
+                    current.set(Some(opened.clone()))
+                }
+            >
                 <Poster id=id seconds=entry.seconds favorite=entry.favorite />
                 <span class="tile-text">
                     <span class="tile-name">{name.clone()}</span>
@@ -249,18 +257,18 @@ fn Tile(
 }
 
 #[component]
-pub fn Gallery(
-    filter: RwSignal<String>,
-    screen: ReadSignal<&'static str>,
-    remote: ReadSignal<bool>,
-) -> impl IntoView {
+pub fn Gallery(state: State) -> impl IntoView {
+    let filter = state.tab;
     let query = RwSignal::new(String::new());
     let game = RwSignal::new(String::new());
-    let status = RwSignal::new(String::new());
+    let by_game = RwSignal::new(false);
+    let status = state.toast;
     let batch = RwSignal::new(Vec::<i64>::new());
-    let current = RwSignal::new(None::<Entry>);
-    let mode = RwSignal::new("Details");
+    let current = state.open;
+    let mode = state.mode;
+    let remote = state.remote.read_only();
     let items = RwSignal::new(Vec::<Entry>::new());
+    let categories = RwSignal::new(Vec::<String>::new());
     let latest_request = StoredValue::new(0u32);
 
     let refresh = Callback::new(move |()| {
@@ -280,13 +288,6 @@ pub fn Gallery(
             }
             match result {
                 Ok(found) => {
-                    if let Some(open) = current.get_untracked() {
-                        if let Some(updated) = found.iter().find(|e| e.id == open.id) {
-                            if *updated != open {
-                                current.set(Some(updated.clone()));
-                            }
-                        }
-                    }
                     let chosen = game.get_untracked();
                     if !chosen.is_empty() && !found.iter().any(|e| e.game == chosen) {
                         game.set(String::new());
@@ -307,6 +308,14 @@ pub fn Gallery(
                 .cloned()
                 .collect::<Vec<_>>()
         })
+    });
+    let shown = Memo::new(move |_| {
+        let mut list = shown.get();
+        if by_game.get() {
+            // Stable, so each game stays newest first.
+            list.sort_by(|a, b| a.game.cmp(&b.game));
+        }
+        list
     });
     let games = Memo::new(move |_| {
         items.with(|all| {
@@ -345,14 +354,8 @@ pub fn Gallery(
     let remeasure = move || leptos::prelude::request_animation_frame(measure);
     let resize = window_event_listener(leptos::ev::resize, move |_| measure());
     on_cleanup(move || resize.remove());
-    let changed = window_event_listener(
-        leptos::ev::Custom::new("librarychange"),
-        move |_: web_sys::Event| refresh.run(()),
-    );
-    on_cleanup(move || changed.remove());
 
-    let layout =
-        Memo::new(move |_| shown.with(|v| rows(v, columns.get(), filter.get() == "By game")));
+    let layout = Memo::new(move |_| shown.with(|v| rows(v, columns.get(), by_game.get())));
     let first = Memo::new(move |_| {
         layout.with(|all| {
             all.partition_point(|r| r.top <= scroll.get())
@@ -366,37 +369,75 @@ pub fn Gallery(
         scroll.set(0);
     };
 
+    // Tiles animate in when the view changes, never while scrolling.
+    let entering = RwSignal::new(true);
+    let enter = move || {
+        entering.set(true);
+        set_timeout(
+            move || {
+                entering.try_set(false);
+            },
+            Duration::from_millis(800),
+        );
+    };
+    let tab_row = NodeRef::<leptos::html::Div>::new();
+    let pill = RwSignal::new((0i32, 0i32));
+    let move_pill = move || {
+        leptos::prelude::request_animation_frame(move || {
+            use wasm_bindgen::JsCast;
+            let active = tab_row
+                .try_get_untracked()
+                .flatten()
+                .and_then(|row| row.query_selector("[aria-pressed=true]").ok().flatten())
+                .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok());
+            if let Some(el) = active {
+                pill.try_set((el.offset_left(), el.offset_width()));
+            }
+        });
+    };
     Effect::new(move |_| {
         filter.track();
         game.set(String::new());
         batch.set(Vec::new());
         to_top();
+        enter();
+        move_pill();
         refresh.run(());
+    });
+    // New videos, deletes and renames anywhere in the app show up here.
+    Effect::new(move |_| {
+        state.revision.track();
+        if state.screen.get() != "Library" {
+            return;
+        }
+        refresh.run(());
+        spawn_local(async move {
+            if let Ok(found) = crate::util::call("categories").await {
+                if let Ok(names) = serde_wasm_bindgen::from_value::<Vec<String>>(found) {
+                    if categories.get_untracked() != names {
+                        categories.set(names);
+                    }
+                }
+            }
+            move_pill();
+        });
+    });
+    Effect::new(move |_| {
+        if state.screen.get() == "Library" {
+            enter();
+            move_pill();
+            remeasure();
+        }
+    });
+    Effect::new(move |_| {
+        current.track();
+        remeasure();
     });
     // Bulk actions only ever apply to clips from the game that is on screen.
     Effect::new(move |_| {
         game.track();
         batch.set(Vec::new());
     });
-    Effect::new(move |previous: Option<&'static str>| {
-        let at = screen.get();
-        // 4: choosing another library view must not collapse the player.
-        if previous != Some(at) {
-            if at == "Editor" {
-                mode.set("Editor");
-            } else if at == "Library" {
-                mode.set("Details");
-            }
-        }
-        remeasure();
-        at
-    });
-    Effect::new(move |_| {
-        current.track();
-        mode.track();
-        remeasure();
-    });
-
     let pending = StoredValue::new(None::<TimeoutHandle>);
     let search = move |text: String| {
         query.set(text);
@@ -457,21 +498,12 @@ pub fn Gallery(
                 done += 1;
                 batch.update(|v| v.retain(|n| *n != id));
             }
-            refresh.run(());
+            state.changed();
             status.set(format!("{done} completed."));
             working.set(false);
         });
     };
 
-    let title = move || {
-        if screen.get() == "Editor" {
-            "Editor".to_owned()
-        } else if filter.get() == "All" {
-            "Library".to_owned()
-        } else {
-            filter.get()
-        }
-    };
     let count = move || {
         let n = shown.with(Vec::len);
         match n {
@@ -481,7 +513,7 @@ pub fn Gallery(
         }
     };
     let visible_rows = move || {
-        let by_game = filter.get() == "By game";
+        let grouped = by_game.get();
         let width = columns.get();
         layout.with(|all| {
             shown.with(|entries| {
@@ -492,7 +524,7 @@ pub fn Gallery(
                         let tiles = entries[row.first..row.first + row.count].to_vec();
                         // Rows keep their DOM nodes until something they show changes.
                         let key = tiles.iter().fold(
-                            format!("{by_game}|{width}|{:?}", row.header),
+                            format!("{grouped}|{width}|{:?}", row.header),
                             |key, e| {
                                 format!("{key}|{}:{}:{}:{}", e.id, e.favorite, e.seconds, e.path)
                             },
@@ -517,9 +549,7 @@ pub fn Gallery(
         }
         let index = layout.with(|all| all.get(first.get()).map(|r| r.first));
         index
-            .and_then(|i| {
-                shown.with(|v| v.get(i).map(|e| group_label(e, filter.get() == "By game")))
-            })
+            .and_then(|i| shown.with(|v| v.get(i).map(|e| group_label(e, by_game.get()))))
             .unwrap_or_default()
     };
     let empty_text = move || {
@@ -532,9 +562,13 @@ pub fn Gallery(
                     "The Vault is empty",
                     "Copy a clip to the Vault to keep it safe.",
                 ),
+                _ if filter.get() != "All" => (
+                    "Nothing here yet",
+                    "Videos sorted into this category will show up here.",
+                ),
                 _ if remote.get() => (
                     "Nothing to show",
-                    "Check that SpliceWren is open on the streaming PC and both are paired.",
+                    "Check that Clipdeck is open on the streaming PC and both are paired.",
                 ),
                 _ => (
                     "No clips yet",
@@ -544,17 +578,70 @@ pub fn Gallery(
         }
     };
 
+    let tabs = move || {
+        let mut list = vec![("All".to_owned(), "All".to_owned())];
+        list.extend(
+            categories
+                .get()
+                .into_iter()
+                .map(|name| (format!("cat:{name}"), name)),
+        );
+        list.push(("Vault".to_owned(), "Vault".to_owned()));
+        list.push(("Favorites".to_owned(), "Favorites".to_owned()));
+        list
+    };
+
     view! {
         <div class="library">
             <section class="browser" class:selecting=move || !batch.with(Vec::is_empty)>
                 <header class="toolbar">
-                    <h2>{title}<small>{count}</small></h2>
+                    <div class="tabs" node_ref=tab_row>
+                        <span
+                            class="tab-pill"
+                            style:left=move || format!("{}px", pill.get().0)
+                            style:width=move || format!("{}px", pill.get().1)
+                        ></span>
+                        {move || {
+                            tabs()
+                                .into_iter()
+                                .map(|(value, label)| {
+                                    let pressed = value.clone();
+                                    let test = format!("view-{label}");
+                                    view! {
+                                        <button
+                                            class="tab"
+                                            data-test=test
+                                            aria-pressed=move || {
+                                                (filter.get() == pressed).to_string()
+                                            }
+                                            on:click=move |_| filter.set(value.clone())
+                                        >
+                                            {label}
+                                        </button>
+                                    }
+                                })
+                                .collect_view()
+                        }}
+                    </div>
+                    <span class="count">{count}</span>
+                    <button
+                        class="chip"
+                        data-test="group-games"
+                        aria-pressed=move || by_game.get().to_string()
+                        on:click=move |_| {
+                            to_top();
+                            by_game.update(|b| *b = !*b);
+                            enter();
+                        }
+                    >
+                        "Group by game"
+                    </button>
                     <div class="search">
                         <Icon name="search" />
                         <input
                             data-test="search"
                             aria-label="Search clips"
-                            placeholder="Search name, game or tag"
+                            placeholder="Filter this view"
                             prop:value=query
                             on:input=move |e| search(event_target_value(&e))
                         />
@@ -574,7 +661,7 @@ pub fn Gallery(
                 </header>
                 <div
                     class="chips"
-                    hidden=move || games.with(|g| g.len() < 2) || filter.get() == "By game"
+                    hidden=move || games.with(|g| g.len() < 2)
                 >
                     <button
                         class="chip"
@@ -609,11 +696,13 @@ pub fn Gallery(
                             .collect_view()
                     }}
                 </div>
-                <div class="hint" hidden=move || screen.get() != "Editor" || current.get().is_some()>
-                    "Choose a clip to trim or export it."
-                </div>
                 <div class="current-group">{current_group}</div>
-                <div class="scroll-grid" node_ref=viewport on:scroll=move |_| measure()>
+                <div
+                    class="scroll-grid"
+                    class:entering=entering
+                    node_ref=viewport
+                    on:scroll=move |_| measure()
+                >
                     <Show when=move || shown.with(Vec::is_empty)>
                         <div class="empty">
                             <Icon name="clips" />
@@ -645,6 +734,7 @@ pub fn Gallery(
                                                     batch=batch
                                                     current=current
                                                     status=status
+                                                    mode=mode
                                                 />
                                             }
                                         })
@@ -656,16 +746,6 @@ pub fn Gallery(
                     <div style:height=move || format!("{}px", space_below())></div>
                 </div>
             </section>
-            <Show when=move || current.with(Option::is_some)>
-                <Inspector
-                    current=current
-                    mode=mode
-                    screen=screen
-                    status=status
-                    refresh=refresh
-                    remote=remote
-                />
-            </Show>
             <Show when=move || !batch.with(Vec::is_empty)>
                 <div class="bulk">
                     <strong>{move || format!("{} selected", batch.with(Vec::len))}</strong>
@@ -700,18 +780,6 @@ pub fn Gallery(
                         class="icon-button"
                         aria-label="Clear selection"
                         on:click=move |_| batch.set(Vec::new())
-                    >
-                        <Icon name="close" />
-                    </button>
-                </div>
-            </Show>
-            <Show when=move || !status.with(String::is_empty)>
-                <div class="toast" role="status">
-                    <span>{move || crate::util::tidy(&status.get())}</span>
-                    <button
-                        class="icon-button"
-                        aria-label="Dismiss"
-                        on:click=move |_| status.set(String::new())
                     >
                         <Icon name="close" />
                     </button>

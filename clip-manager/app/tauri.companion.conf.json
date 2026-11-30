@@ -1,11 +1,11 @@
 {
-  "productName": "SpliceWren Companion",
-  "identifier": "dev.404twill.splicewren.companion",
-  "mainBinaryName": "splicewren-companion",
+  "productName": "Clipdeck Companion",
+  "identifier": "dev.404twill.clipdeck.companion",
+  "mainBinaryName": "clipdeck-companion",
   "app": {
     "windows": [
       {
-        "title": "SpliceWren Companion",
+        "title": "Clipdeck Companion",
         "dragDropEnabled": false,
         "width": 1080,
         "height": 720
