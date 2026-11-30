@@ -15,11 +15,10 @@
 
 ## Current limits
 
-Name: Clipdeck, chosen by the user (earlier working names were Clip Manager and SpliceWren). An unrelated Apple app is called Clip Deck. The bird artwork (wren.svg) stays until the new logo is picked.
+Name: Clipdeck, chosen by the user (earlier working names were Clip Manager and SpliceWren). An unrelated Apple app is called Clip Deck. The logo is three neon-outline cards with a play mark; every icon is drawn by `app/icons/make-icons.py`.
 
 ## Desktop refresh
 
-- The original wren uses an angular wing cutout to keep the silhouette readable in one color.
 - First launch moves the previous identifier's data before opening SQLite. Both folders are preserved for manual review when their contents conflict.
 - The main installer requests elevation for program-scoped Private/LocalSubnet firewall rules. The companion installs for the current user and makes outbound connections. Each installation generates its own pairing identity at runtime.
 - The isolated WebView2 benchmark with 10,007 indexed entries observed the first rendered window in 266 ms and the midpoint after scrolling in 73 ms, with 81 mounted tiles. Bulk entries are metadata fixtures. The measurement includes driver latency and excludes decoding thousands of real videos.

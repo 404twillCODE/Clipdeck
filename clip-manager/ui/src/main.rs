@@ -157,7 +157,7 @@ fn App() -> impl IntoView {
     view! {
         <main class="workspace" class:setup=move || screen.get() == "Setup" data-section=section>
             <aside class="rail">
-                <img class="brand" alt="Clipdeck" src="wren.svg" />
+                <img class="brand" alt="Clipdeck" src="logo.svg" />
                 <nav>
                     <span class="nav-pill" style:top=move || format!("{}px", place() * 68)></span>
                     {PAGES
