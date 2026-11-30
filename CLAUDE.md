@@ -1,0 +1,5 @@
+Read [MAC.md](MAC.md) before changing anything. It holds the owner's standing rules for the
+Windows and Mac apps, how to build and test on a Mac, and what to do when the owner says
+"there's a new update". In short: main only, never force push, no AI author or co-author lines,
+bump the version and release notes after every tested app change, and never rename the
+Windows installer file.
