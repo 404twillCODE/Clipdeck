@@ -2,7 +2,6 @@ node_modules/
 dist/
 dist-electron/
 release/
-website/public/download/
 *.log
 .DS_Store
 
@@ -11,3 +10,4 @@ website/public/download/
 /old/python-tkinter/build/
 /clip-manager/target/
 /clip-manager/target/
+.vercel

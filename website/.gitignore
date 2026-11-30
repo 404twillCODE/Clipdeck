@@ -1,6 +1,2 @@
-.next/
-out/
-node_modules/
-.DS_Store
-.next-build/
-.next-dev/
+.vercel
+.env*

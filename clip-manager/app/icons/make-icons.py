@@ -10,7 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
-SITE = HERE.parents[2] / "website" / "public"
+SITE = HERE.parents[2] / "website" / "assets"
 INK = "#14141F"
 ORANGE, TEAL, CREAM = "#E4572E", "#17A398", "#F5F1E8"
 
@@ -87,7 +87,7 @@ def main():
         small = render(SMALL, work, "small")
 
     (HERE / "logo.svg").write_text(FULL, encoding="utf-8", newline="\n")
-    (SITE / "icon.svg").write_text(FULL, encoding="utf-8", newline="\n")
+    (SITE / "logo.svg").write_text(FULL, encoding="utf-8", newline="\n")
 
     sizes = [16, 24, 32, 48, 64, 128, 256]
     frames = [shrink(small if s <= 48 else full, s) for s in sizes]

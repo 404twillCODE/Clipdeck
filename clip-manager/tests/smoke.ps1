@@ -9,7 +9,7 @@ $library=$source
 foreach($kind in '.Clips/Horizontal','.Clips/Vertical','.Recordings/2025-10-16'){ $null=New-Item -Type Directory "$source/$kind" }
 $data=New-Item -Type Directory "$root/data"
 $bin=Join-Path $PSScriptRoot ../target/release
-& "$bin/media/ffmpeg.exe" -v error -f lavfi -i color=size=160x90:rate=10 -f lavfi -i sine=frequency=440 -f lavfi -i sine=frequency=880 -map 0:v -map 1:a -map 2:a -t 3 -c:a aac -c:v libopenh264 "$source/replay.mp4"
+& "$bin/media/ffmpeg.exe" -v error -f lavfi -i "gradients=s=640x360:r=10:n=3:c0=0x1d2e4e:c1=0x8a4b3c:c2=0x2f6b5e:speed=0.01:seed=7" -f lavfi -i sine=frequency=440 -f lavfi -i sine=frequency=880 -map 0:v -map 1:a -map 2:a -t 3 -c:a aac -c:v libopenh264 "$source/replay.mp4"
 Copy-Item "$source/replay.mp4" "$source/game Backtrack.mp4"
 Copy-Item "$source/replay.mp4" "$source/long session.mp4"
 Copy-Item "$source/replay.mp4" "$source/.Recordings/2025-10-16/001.mp4"
