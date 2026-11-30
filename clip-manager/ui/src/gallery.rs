@@ -4,7 +4,10 @@ use crate::state::State;
 use crate::util::{day_label, duration, file_name, request};
 use leptos::leptos_dom::helpers::TimeoutHandle;
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
+use std::{
+    sync::atomic::{AtomicU32, Ordering},
+    time::Duration,
+};
 
 #[wasm_bindgen]
 extern "C" {
@@ -12,12 +15,23 @@ extern "C" {
     fn convert_file_src(path: &str) -> String;
 }
 
-/// A file on this PC, or a video already addressed on another computer.
+/// Goes up whenever the library changes.
+static CHANGES: AtomicU32 = AtomicU32::new(0);
+pub fn files_changed() {
+    CHANGES.fetch_add(1, Ordering::Relaxed);
+}
+
+/// A file on this PC, or a video already addressed on another computer. Trimming puts a
+/// different video under the same name, so after any change the cached one is skipped.
 pub fn file_url(path: &str) -> String {
-    if path.starts_with("http://clipdeck.localhost/") {
+    let address = if path.starts_with("http://clipdeck.localhost/") {
         path.to_owned()
     } else {
         convert_file_src(path)
+    };
+    match CHANGES.load(Ordering::Relaxed) {
+        0 => address,
+        changes => format!("{address}?v={changes}"),
     }
 }
 

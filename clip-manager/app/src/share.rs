@@ -15,7 +15,7 @@ pub const UNSUPPORTED: &str = "unsupported";
 pub const SLICE: u64 = 4 * 1024 * 1024;
 
 /// Everything this version answers, told to each computer as it connects.
-pub const COMMANDS: [&str; 22] = [
+pub const COMMANDS: [&str; 24] = [
     "browse",
     "thumbnail",
     "categories",
@@ -38,10 +38,14 @@ pub const COMMANDS: [&str; 22] = [
     "recent",
     "logs",
     "replay",
+    "trim_clip",
+    "rename_game",
 ];
 
 /// Actions another computer may run on a clip. Copying and revealing happen on its own side.
-const ACTIONS: [&str; 6] = ["rename", "category", "tag", "marker", "vault", "delete"];
+const ACTIONS: [&str; 7] = [
+    "rename", "category", "tag", "marker", "vault", "delete", "game",
+];
 
 pub fn serve(
     app: &tauri::AppHandle,
@@ -98,7 +102,7 @@ pub fn serve(
         channel.send_large(reply.to_string().as_bytes())?;
         if matches!(
             command.as_str(),
-            "manage" | "favorite" | "undo" | "export_clip"
+            "manage" | "favorite" | "undo" | "export_clip" | "trim_clip" | "rename_game"
         ) {
             desktop::library_changed(app);
         }
@@ -184,11 +188,24 @@ fn dispatch(app: &tauri::AppHandle, command: &str, args: &Value) -> Result<Value
             text("mode"),
         ))?),
         "export_status" => out(edit::export_status(flag("cancel"))),
+        // Trimming removes footage for good, so it follows the same switch as deleting.
+        "trim_clip" if !preferences::enabled(&state().data, "remote_delete") => {
+            Err("Deleting from other computers is turned off there, so trimming is too".into())
+        }
+        "trim_clip" => out(block_on(trim::trim_clip(
+            app.clone(),
+            state(),
+            id()?,
+            number("start"),
+            number("end"),
+            number("length"),
+        ))?),
+        "rename_game" => out(names::rename_game(state(), text("from"), text("to"))?),
         "crop_detect" => out(block_on(analyze::crop_detect(app.clone(), state(), id()?))?),
         "filmstrip" => out(block_on(analyze::filmstrip(app.clone(), state(), id()?))?),
         "game_icon" => out(art::game_icon(state(), text("game"))),
         "undo" => out(block_on(actions::undo(state()))?),
-        "index_library" => out(block_on(library::index_library(state()))?),
+        "index_library" => out(block_on(library::index_library(app.clone(), state()))?),
         "overview" => out(block_on(library::overview(state()))?),
         "recent" => out(recent(state())?),
         "logs" => out(desktop::logs(state())),
@@ -205,7 +222,8 @@ fn version(data: &Path) -> Result<String> {
     Ok(db.query_row(
         "SELECT (SELECT count(*)||'.'||coalesce(max(id),0)||'.'||coalesce(sum(favorite),0)||'.'||\
          coalesce(sum(length(path)),0) FROM clips)||'.'||(SELECT count(*) FROM tags)||'.'||\
-         (SELECT coalesce(max(id),0)||'.'||coalesce(sum(undone),0) FROM history)",
+         (SELECT coalesce(max(id),0)||'.'||coalesce(sum(undone),0) FROM history)||'.'||\
+         (SELECT coalesce(sum(duration),0)||'.'||coalesce(sum(length(game)),0) FROM details)",
         [],
         |row| row.get(0),
     )?)

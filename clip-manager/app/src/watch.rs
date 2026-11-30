@@ -3,6 +3,7 @@ use chrono::{DateTime, Local};
 use clip_core::profile::{category, expand, Options, Profile};
 use serde_json::{json, Value};
 
+use crate::names;
 use std::time::Instant;
 struct Route {
     dir: PathBuf,
@@ -17,6 +18,7 @@ fn route(
     probe: &Path,
     db: Option<&rusqlite::Connection>,
     live_game: Option<String>,
+    aliases: &names::Aliases,
 ) -> Result<Route> {
     let name = p
         .file_stem()
@@ -59,6 +61,7 @@ fn route(
             let fresh = time.signed_duration_since(Local::now()).num_seconds() > -300;
             live_game.filter(|_| fresh)
         })
+        .map(|s| names::resolve(aliases, &s))
         .filter(|s| clip_core::events::is_game(s) && clip_core::profile::valid_label(s))
         .unwrap_or_else(|| "Unknown game".into());
     Ok(Route {
@@ -112,7 +115,8 @@ pub async fn preview(
                 lines.push(format!("Processing: {}", p.display()));
                 continue;
             }
-            let Route { dir: d, name, .. } = route(&plan, p, &probe, None, None)?;
+            let Route { dir: d, name, .. } =
+                route(&plan, p, &probe, None, None, &Default::default())?;
             lines.push(format!(
                 "{} → {}.{}",
                 p.display(),
@@ -264,7 +268,7 @@ fn live_game(app: &tauri::AppHandle, data: &Path) -> Option<String> {
     {
         None
     } else {
-        clip_core::events::foreground_game()
+        Some(clip_core::games::current()).filter(|game| !game.is_empty())
     }
 }
 fn monitor(
@@ -325,7 +329,14 @@ fn monitor(
                     date,
                     game,
                     seconds,
-                } = route(profile, &p, probe, Some(&db), live_game(app, data))?;
+                } = route(
+                    profile,
+                    &p,
+                    probe,
+                    Some(&db),
+                    live_game(app, data),
+                    &names::load(data),
+                )?;
                 let mut ancestor = d.as_path();
                 while !ancestor.exists() {
                     ancestor = ancestor.parent().context("Destination unavailable")?;

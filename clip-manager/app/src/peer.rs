@@ -352,7 +352,8 @@ fn session(app: &tauri::AppHandle, socket: TcpStream) -> Result<()> {
                 let mut live = state.peer.live.lock().unwrap();
                 if let Some(one) = live.get_mut(&id) {
                     one.game = if clip_core::events::is_game(&game) {
-                        game
+                        // Earlier versions send the program's name; give it the proper one.
+                        clip_core::games::choose_name(&game, &[])
                     } else {
                         String::new()
                     };

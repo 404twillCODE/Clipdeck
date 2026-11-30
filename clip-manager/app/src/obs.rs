@@ -58,7 +58,7 @@ pub async fn connect_obs(
                                 {
                                     let companion = s.peer.game.lock().unwrap().clone();
                                     if companion.is_empty() {
-                                        clip_core::events::foreground_game().unwrap_or_default()
+                                        clip_core::games::current()
                                     } else {
                                         companion
                                     }

@@ -167,11 +167,18 @@ fn exchange(chan: &mut clip_peer::Channel, request: &Value) -> Result<Value> {
 pub fn call(app: &AppHandle, command: &str, args: Value) -> Result<Value, String> {
     let repeatable = !matches!(
         command,
-        "manage" | "favorite" | "undo" | "export_clip" | "replay" | "index_library"
+        "manage"
+            | "favorite"
+            | "undo"
+            | "export_clip"
+            | "trim_clip"
+            | "rename_game"
+            | "replay"
+            | "index_library"
     );
     let request = json!({"cmd": command, "args": args});
     // An export can run for minutes; it must not hold up browsing.
-    let _slot = (command != "export_clip").then(slot);
+    let _slot = (!matches!(command, "export_clip" | "trim_clip")).then(slot);
     let attempt = |fresh: bool| -> Result<(Value, bool)> {
         let (mut chan, reused) = if fresh {
             (connect(app)?, false)
@@ -455,8 +462,9 @@ fn run(app: &AppHandle, command: &str, args: Value) -> Result<Value, String> {
                 .map(|_| Value::Null)
         }
         "browse" | "categories" | "thumbnail" | "favorite" | "frame_interval" | "export_clip"
-        | "export_status" | "game_icon" | "undo" | "index_library" | "overview" | "recent"
-        | "logs" | "replay" | "crop_detect" | "filmstrip" => call(app, command, args),
+        | "export_status" | "trim_clip" | "rename_game" | "game_icon" | "undo"
+        | "index_library" | "overview" | "recent" | "logs" | "replay" | "crop_detect"
+        | "filmstrip" => call(app, command, args),
         _ => Err("Do this on the computer that keeps your clips".into()),
     }
 }

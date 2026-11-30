@@ -110,6 +110,14 @@ pub fn Inspector(
     let confirm_delete = RwSignal::new(false);
     let tag = RwSignal::new(String::new());
     let category = RwSignal::new(String::new());
+    let game_name = RwSignal::new(String::new());
+    // Trimming replaces the clip and cannot be undone, so it takes a second press.
+    let confirm_trim = RwSignal::new(false);
+    // When the first press happened, so a double-click cannot be both presses.
+    let asked_at = StoredValue::new(0.0f64);
+    let trimming = RwSignal::new(false);
+    // Goes up after a trim, so the player and its pictures load the new file.
+    let version = RwSignal::new(0u32);
 
     let speed = RwSignal::new(String::from("1"));
     let volume = RwSignal::new(1.0f64);
@@ -182,13 +190,14 @@ pub fn Inspector(
             let _ = request("window_fullscreen", serde_json::json!({ "on": false })).await;
         });
     });
-    let asked_strip = StoredValue::new(0i64);
+    let asked_strip = StoredValue::new((0i64, 0u32));
     Effect::new(move |_| {
         let chosen = id.get();
-        if mode.get() != "Editor" || asked_strip.get_value() == chosen {
+        let now = (chosen, version.get());
+        if mode.get() != "Editor" || asked_strip.get_value() == now {
             return;
         }
-        asked_strip.set_value(chosen);
+        asked_strip.set_value(now);
         spawn_local(async move {
             let frames = request("filmstrip", Id { id: chosen }).await.and_then(|v| {
                 serde_wasm_bindgen::from_value::<Vec<String>>(v).map_err(|e| e.to_string())
@@ -201,12 +210,28 @@ pub fn Inspector(
         });
     });
 
+    // Another computer trimming the open clip changes its length: load the new file.
+    let seconds = Memo::new(move |_| current.with(|c| c.as_ref().map(|e| (e.id, e.seconds))));
+    Effect::new(move |before: Option<Option<(i64, i64)>>| {
+        let now = seconds.get();
+        if let (Some(Some((old_id, old))), Some((id, new))) = (before, now) {
+            if old_id == id && old > 0 && old != new && !trimming.get_untracked() {
+                version.update(|v| *v += 1);
+            }
+        }
+        now
+    });
     // A different clip resets the player. Renaming the open clip only moves its file.
     let path = Memo::new(move |_| current.with(|c| c.as_ref().map(|e| e.path.clone())));
     Effect::new(move |_| {
         let chosen = id.get();
+        version.track();
         let Some(file) = path.get() else { return };
         new_name.set(stem(&file));
+        confirm_trim.set(false);
+        game_name.set(
+            current.with_untracked(|c| c.as_ref().map_or_else(String::new, |e| e.game.clone())),
+        );
         confirm_delete.set(false);
         renaming.set(false);
         sharing.set(false);
@@ -281,13 +306,14 @@ pub fn Inspector(
         }
         speed.set(value);
     };
-    let asked_area = StoredValue::new(0i64);
+    let asked_area = StoredValue::new((0i64, 0u32));
     Effect::new(move |_| {
         let chosen = id.get();
-        if asked_area.get_value() == chosen {
+        let now = (chosen, version.get());
+        if asked_area.get_value() == now {
             return;
         }
-        asked_area.set_value(chosen);
+        asked_area.set_value(now);
         spawn_local(async move {
             let found = request("crop_detect", Id { id: chosen })
                 .await
@@ -360,6 +386,7 @@ pub fn Inspector(
                         "rename" => "Renamed.".into(),
                         "category" => "Moved.".into(),
                         "tag" => "Tag added.".into(),
+                        "game" => "Game set.".into(),
                         "marker" => "Marker added.".into(),
                         "vault" => "Copied to the Vault.".into(),
                         "clipboard" => "File copied.".into(),
@@ -405,6 +432,49 @@ pub fn Inspector(
                 }
                 Err(e) => status.set(tidy(&e)),
             }
+        });
+    };
+    let trim = move || {
+        if trimming.get_untracked() {
+            return;
+        }
+        if !confirm_trim.get_untracked() {
+            confirm_trim.set(true);
+            asked_at.set_value(js_sys::Date::now());
+            return;
+        }
+        if js_sys::Date::now() - asked_at.get_value() < 600.0 {
+            return;
+        }
+        confirm_trim.set(false);
+        let args = serde_json::json!({
+            "id": id.get_untracked(),
+            "start": start.get_untracked(),
+            "end": end.get_untracked(),
+            // What was on screen, so a clip changed elsewhere is not cut by old marks.
+            "length": length.get_untracked(),
+        });
+        trimming.set(true);
+        previewing.set(false);
+        // Let go of the file before it is replaced.
+        url.set(String::new());
+        audio.set(Vec::new());
+        status.set("Trimming...".into());
+        spawn_local(async move {
+            let result = request("trim_clip", args).await;
+            status.set(match &result {
+                Ok(v) => v.as_string().unwrap_or_else(|| "Trimmed.".into()),
+                Err(e) => tidy(e),
+            });
+            trimming.try_set(false);
+            if result.is_ok() {
+                mode.try_set("Player");
+                // The seconds change with it; do not load the same new file twice.
+            }
+            // Loads whatever is there now: the new clip, or the untouched original.
+            crate::gallery::files_changed();
+            version.try_update(|v| *v += 1);
+            refresh.run(());
         });
     };
     let progress = move |cancel: bool| {
@@ -971,7 +1041,7 @@ pub fn Inspector(
                         </div>
                         <div class="row">
                             <span class="muted">
-                                "Drag either yellow end. I and O set them where the video is."
+                                "Drag either yellow end. A trim can start a few seconds early, on the nearest earlier keyframe."
                             </span>
                             <span class="grow"></span>
                             <button on:click=move |_| play_selection()>
@@ -981,19 +1051,34 @@ pub fn Inspector(
                             <button
                                 class="primary"
                                 data-test="save-trim"
-                                on:click=move |_| export("trim")
+                                class:danger-fill=move || confirm_trim.get()
+                                on:click=move |_| trim()
+                                on:blur=move |_| confirm_trim.set(false)
                             >
-                                "Save copy"
+                                {move || {
+                                    if confirm_trim.get() {
+                                        "Replace the clip with this part?"
+                                    } else {
+                                        "Trim clip"
+                                    }
+                                }}
                             </button>
                         </div>
                         <details>
                             <summary>"Exact cut and other formats"</summary>
                             <div class="row">
+                                <span class="muted">"Separate copies, saved in Exports:"</span>
+                                <button
+                                    data-test="save-copy"
+                                    on:click=move |_| export("trim")
+                                >
+                                    "Selection"
+                                </button>
                                 <button
                                     title="Re-encodes so the cut lands on the exact frame"
                                     on:click=move |_| export("precise")
                                 >
-                                    "Precise trim"
+                                    "Exact cut"
                                 </button>
                                 <button on:click=move |_| export("remux")>"MP4"</button>
                                 <button on:click=move |_| export("vertical")>"Vertical 9:16"</button>
@@ -1050,6 +1135,15 @@ pub fn Inspector(
                     }>
                         <label class="field">"Name"<input bind:value=new_name /></label>
                         <button type="submit">"Rename"</button>
+                    </form>
+                    <form on:submit=move |e| {
+                        e.prevent_default();
+                        manage("game", game_name.get_untracked())
+                    }>
+                        <label class="field">
+                            "Game"<input data-test="game-name" bind:value=game_name />
+                        </label>
+                        <button type="submit" data-test="game-save">"Set"</button>
                     </form>
                     <form on:submit=move |e| {
                         e.prevent_default();

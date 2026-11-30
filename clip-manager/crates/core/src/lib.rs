@@ -74,6 +74,7 @@ pub fn open_db(path: &Path) -> Result<Connection> {
     CREATE TABLE IF NOT EXISTS moves(id INTEGER PRIMARY KEY,source TEXT,digest TEXT,path TEXT,stage TEXT,full INTEGER,state TEXT);
     CREATE TABLE IF NOT EXISTS restored_sources(source TEXT,digest TEXT,PRIMARY KEY(source,digest));
     CREATE TABLE IF NOT EXISTS captures(id INTEGER PRIMARY KEY,path TEXT,game TEXT, captured_at INTEGER DEFAULT(unixepoch()));
+    CREATE TABLE IF NOT EXISTS trims(clip INTEGER PRIMARY KEY,original TEXT,aside TEXT,destination TEXT,done INTEGER);
     CREATE TABLE IF NOT EXISTS identities(clip INTEGER PRIMARY KEY, file_key TEXT);
     CREATE TABLE IF NOT EXISTS renditions(original TEXT PRIMARY KEY,path TEXT);
     CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY,clip INTEGER,kind TEXT,original TEXT,result TEXT,undone INTEGER DEFAULT 0);
@@ -329,4 +330,5 @@ pub mod profile;
 pub mod settings;
 
 pub mod events;
+pub mod games;
 pub mod migration;

@@ -48,7 +48,9 @@ pub async fn track_mix(
             .as_nanos();
         let mut paths = Vec::new();
         for (n, _) in streams.iter().enumerate() {
-            let dest = cache.join(format!("{id}-{version}-{n}.m4a"));
+            // The size as well: trimming replaces a file and keeps its date.
+            let size = p.metadata()?.len();
+            let dest = cache.join(format!("{id}-{version}-{size}-{n}.m4a"));
             if !dest.exists() {
                 let stage = tempfile::Builder::new()
                     .suffix(".partial")

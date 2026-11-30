@@ -293,6 +293,12 @@ button.seg[aria-pressed="true"] { background: var(--hover); color: var(--text); 
 .review-title input:not([type="checkbox"]):not([type="range"]) { width: 420px; max-width: 100%; border: 2px solid var(--teal); font-size: 18px; font-weight: 700; }
 .review { position: relative; }
 
+button.primary.danger-fill, button.primary.danger-fill:hover:not(:disabled) { background: #ff5c5c; color: #210508; }
+.filmstrip:empty::after { content: "Loading the preview pictures..."; display: grid; place-items: center; width: 100%; font-size: 12px; color: var(--muted); }
+.game-row { display: flex; align-items: center; gap: 10px; }
+.game-row input:not([type="checkbox"]):not([type="range"]) { flex: 1; min-width: 0; }
+.game-row .muted { flex: none; width: 76px; }
+
 /* Sharing */
 .dialog-shade { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; background: rgb(5 5 10 / 76%); }
 .dialog { width: min(480px, 92%); display: grid; gap: 14px; padding: 24px; border-radius: 22px; background: var(--surface); border: 1px solid var(--line-strong); text-align: center; }

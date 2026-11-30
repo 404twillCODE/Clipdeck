@@ -1,5 +1,5 @@
 import {mkdir,writeFile} from "node:fs/promises";
-import {existsSync,readdirSync} from "node:fs";
+import {existsSync,readdirSync,statSync} from "node:fs";
 import {fileURLToPath} from "node:url";
 import {execFileSync} from "node:child_process";
 import path from "node:path";
@@ -119,7 +119,7 @@ await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"
  await until(()=>evaluate("!document.querySelector('main').classList.contains('setup')"),"Wizard completion");
  await click("nav-Library"); await screenshot("empty-library");
  await click("nav-Settings");
- for (const section of ["Naming","Vault","OBS","General","Cleanup","Updates","This computer","Advanced","Sorting"]) {
+ for (const section of ["Games","Naming","Vault","OBS","General","Cleanup","Updates","This computer","Advanced","Sorting"]) {
    await click("tab-"+section);
    assert.equal(await evaluate("document.querySelector('main').dataset.section"),section);
  }
@@ -269,6 +269,46 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  await evaluate("document.querySelectorAll('.tile .open')[1].click()");
  await click("close-inspector");
  await delay(1500);
+ // A game's name is corrected once, for every clip that has it.
+ await click("nav-Settings");await click("tab-Games");
+ await until(()=>evaluate("!!document.querySelector('[data-test=\"game-Training Circuit\"]')"),"Games listed");
+ await evaluate("(()=>{const el=document.querySelector('[data-test=\"game-Training Circuit\"]');el.value='Practice Track';el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));})()");
+ await until(()=>db.prepare("SELECT count(*) AS n FROM details WHERE game='Practice Track'").get().n===4,"Game renamed everywhere");
+ await screenshot("games");
+ // Trimming replaces the clip itself, after a second press.
+ await click("nav-Library");
+ await until(()=>evaluate("document.querySelectorAll('.tile').length===10"),"Library before trimming");
+ await evaluate("Array.from(document.querySelectorAll('.tile .open')).find(b=>b.title==='Pine Valley.mp4').click()");
+ await until(()=>evaluate("document.querySelector('#clip-player')?.readyState>=1"),"Clip to trim for good");
+ await click("mode-Editor");
+ await input("[data-test=trim-end]","1.5");
+ const target=db.prepare("SELECT id,path FROM clips WHERE path LIKE '%Pine Valley.mp4'").get();
+ const wasLength=statSync(target.path).size;
+ await click("save-trim");
+ await delay(500);
+ assert.equal(statSync(target.path).size,wasLength,"One press must not trim");
+ await delay(300);
+ await click("save-trim");
+ await until(()=>db.prepare("SELECT duration FROM details WHERE clip=?").get(target.id).duration<3,"Clip trimmed in place");
+ assert(statSync(target.path).size<wasLength,"The file itself is shorter");
+ assert.equal(db.prepare("SELECT count(*) AS n FROM clips WHERE path<>''").get().n,10,"No extra copy was made");
+ await until(()=>evaluate("document.querySelector('#clip-player')?.readyState>=1&&document.querySelector('#clip-player').duration<2.8"),"Player shows the trimmed clip");
+ // A recording shaped like OBS writes them: 60 fps, keyframes two seconds apart, two
+ // audio tracks, in MKV.
+ await click("close-inspector");
+ const long=path.join(path.dirname(target.path),"Obs shaped.mkv");
+ execFileSync(fileURLToPath(new URL("../target/release/media/ffmpeg.exe",import.meta.url)),["-v","error","-f","lavfi","-i","testsrc2=s=640x360:r=60","-f","lavfi","-i","sine=frequency=300","-f","lavfi","-i","sine=frequency=600","-map","0:v","-map","1:a","-map","2:a","-t","60","-c:v","libopenh264","-g","120","-c:a","aac",long],{windowsHide:true});
+ await evaluate("window.__TAURI__.core.invoke('index_library')");
+ await click("refresh");
+ await until(()=>evaluate("Array.from(document.querySelectorAll('.tile .open')).some(b=>b.title==='Obs shaped.mkv')"),"MKV listed");
+ await evaluate("Array.from(document.querySelectorAll('.tile .open')).find(b=>b.title==='Obs shaped.mkv').click()");
+ await until(()=>evaluate("document.querySelector('#clip-player')?.duration>59"),"MKV plays");
+ await click("mode-Editor");await click("keep-5");await click("save-trim");await delay(800);await click("save-trim");
+ await until(()=>evaluate("/Trimmed to [5-8] seconds/.test(document.querySelector('.toast')?.textContent||'')"),"MKV trimmed to about five seconds");
+ await until(()=>evaluate("document.querySelector('#clip-player')?.duration<8.5"),"Player shows the short MKV");
+ console.log("OBS shaped MKV, last 5 seconds kept:",await evaluate("document.querySelector('.toast span').textContent"));
+ await click("delete");await click("delete");
+ await until(()=>!existsSync(long),"Deleted straight after opening a long clip");
  await click("nav-Computers");await until(()=>evaluate("!!document.querySelector('.computer.mine h3')?.textContent"),"This computer");
  await screenshot("computers");
  await click("nav-Settings");await until(()=>evaluate("!!document.querySelector('.settings-tabs')"),"Interface still responds");

@@ -6,8 +6,9 @@ use crate::state::State;
 use crate::updates::Panel as Updates;
 use serde_json::json;
 
-const SECTIONS: [&str; 10] = [
+const SECTIONS: [&str; 11] = [
     "Sorting",
+    "Games",
     "Naming",
     "Vault",
     "OBS",
@@ -18,6 +19,80 @@ const SECTIONS: [&str; 10] = [
     "Activity",
     "Advanced",
 ];
+
+/// The games found on clips. Renaming one is remembered for everything sorted later.
+#[component]
+fn Games(state: State) -> impl IntoView {
+    let found = RwSignal::new(Vec::<(String, usize)>::new());
+    let load = move || {
+        spawn_local(async move {
+            let clips = crate::util::request("browse", json!({"view": "All", "query": ""}))
+                .await
+                .and_then(|v| {
+                    serde_wasm_bindgen::from_value::<Vec<crate::gallery::Entry>>(v)
+                        .map_err(|e| e.to_string())
+                });
+            let Ok(clips) = clips else { return };
+            let mut games: Vec<(String, usize)> = Vec::new();
+            for clip in clips.into_iter().filter(|c| !c.game.is_empty()) {
+                match games.iter_mut().find(|(name, _)| *name == clip.game) {
+                    Some((_, count)) => *count += 1,
+                    None => games.push((clip.game, 1)),
+                }
+            }
+            games.sort();
+            found.try_set(games);
+        })
+    };
+    load();
+    let rename = move |from: String, to: String| {
+        if to.trim().is_empty() || to.trim() == from {
+            return;
+        }
+        spawn_local(async move {
+            match crate::util::request("rename_game", json!({"from": from, "to": to})).await {
+                Ok(v) => state.toast.set(v.as_string().unwrap_or_default()),
+                Err(e) => state.toast.set(e),
+            }
+            load();
+            state.changed();
+        });
+    };
+    view! {
+        <div class="panel">
+            <h3>"Games"</h3>
+            <p class="muted">
+                "Clipdeck names games by itself. If one is wrong, type the right name and press Enter. It is remembered."
+            </p>
+            <p class="muted" hidden=move || !found.with(Vec::is_empty)>"No games yet."</p>
+            <For
+                each=move || found.get()
+                key=|game| game.clone()
+                children=move |(name, count)| {
+                    let old = name.clone();
+                    view! {
+                        <label class="game-row">
+                            <input
+                                data-test=format!("game-{name}")
+                                aria-label=format!("Name for {name}")
+                                value=name.clone()
+                                // Enter only: clicking away must not merge two games.
+                                on:keydown=move |e| {
+                                    if e.key() == "Enter" {
+                                        rename(old.clone(), event_target_value(&e))
+                                    }
+                                }
+                            />
+                            <span class="muted">
+                                {if count == 1 { "1 clip".to_owned() } else { format!("{count} clips") }}
+                            </span>
+                        </label>
+                    }
+                }
+            />
+        </div>
+    }
+}
 
 /// Switching jobs restarts the app, so it takes a second press.
 #[component]
@@ -131,6 +206,11 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                         <Categories state=state />
                         <MoveChoice raw=state.options />
                         <Layout raw=state.options />
+                    </div>
+                    <div class="stack" hidden=on("Games")>
+                        <Show when=move || section.get() == "Games">
+                            <Games state=state />
+                        </Show>
                     </div>
                     <div class="panel" hidden=on("Naming")>
                         <Naming raw=state.options />
@@ -265,6 +345,7 @@ pub fn RemoteSettings(state: State) -> impl IntoView {
                         flip=startup
                     />
                 </div>
+                <Games state=state />
                 <Updates state=state />
                 <Job state=state />
                 <Actions state=state />

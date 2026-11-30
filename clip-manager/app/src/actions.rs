@@ -3,7 +3,7 @@ use rusqlite::params;
 use std::io::Write;
 use std::os::windows::ffi::OsStrExt;
 use windows_sys::Win32::Storage::FileSystem::MoveFileW;
-fn rename_without_replace(a: &Path, b: &Path) -> Result<()> {
+pub(crate) fn rename_without_replace(a: &Path, b: &Path) -> Result<()> {
     let wide = |p: &Path| {
         p.as_os_str()
             .encode_wide()
@@ -133,6 +133,16 @@ pub(crate) fn apply(
                 params![id, value.trim()],
             )?;
         }
+        // Corrects what one clip says it shows.
+        "game" => {
+            let name = clip_core::games::tidy_name(value);
+            ensure!(!name.is_empty(), "Enter the game's name");
+            tx.execute(
+                "INSERT INTO details(clip,day,game,duration) VALUES (?1,'',?2,0) \
+                 ON CONFLICT(clip) DO UPDATE SET game=?2",
+                params![id, name],
+            )?;
+        }
         "marker" => {
             let seconds = value.parse::<f64>()?;
             ensure!(
@@ -177,7 +187,16 @@ pub(crate) fn apply(
                     other => Err(other),
                 })?;
             if let Some(known) = known {
-                let file = clip_core::exclusive(p).context("The video is in use. Try again.")?;
+                // A player may take a moment to let go.
+                let mut opened = clip_core::exclusive(p);
+                for _ in 0..20 {
+                    if opened.is_ok() {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(150));
+                    opened = clip_core::exclusive(p);
+                }
+                let file = opened.context("The video is in use. Try again.")?;
                 ensure!(
                     clip_core::journal::identity(&file)? == known,
                     "This file changed outside Clipdeck. Index the library again first."
@@ -253,6 +272,12 @@ pub async fn manage(
         .map(|p| p.options.vault.clone())
         .unwrap_or_default();
     tauri::async_runtime::spawn_blocking(move || {
+        // These need the file to themselves.
+        let _alone = matches!(
+            action.as_str(),
+            "delete" | "rename" | "category" | "recycle"
+        )
+        .then(analyze::changing);
         apply(&data, &path, id, &action, &value, &vault_dir)
     })
     .await

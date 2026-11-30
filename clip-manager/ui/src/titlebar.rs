@@ -15,11 +15,12 @@ enum Target {
     Setting(&'static str),
 }
 
-const ACTIONS: [(&str, Target); 6] = [
+const ACTIONS: [(&str, Target); 7] = [
     ("Go through new clips", Target::Screen("Review")),
     ("Your computers", Target::Screen("Computers")),
     ("Change categories and folders", Target::Setting("Sorting")),
     ("Connect to OBS", Target::Setting("OBS")),
+    ("Fix a game's name", Target::Setting("Games")),
     ("Check for updates", Target::Setting("Updates")),
     ("Undo, history and logs", Target::Setting("Activity")),
 ];

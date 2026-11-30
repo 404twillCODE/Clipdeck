@@ -27,6 +27,7 @@ pub async fn thumbnail(
         let width = if large == Some(true) { 1280 } else { 320 };
         let path = cache.join(format!("{id}-{}-{changed}-{width}.jpg", m.len()));
         if !path.exists() {
+            let _open = analyze::reading();
             let result = std::process::Command::new(ffmpeg)
                 .creation_flags(0x08000000)
                 .args([

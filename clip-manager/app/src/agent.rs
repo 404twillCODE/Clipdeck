@@ -8,14 +8,9 @@ use std::{
         OnceLock,
     },
 };
-use windows_sys::Win32::{
-    Foundation::{CloseHandle, HWND},
-    System::Threading::*,
-    UI::{Accessibility::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
-};
+use windows_sys::Win32::UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*};
 
 enum Action {
-    Game(String),
     Save,
 }
 static EVENTS: OnceLock<Sender<Action>> = OnceLock::new();
@@ -31,6 +26,7 @@ pub fn start(app: &tauri::AppHandle) {
     let app = app.clone();
     thread::spawn(move || relay(app, rx));
     thread::spawn(observe);
+    clip_core::games::watch();
 }
 
 pub fn save_replay() {
@@ -39,54 +35,15 @@ pub fn save_replay() {
     }
 }
 
-unsafe extern "system" fn foreground(
-    _: HWINEVENTHOOK,
-    _: u32,
-    window: HWND,
-    _: i32,
-    _: i32,
-    _: u32,
-    _: u32,
-) {
-    let mut pid = 0;
-    GetWindowThreadProcessId(window, &mut pid);
-    let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-    if handle.is_null() {
-        return;
-    }
-    let mut path = [0u16; 1024];
-    let mut len = path.len() as u32;
-    let ok = QueryFullProcessImageNameW(handle, 0, path.as_mut_ptr(), &mut len);
-    CloseHandle(handle);
-    if ok != 0 {
-        let path = String::from_utf16_lossy(&path[..len as usize]);
-        if let Some(name) = Path::new(&path).file_stem() {
-            if let Some(tx) = EVENTS.get() {
-                let _ = tx.send(Action::Game(name.to_string_lossy().into_owned()));
-            }
-        }
-    }
-}
-
-/// The hook and the hotkey both need a message loop on their own thread.
+/// The hotkey needs a message loop on its own thread.
 fn observe() {
     unsafe {
-        let hook = SetWinEventHook(
-            EVENT_SYSTEM_FOREGROUND,
-            EVENT_SYSTEM_FOREGROUND,
-            std::ptr::null_mut(),
-            Some(foreground),
-            0,
-            0,
-            WINEVENT_OUTOFCONTEXT,
-        );
         RegisterHotKey(
             std::ptr::null_mut(),
             1,
             MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
             0x79,
         );
-        foreground(hook, 0, GetForegroundWindow(), 0, 0, 0, 0);
         let mut msg = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
             if msg.message == WM_HOTKEY {
@@ -162,18 +119,27 @@ fn relay(app: tauri::AppHandle, rx: Receiver<Action>) {
             desktop::record(&data, "Connected to the computer with your clips");
             chan.write(format!("hello:{}", remote::about()).as_bytes())?;
             chan.read()?;
-            let mut payload = format!(
-                "game:{}",
-                clip_core::events::foreground_game().unwrap_or_default()
-            );
+            let mut game = clip_core::games::current();
+            let mut payload = format!("game:{game}");
             loop {
                 chan.write(payload.as_bytes())?;
                 chan.read()?;
-                payload = match rx.recv_timeout(Duration::from_secs(30)) {
-                    Ok(Action::Game(game)) => format!("game:{game}"),
-                    Ok(Action::Save) => "save".into(),
-                    Err(RecvTimeoutError::Timeout) => "ping".into(),
-                    Err(RecvTimeoutError::Disconnected) => anyhow::bail!("Observer stopped"),
+                let mut quiet = 0;
+                payload = loop {
+                    match rx.recv_timeout(Duration::from_secs(2)) {
+                        Ok(Action::Save) => break "save".into(),
+                        Err(RecvTimeoutError::Disconnected) => anyhow::bail!("Observer stopped"),
+                        Err(RecvTimeoutError::Timeout) => {}
+                    }
+                    let now = clip_core::games::current();
+                    quiet += 2;
+                    if now != game {
+                        game = now;
+                        break format!("game:{game}");
+                    }
+                    if quiet >= 30 {
+                        break "ping".into();
+                    }
                 };
             }
         })();

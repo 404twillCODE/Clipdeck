@@ -101,6 +101,7 @@ impl State {
 
     /// Reloads the screens, and keeps the open clip's details current.
     pub fn changed(self) {
+        crate::gallery::files_changed();
         self.revision.update(|n| *n += 1);
         let Some(open) = self.open.get_untracked() else {
             return;

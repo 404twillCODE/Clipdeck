@@ -7,14 +7,31 @@ use std::os::windows::process::CommandExt;
 
 /// CREATE_NO_WINDOW and BELOW_NORMAL_PRIORITY_CLASS.
 const QUIETLY: u32 = 0x0800_0000 | 0x0000_4000;
+/// Held for reading while a helper has a video open, so that deleting, renaming or
+/// trimming it can wait for the helper to finish instead of failing.
+static OPEN_VIDEOS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+pub fn reading() -> std::sync::RwLockReadGuard<'static, ()> {
+    OPEN_VIDEOS.read().unwrap_or_else(|e| e.into_inner())
+}
+/// No helper has a video open while this is held, and none can start.
+pub fn changing() -> std::sync::RwLockWriteGuard<'static, ()> {
+    OPEN_VIDEOS.write().unwrap_or_else(|e| e.into_inner())
+}
 static ONE_AT_A_TIME: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-/// Answers are remembered per file and modification time, so reopening a clip is free.
-type Cache<T> = Mutex<Vec<(PathBuf, std::time::SystemTime, T)>>;
+/// Answers are remembered per file, size and modification time, so reopening a clip is free.
+/// The size matters: trimming replaces a file and keeps its date.
+type Cache<T> = Mutex<Vec<(PathBuf, Stamp, T)>>;
+type Stamp = (std::time::SystemTime, u64);
 static AREAS: Cache<Area> = Mutex::new(Vec::new());
 static STRIPS: Cache<Vec<String>> = Mutex::new(Vec::new());
 
+fn stamp(video: &Path) -> Option<Stamp> {
+    let found = video.metadata().ok()?;
+    Some((found.modified().ok()?, found.len()))
+}
+
 fn remembered<T: Clone>(cache: &Cache<T>, video: &Path) -> Option<T> {
-    let changed = video.metadata().ok()?.modified().ok()?;
+    let changed = stamp(video)?;
     let cache = cache.lock().unwrap();
     cache
         .iter()
@@ -23,7 +40,7 @@ fn remembered<T: Clone>(cache: &Cache<T>, video: &Path) -> Option<T> {
 }
 
 fn remember<T>(cache: &Cache<T>, video: &Path, value: T) {
-    if let Ok(changed) = video.metadata().and_then(|m| m.modified()) {
+    if let Some(changed) = stamp(video) {
         let mut cache = cache.lock().unwrap();
         cache.retain(|(path, ..)| path != video);
         cache.push((video.to_owned(), changed, value));
@@ -108,6 +125,7 @@ fn area(frames: &[Vec<u8>], width: u32, height: u32) -> Area {
 }
 
 fn frame(ffmpeg: &Path, video: &Path, at: f64, filter: &str, format: &[&str]) -> Result<Vec<u8>> {
+    let _open = reading();
     let out = std::process::Command::new(ffmpeg)
         .creation_flags(QUIETLY)
         .args(["-threads", "1"])
@@ -130,7 +148,10 @@ fn frame(ffmpeg: &Path, video: &Path, at: f64, filter: &str, format: &[&str]) ->
 
 fn details(app: &tauri::AppHandle, video: &Path) -> Result<(PathBuf, u32, u32, f64)> {
     let media = app.path().resource_dir()?.join("media");
-    let meta = clip_media::metadata(&media.join("ffprobe.exe"), video);
+    let meta = {
+        let _open = reading();
+        clip_media::metadata(&media.join("ffprobe.exe"), video)
+    };
     let stream = &meta["streams"][0];
     let width = stream["width"].as_u64().context("Unknown size")? as u32;
     let height = stream["height"].as_u64().context("Unknown size")? as u32;

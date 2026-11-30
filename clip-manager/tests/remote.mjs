@@ -45,7 +45,7 @@ await send("Runtime.enable", {});
 
 const db = new DatabaseSync(path.join(serverData, "library.sqlite"));
 db.exec("DELETE FROM details WHERE clip IN (SELECT id FROM clips WHERE digest='synthetic'); DELETE FROM clips WHERE digest='synthetic'");
-const total = db.prepare("SELECT count(*) AS n FROM clips").get().n;
+const total = db.prepare("SELECT count(*) AS n FROM clips WHERE path<>''").get().n;
 const fileOf = id => db.prepare("SELECT path FROM clips WHERE id=?").get(id)?.path;
 
 try {
@@ -80,10 +80,14 @@ try {
 
   await click("mode-Editor");
   await until(() => evaluate("document.querySelectorAll('.filmstrip img').length>=10"), "Timeline frames from the other PC");
-  await evaluate("(()=>{for(const [n,v] of [['trim-start','0.5'],['trim-end','2.5']]){const el=document.querySelector('[data-test='+n+']');el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));}})()");
+  await evaluate("(()=>{for(const [n,v] of [['trim-start','0'],['trim-end','1.4']]){const el=document.querySelector('[data-test='+n+']');el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));}})()");
+  // The viewing computer trims the clip on the computer that has it.
+  await click("save-trim");
+  await delay(800);
   await click("save-trim");
   const root = path.dirname(path.dirname(path.dirname(fileOf(id))));
-  await until(() => evaluate("document.querySelector('.toast')?.textContent.includes('Saved')"), "Trim made on the streaming PC");
+  await until(() => db.prepare("SELECT duration FROM details WHERE clip=?").get(id).duration < 3, "Trimmed on the streaming PC");
+  await until(() => evaluate("document.querySelector('#clip-player')?.readyState>=1"), "Trimmed clip plays");
   await click("mode-Details");
 
   const leaked = await evaluate("document.body.innerText.toLowerCase().includes(" + JSON.stringify(os.userInfo().username.toLowerCase()) + ")");

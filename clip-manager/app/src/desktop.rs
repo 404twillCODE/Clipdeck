@@ -57,11 +57,19 @@ pub fn tray(app: &tauri::App) -> tauri::Result<()> {
         .build(app)?;
     Ok(())
 }
+/// Opens on top of whatever is in front. Windows often refuses a plain focus request, such
+/// as when a second launch or the updater asks, which left the window hidden behind others.
+pub fn bring_forward(window: &tauri::WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    // Raised above everything for an instant, then back to an ordinary window.
+    let _ = window.set_always_on_top(true);
+    let _ = window.set_always_on_top(false);
+    let _ = window.set_focus();
+}
 pub fn show_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
-        let _ = w.unminimize();
-        let _ = w.set_focus();
+        bring_forward(&w);
         return;
     }
     // Two quick clicks must not both try to build the window.
@@ -73,7 +81,11 @@ pub fn show_window(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
         if let Some(config) = app.config().app.windows.first().cloned() {
-            let _ = tauri::WebviewWindowBuilder::from_config(&app, &config).and_then(|b| b.build());
+            if let Ok(window) =
+                tauri::WebviewWindowBuilder::from_config(&app, &config).and_then(|b| b.build())
+            {
+                bring_forward(&window);
+            }
         }
         OPENING.store(false, std::sync::atomic::Ordering::Release);
     });

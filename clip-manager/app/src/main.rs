@@ -6,6 +6,7 @@ mod art;
 mod desktop;
 mod edit;
 mod library;
+mod names;
 mod obs;
 mod peer;
 mod preferences;
@@ -16,6 +17,7 @@ mod share;
 mod shell;
 mod thumbnail;
 mod tracks;
+mod trim;
 mod update;
 mod watch;
 use anyhow::{ensure, Context, Result};
@@ -101,11 +103,22 @@ fn started_quietly(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(window) = app.get_webview_window("main") {
             window.destroy()?;
         }
+    } else if let Some(window) = app.get_webview_window("main") {
+        // Not during the tests, which run with their window out of the way.
+        if std::env::var_os("CLIP_MANAGER_SMOKE_DATA").is_none() {
+            desktop::bring_forward(&window);
+        }
     }
     Ok(())
 }
 fn start_library(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     desktop::tray(app)?;
+    clip_core::games::watch();
+    // A trim cut off by a crash or power cut is put right before anything else happens.
+    let data = app.state::<Session>().data.clone();
+    if let Err(e) = trim::recover(&data) {
+        desktop::record(&data, &format!("Trim recovery: {e:#}"));
+    }
     // Before anything listens, so two connections cannot race over an old pairing.
     let peer_folder = app.state::<Session>().data.join("peer");
     if let Err(e) = clip_peer::adopt_single_pairing(&peer_folder) {
@@ -177,6 +190,8 @@ fn main() {
             library::index_library,
             edit::export_clip,
             edit::export_status,
+            trim::trim_clip,
+            names::rename_game,
             peer::enable,
             peer::status,
             obs::replay,

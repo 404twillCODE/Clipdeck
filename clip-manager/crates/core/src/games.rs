@@ -1,0 +1,307 @@
+//! Which game is being played, worked out without ever asking: the program in front, kept
+//! for as long as it stays running, and given its proper name.
+use crate::events::{foreground_executable_and_process, is_game};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Mutex, Once},
+    time::Duration,
+};
+use windows_sys::Win32::{
+    Foundation::{CloseHandle, FILETIME},
+    Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW},
+    System::Threading::{
+        GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    },
+};
+
+/// Programs whose file does not say their name well.
+const KNOWN: [(&str, &str); 24] = [
+    ("gta5", "Grand Theft Auto V"),
+    ("gta5_enhanced", "Grand Theft Auto V"),
+    ("gtaiv", "Grand Theft Auto IV"),
+    ("valorant-win64-shipping", "VALORANT"),
+    ("fortniteclient-win64-shipping", "Fortnite"),
+    ("r5apex", "Apex Legends"),
+    ("r5apex_dx12", "Apex Legends"),
+    ("cs2", "Counter-Strike 2"),
+    ("rocketleague", "Rocket League"),
+    ("minecraft.windows", "Minecraft"),
+    ("javaw", "Minecraft"),
+    ("robloxplayerbeta", "Roblox"),
+    ("cod", "Call of Duty"),
+    ("overwatch", "Overwatch 2"),
+    ("league of legends", "League of Legends"),
+    ("rainbowsix", "Rainbow Six Siege"),
+    ("destiny2", "Destiny 2"),
+    ("eldenring", "Elden Ring"),
+    ("tslgame", "PUBG"),
+    ("escapefromtarkov", "Escape from Tarkov"),
+    ("rustclient", "Rust"),
+    ("deadbydaylight-win64-shipping", "Dead by Daylight"),
+    ("rdr2", "Red Dead Redemption 2"),
+    ("marvel-win64-shipping", "Marvel Rivals"),
+];
+
+/// Descriptions that name an engine or a wrapper, not the game.
+const VAGUE: [&str; 7] = [
+    "launcher",
+    "bootstrap",
+    "unreal",
+    "unity",
+    "application",
+    "setup",
+    "crash",
+];
+
+/// A name that can safely be part of a file name.
+pub fn tidy_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .filter(|c| !c.is_control() && !"<>:\"/\\|?*™®©".contains(*c))
+        .collect();
+    let words: Vec<&str> = cleaned.split_whitespace().collect();
+    words
+        .join(" ")
+        .chars()
+        .take(60)
+        .collect::<String>()
+        .trim_end_matches(['.', ' '])
+        .to_owned()
+}
+
+fn plain_stem(stem: &str) -> String {
+    let lower = stem.to_lowercase();
+    for ending in ["-win64-shipping", "-wingdk-shipping", "-win32-shipping"] {
+        if lower.ends_with(ending) {
+            return stem[..stem.len() - ending.len()].to_owned();
+        }
+    }
+    stem.to_owned()
+}
+
+/// The best name for a program: a known one, what its file calls itself, or its file name.
+pub fn choose_name(stem: &str, described: &[String]) -> String {
+    let lower = stem.to_lowercase();
+    if let Some((_, name)) = KNOWN.iter().find(|(known, _)| *known == lower) {
+        return (*name).to_owned();
+    }
+    // FiveM runs the game under a name that carries a build number.
+    if lower.starts_with("fivem") {
+        return "FiveM".to_owned();
+    }
+    described
+        .iter()
+        .map(|text| tidy_name(text))
+        .find(|text| {
+            let text = text.to_lowercase();
+            // Whole words only: "Community" is not "unity".
+            text.chars().count() >= 3
+                && !text.ends_with(".exe")
+                && !text
+                    .split(|c: char| !c.is_alphanumeric())
+                    .any(|word| VAGUE.contains(&word))
+        })
+        .unwrap_or_else(|| tidy_name(&plain_stem(stem)))
+}
+
+/// The product name and description written into a program file.
+fn described(exe: &Path) -> Vec<String> {
+    use std::os::windows::ffi::OsStrExt;
+    let path: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    // SAFETY: every string is null-terminated, and results are only read inside `data`.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(path.as_ptr(), std::ptr::null_mut());
+        if size == 0 || size > 1 << 20 {
+            return Vec::new();
+        }
+        let mut data = vec![0u8; size as usize];
+        if GetFileVersionInfoW(path.as_ptr(), 0, size, data.as_mut_ptr().cast()) == 0 {
+            return Vec::new();
+        }
+        let end = data.as_ptr() as usize + data.len();
+        let query = |key: &str| -> Option<(*const u16, u32)> {
+            let key = wide(key);
+            let mut value: *mut core::ffi::c_void = std::ptr::null_mut();
+            let mut length = 0;
+            let ok = VerQueryValueW(data.as_ptr().cast(), key.as_ptr(), &mut value, &mut length);
+            (ok != 0 && length > 0 && !value.is_null()).then_some((value as *const u16, length))
+        };
+        // The length of the translation table is counted in bytes.
+        let Some((languages, 4..)) = query("\\VarFileInfo\\Translation") else {
+            return Vec::new();
+        };
+        let (language, page) = (
+            languages.read_unaligned(),
+            languages.add(1).read_unaligned(),
+        );
+        ["ProductName", "FileDescription"]
+            .iter()
+            .filter_map(|field| {
+                let key = format!("\\StringFileInfo\\{language:04x}{page:04x}\\{field}");
+                let (text, length) = query(&key)?;
+                // Never past the block that was read, whatever the file claims.
+                let room = end.saturating_sub(text as usize) / 2;
+                let letters: Vec<u16> = (0..(length as usize).min(room))
+                    .map(|n| text.add(n).read_unaligned())
+                    .collect();
+                let text = String::from_utf16_lossy(&letters);
+                Some(text.trim_end_matches('\0').trim().to_owned())
+            })
+            .collect()
+    }
+}
+
+/// When a running process began, which tells it apart from a later one given the same
+/// number. Nothing if it has ended.
+fn born(process: u32) -> Option<u64> {
+    const STILL_ACTIVE: u32 = 259;
+    // SAFETY: the handle is closed before returning.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+        if handle.is_null() {
+            return None;
+        }
+        let mut code = 0;
+        let alive = GetExitCodeProcess(handle, &mut code) != 0 && code == STILL_ACTIVE;
+        let mut times = [std::mem::zeroed::<FILETIME>(); 4];
+        let [created, exited, kernel, user] = &mut times;
+        let timed = GetProcessTimes(handle, created, exited, kernel, user) != 0;
+        CloseHandle(handle);
+        (alive && timed)
+            .then(|| (u64::from(times[0].dwHighDateTime) << 32) | u64::from(times[0].dwLowDateTime))
+    }
+}
+
+#[derive(Clone)]
+struct Held {
+    process: u32,
+    exe: PathBuf,
+    name: String,
+}
+
+#[derive(Default)]
+struct Tracker {
+    held: Option<Held>,
+    /// When the held game's process began.
+    born: Option<u64>,
+}
+impl Tracker {
+    /// `front` is the program in front now. Anything that is not a game leaves the last
+    /// game in place for as long as it is still running.
+    fn observe(&mut self, front: Option<(u32, PathBuf)>, alive: impl Fn(u32) -> bool) {
+        let game = front.filter(|(_, exe)| {
+            exe.file_stem()
+                .is_some_and(|stem| is_game(&stem.to_string_lossy()))
+        });
+        match game {
+            Some((process, exe)) => {
+                if self.held.as_ref().is_some_and(|h| h.process == process) {
+                    return;
+                }
+                let stem = exe.file_stem().unwrap_or_default().to_string_lossy();
+                let name = choose_name(&stem, &described(&exe));
+                self.held = Some(Held { process, exe, name });
+            }
+            None => {
+                if self.held.as_ref().is_some_and(|h| !alive(h.process)) {
+                    self.held = None;
+                }
+            }
+        }
+    }
+}
+
+static TRACKER: Mutex<Tracker> = Mutex::new(Tracker {
+    held: None,
+    born: None,
+});
+
+fn look() -> Option<Held> {
+    let mut tracker = TRACKER.lock().unwrap_or_else(|e| e.into_inner());
+    let began = tracker.born;
+    let before = tracker.held.as_ref().map(|h| h.process);
+    tracker.observe(foreground_executable_and_process(), |process| {
+        born(process).is_some_and(|now| Some(now) == began)
+    });
+    let after = tracker.held.as_ref().map(|h| h.process);
+    if before != after {
+        tracker.born = after.and_then(born);
+    }
+    tracker.held.clone()
+}
+
+/// Keeps looking, so a game is remembered even if nothing asks while it is in front.
+pub fn watch() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        std::thread::spawn(|| loop {
+            look();
+            std::thread::sleep(Duration::from_secs(2));
+        });
+    });
+}
+
+/// The game being played, or nothing.
+pub fn current() -> String {
+    look().map(|h| h.name).unwrap_or_default()
+}
+
+/// The program file of the current game, if it is the one named.
+pub fn program_of(name: &str) -> Option<PathBuf> {
+    look()
+        .filter(|h| h.name.eq_ignore_ascii_case(name))
+        .map(|h| h.exe)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn front(process: u32, name: &str) -> Option<(u32, PathBuf)> {
+        Some((process, PathBuf::from(format!("C:\\x\\{name}.exe"))))
+    }
+    fn held(t: &Tracker) -> &str {
+        t.held.as_ref().map_or("", |h| h.name.as_str())
+    }
+
+    #[test]
+    fn tabbing_out_keeps_the_game_while_it_runs() {
+        let mut t = Tracker::default();
+        t.observe(front(1, "GTA5"), |_| true);
+        assert_eq!(held(&t), "Grand Theft Auto V");
+        for away in [
+            "chrome", "Discord", "explorer", "obs64", "clipdeck", "Spotify",
+        ] {
+            t.observe(front(2, away), |_| true);
+            assert_eq!(held(&t), "Grand Theft Auto V", "{away}");
+        }
+        t.observe(None, |_| true);
+        assert_eq!(held(&t), "Grand Theft Auto V");
+        // Another game takes over, and closing it leaves nothing.
+        t.observe(front(3, "cs2"), |_| true);
+        assert_eq!(held(&t), "Counter-Strike 2");
+        t.observe(front(2, "chrome"), |process| process != 3);
+        assert_eq!(held(&t), "");
+    }
+
+    #[test]
+    fn names_are_proper_and_safe_for_files() {
+        let none: [String; 0] = [];
+        assert_eq!(choose_name("FiveM_b3095_GTAProcess", &none), "FiveM");
+        assert_eq!(choose_name("MyGame-Win64-Shipping", &none), "MyGame");
+        assert_eq!(
+            choose_name("abc", &["Tom Clancy's The Division® 2: Gold".into()]),
+            "Tom Clancy's The Division 2 Gold"
+        );
+        // A wrapper's description is ignored in favour of the file name.
+        assert_eq!(choose_name("Vera", &["Unreal Launcher".into()]), "Vera");
+        assert_eq!(tidy_name("a/b\\c: d."), "abc d");
+    }
+
+    #[test]
+    fn this_machines_programs_describe_themselves() {
+        let explorer = PathBuf::from(std::env::var("SystemRoot").unwrap()).join("explorer.exe");
+        assert!(!described(&explorer).is_empty());
+    }
+}

@@ -17,15 +17,9 @@ pub fn remember(data: &Path, game: &str) {
     if file.exists() {
         return;
     }
-    let Some(exe) = clip_core::events::foreground_executable() else {
+    let Some(exe) = clip_core::games::program_of(game) else {
         return;
     };
-    if !exe
-        .file_stem()
-        .is_some_and(|s| s.eq_ignore_ascii_case(game))
-    {
-        return;
-    }
     let wide: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
     unsafe {
         let mut icon = std::ptr::null_mut();

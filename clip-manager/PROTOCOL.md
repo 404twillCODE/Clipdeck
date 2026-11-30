@@ -33,3 +33,10 @@ be updated. These rules are permanent.
   does not have.
 
 Versions before 1.0, and the earlier SpliceWren apps, do not follow this and cannot connect.
+
+## Added since 1.0.0
+
+- 1.0.2: `trim_clip` (`id`, `start`, `end`, `length`) replaces a clip with the part kept. `length`
+  is what the caller was looking at; a clip that no longer has it is refused.
+  `export_clip` still makes a separate copy. `rename_game` (`from`, `to`), and the `game`
+  action of `manage`.

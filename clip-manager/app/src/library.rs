@@ -105,8 +105,13 @@ pub fn favorite(state: State<Session>, id: i64) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 #[tauri::command]
-pub async fn index_library(state: State<'_, Session>) -> Result<String, String> {
+pub async fn index_library(app: AppHandle, state: State<'_, Session>) -> Result<String, String> {
     let library = root(&state).map_err(|e| e.to_string())?;
+    let probe = app
+        .path()
+        .resource_dir()
+        .map_err(|e| e.to_string())?
+        .join("media/ffprobe.exe");
     let data = state.data.clone();
     // Videos still waiting in a capture folder belong to the sorter, not the index.
     let waiting = state
@@ -128,7 +133,7 @@ pub async fn index_library(state: State<'_, Session>) -> Result<String, String> 
                 if e.metadata()?.file_attributes() & 0x400 != 0 {
                     continue;
                 }
-                if ty.is_dir() && e.file_name()==".clip-manager-preview"{continue}
+                if ty.is_dir() && e.file_name().to_string_lossy().starts_with(crate::trim::WORK){continue}
                 if ty.is_dir() {
                     dirs.push(e.path());
                     continue;
@@ -163,11 +168,37 @@ pub async fn index_library(state: State<'_, Session>) -> Result<String, String> 
                 if inserted>0{let clip=db.last_insert_rowid();db.execute("INSERT INTO identities(clip,file_key) VALUES (?,?)",params![clip,identity])?;let day:chrono::DateTime<chrono::Local>=f.metadata()?.modified()?.into();db.execute("INSERT OR IGNORE INTO details VALUES (?,?,'',0)",params![clip,day.format("%Y-%m-%d").to_string()])?;db.execute("INSERT OR IGNORE INTO tags VALUES (?,'seen')",[clip])?;added+=1;}
             }
         }
+        measure(&db, &probe)?;
         Ok(format!("Indexed {added} existing videos."))
     })
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())
+}
+
+/// Fills in the length of any video that does not have one yet.
+fn measure(db: &rusqlite::Connection, probe: &Path) -> Result<()> {
+    let missing = {
+        let mut q = db.prepare(
+            "SELECT c.id,c.path FROM clips c JOIN details d ON d.clip=c.id \
+             WHERE c.path<>'' AND coalesce(d.duration,0)=0",
+        )?;
+        let rows = q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    for (id, path) in missing {
+        let seconds = clip_media::metadata(probe, Path::new(&path))["format"]["duration"]
+            .as_str()
+            .and_then(|s| s.parse::<f64>().ok())
+            .unwrap_or_default();
+        if seconds > 0.0 {
+            db.execute(
+                "UPDATE details SET duration=? WHERE clip=?",
+                params![seconds.max(1.0) as i64, id],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
