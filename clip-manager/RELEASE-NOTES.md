@@ -2,11 +2,17 @@
 **New here?** Download `Clipdeck_..._x64-setup.exe` below for Windows, or
 `Clipdeck_..._aarch64.dmg` for a Mac with Apple silicon (`Clipdeck_..._x64.dmg` for an Intel Mac).
 
-**Clipdeck now runs on Mac.** It is the same app, with the same screens and features. A Mac can
-keep the clips or watch them, and Macs and Windows PCs connect to each other either way. Mac
-updates install from inside the app, as on Windows.
+**Steadier connections.** Clipdeck finds the other computer faster, keeps the link up when one
+answer is late, and keeps video and thumbnails from slowing each other down. A connection no
+longer flickers to "Not connected" after one missed check.
 
-The Mac app is not notarized by Apple. The first time you open it, choose Done, then open
-System Settings, Privacy & Security, and choose Open Anyway next to Clipdeck.
+**The window opens as you left it.** Its size, its place, and whether it was maximized are
+remembered when you close and reopen Clipdeck.
 
-Nothing changes on Windows. The installer is not code-signed, so Windows may ask you to confirm it.
+**Pick the game from the icon by the clock.** The Clipdeck icon now shows the game it detected.
+Click it to name the game, say it is not a game, or choose the game from your open programs when
+none is detected. Clipdeck remembers your choice and name the next time that program is open.
+(Windows. The Mac list of open programs is not there yet.)
+
+Renaming a clip right after opening it no longer fails, and nothing changes in how Windows and
+Mac connect, so older versions keep working with this one.
