@@ -17,10 +17,19 @@ export NO_COLOR=true
 ./prepare-media.sh "$arch"
 (cd ui && trunk build --release)
 cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
+# On GitHub, what went wrong is also said as an annotation, which anyone can read
+# without signing in.
+said="$(mktemp)"
+tell() {
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then
+    grep -E "^(test .* FAILED|error|warning: unused)|panicked at|^  --> " "$said" | head -25 |
+      while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+  fi
+}
+cargo clippy --workspace --all-targets -- -D warnings 2>&1 | tee "$said" || { tell; exit 1; }
 # Tests run on this Mac's own architecture; an Intel build is checked by Clippy above.
 if [ "$arch" = "$(uname -m)" ]; then
-  cargo test --workspace
+  cargo test --workspace 2>&1 | tee "$said" || { tell; exit 1; }
 fi
 # TAURI can name another Tauri CLI, such as the npm one: TAURI=tauri ./build-mac.sh
 (cd app && ${TAURI:-cargo tauri} build --target "$rust" --bundles app)
