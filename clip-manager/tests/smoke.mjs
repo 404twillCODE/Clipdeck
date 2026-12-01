@@ -272,6 +272,10 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  // A game's name is corrected once, for every clip that has it.
  await click("nav-Settings");await click("tab-Games");
  await until(()=>evaluate("!!document.querySelector('[data-test=\"game-Training Circuit\"]')"),"Games listed");
+ // The game being played now can be named here; what it is depends on what is in front.
+ const playing=await evaluate("window.__TAURI__.core.invoke('game_now')");
+ assert(typeof playing.name==="string"&&typeof playing.picked==="boolean","game_now answers");
+ await until(()=>evaluate("document.body.innerText.includes('Playing now')"),"Playing now box");
  await evaluate("(()=>{const el=document.querySelector('[data-test=\"game-Training Circuit\"]');el.value='Practice Track';el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));})()");
  await until(()=>db.prepare("SELECT count(*) AS n FROM details WHERE game='Practice Track'").get().n===4,"Game renamed everywhere");
  await screenshot("games");

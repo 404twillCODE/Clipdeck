@@ -2,6 +2,7 @@
 //! for as long as it stays running, and given its proper name.
 use crate::events::{foreground_executable_and_process, is_game};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{Mutex, Once},
     time::Duration,
@@ -206,26 +207,66 @@ fn born(process: u32) -> Option<u64> {
     }
 }
 
+/// What the person has told this computer about programs, saved by the app. It beats the
+/// guess: a program they named is a game, with that name, and one they refused is not.
+#[derive(Clone, Default, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Choices {
+    /// Program file name without its extension, in lowercase, to the game's name.
+    pub games: BTreeMap<String, String>,
+    /// Programs that are never a game.
+    pub not_games: BTreeSet<String>,
+}
+impl Choices {
+    const fn new() -> Self {
+        Choices {
+            games: BTreeMap::new(),
+            not_games: BTreeSet::new(),
+        }
+    }
+}
+/// How a program is remembered: its file name without the extension, in lowercase.
+pub fn key_of(exe: &Path) -> String {
+    exe.file_stem()
+        .map(|stem| stem.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
 #[derive(Clone)]
 struct Held {
     process: u32,
     exe: PathBuf,
+    key: String,
     name: String,
 }
 
-#[derive(Default)]
 struct Tracker {
     held: Option<Held>,
     /// When the held game's process began.
     born: Option<u64>,
+    choices: Choices,
+}
+impl Default for Tracker {
+    fn default() -> Self {
+        Tracker {
+            held: None,
+            born: None,
+            choices: Choices::new(),
+        }
+    }
 }
 impl Tracker {
     /// `front` is the program in front now. Anything that is not a game leaves the last
     /// game in place for as long as it is still running.
     fn observe(&mut self, front: Option<(u32, PathBuf)>, alive: impl Fn(u32) -> bool) {
+        let choices = &self.choices;
         let game = front.filter(|(_, exe)| {
-            exe.file_stem()
-                .is_some_and(|stem| is_game(&stem.to_string_lossy()))
+            let key = key_of(exe);
+            choices.games.contains_key(&key)
+                || (!choices.not_games.contains(&key)
+                    && exe
+                        .file_stem()
+                        .is_some_and(|stem| is_game(&stem.to_string_lossy())))
         });
         match game {
             Some((process, exe)) => {
@@ -233,8 +274,19 @@ impl Tracker {
                     return;
                 }
                 let stem = exe.file_stem().unwrap_or_default().to_string_lossy();
-                let name = choose_name(&stem, &described(&exe));
-                self.held = Some(Held { process, exe, name });
+                let key = key_of(&exe);
+                let name = self
+                    .choices
+                    .games
+                    .get(&key)
+                    .cloned()
+                    .unwrap_or_else(|| choose_name(&stem, &described(&exe)));
+                self.held = Some(Held {
+                    process,
+                    exe,
+                    key,
+                    name,
+                });
             }
             None => {
                 if self.held.as_ref().is_some_and(|h| !alive(h.process)) {
@@ -248,6 +300,7 @@ impl Tracker {
 static TRACKER: Mutex<Tracker> = Mutex::new(Tracker {
     held: None,
     born: None,
+    choices: Choices::new(),
 });
 
 fn look() -> Option<Held> {
@@ -278,6 +331,118 @@ pub fn watch() {
 /// The game being played, or nothing.
 pub fn current() -> String {
     look().map(|h| h.name).unwrap_or_default()
+}
+
+fn tracker() -> std::sync::MutexGuard<'static, Tracker> {
+    TRACKER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Takes in what the person has chosen, now and after every change to it.
+pub fn set_choices(choices: Choices) {
+    let mut tracker = tracker();
+    if let Some(held) = tracker.held.as_mut() {
+        if let Some(name) = choices.games.get(&held.key) {
+            held.name = name.clone();
+        }
+    }
+    if tracker
+        .held
+        .as_ref()
+        .is_some_and(|h| choices.not_games.contains(&h.key))
+    {
+        tracker.held = None;
+    }
+    tracker.choices = choices;
+}
+pub fn choices() -> Choices {
+    tracker().choices.clone()
+}
+
+/// The program counted as the game now: how it is remembered, its name and its file.
+pub fn current_program() -> Option<(String, String, PathBuf)> {
+    look().map(|h| (h.key, h.name, h.exe))
+}
+
+/// Counts a running program as the game from now on, without waiting for it to be in front.
+pub fn hold(process: u32, exe: PathBuf, name: String) {
+    let mut tracker = tracker();
+    tracker.born = born(process);
+    let key = key_of(&exe);
+    tracker.held = Some(Held {
+        process,
+        exe,
+        key,
+        name,
+    });
+}
+
+/// The name a program would be given if it were the game.
+pub fn name_for(exe: &Path) -> String {
+    let stem = exe.file_stem().unwrap_or_default().to_string_lossy();
+    choose_name(&stem, &described(exe))
+}
+
+/// A program with a window, which could be the game.
+#[derive(Clone)]
+pub struct Program {
+    pub process: u32,
+    pub exe: PathBuf,
+    pub title: String,
+}
+
+/// Programs that have a window open and could be a game, most recent first as Windows lists
+/// them. Nothing on other systems yet.
+#[cfg(windows)]
+pub fn running_programs() -> Vec<Program> {
+    use windows_sys::Win32::{
+        Foundation::{HWND, LPARAM},
+        UI::WindowsAndMessaging::{
+            EnumWindows, GetWindow, GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId,
+            IsWindowVisible, GWL_EXSTYLE, GW_OWNER, WS_EX_TOOLWINDOW,
+        },
+    };
+    unsafe extern "system" fn each(window: HWND, found: LPARAM) -> i32 {
+        // SAFETY: `found` is the list below, which outlives the call to EnumWindows.
+        let found = &mut *(found as *mut Vec<(u32, String)>);
+        if IsWindowVisible(window) == 0 || !GetWindow(window, GW_OWNER).is_null() {
+            return 1;
+        }
+        if GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0 {
+            return 1;
+        }
+        let mut title = [0u16; 256];
+        let length = GetWindowTextW(window, title.as_mut_ptr(), 256);
+        let mut process = 0;
+        GetWindowThreadProcessId(window, &mut process);
+        if length > 0
+            && process != 0
+            && process != std::process::id()
+            && !found.iter().any(|(known, _)| *known == process)
+        {
+            found.push((process, String::from_utf16_lossy(&title[..length as usize])));
+        }
+        1
+    }
+    let mut found: Vec<(u32, String)> = Vec::new();
+    // SAFETY: the list lives until EnumWindows returns.
+    unsafe { EnumWindows(Some(each), &mut found as *mut _ as LPARAM) };
+    found
+        .into_iter()
+        .filter_map(|(process, title)| {
+            let exe = crate::events::executable_of(process)?;
+            let stem = exe.file_stem()?.to_string_lossy().into_owned();
+            is_game(&stem).then_some(Program {
+                process,
+                exe,
+                title,
+            })
+        })
+        .take(20)
+        .collect()
+}
+#[cfg(not(windows))]
+pub fn running_programs() -> Vec<Program> {
+    Vec::new()
 }
 
 /// The program file of the current game, if it is the one named.
@@ -324,6 +489,29 @@ mod tests {
     }
 
     #[test]
+    fn what_the_person_chose_beats_the_guess() {
+        let mut t = Tracker::default();
+        t.choices
+            .games
+            .insert("vera".into(), "Grand Theft Auto V".into());
+        t.choices
+            .games
+            .insert("explorer".into(), "My Emulator".into());
+        t.choices.not_games.insert("discord".into());
+        t.observe(front(1, "Vera"), |_| true);
+        assert_eq!(held(&t), "Grand Theft Auto V");
+        // A program the guess would ignore is a game once the person says so.
+        t.observe(front(2, "explorer"), |_| true);
+        assert_eq!(held(&t), "My Emulator");
+        // And one the guess would accept is not, once they refuse it.
+        t.observe(front(3, "Discord"), |_| true);
+        assert_eq!(held(&t), "My Emulator");
+        t.held = None;
+        t.observe(front(3, "Discord"), |_| true);
+        assert_eq!(held(&t), "");
+    }
+
+    #[test]
     fn names_are_proper_and_safe_for_files() {
         let none: [String; 0] = [];
         assert_eq!(choose_name("FiveM_b3095_GTAProcess", &none), "FiveM");
@@ -350,5 +538,18 @@ mod tests {
     fn this_machines_programs_describe_themselves() {
         let explorer = PathBuf::from(std::env::var("SystemRoot").unwrap()).join("explorer.exe");
         assert!(!described(&explorer).is_empty());
+    }
+}
+
+#[cfg(all(test, windows))]
+mod window_tests {
+    #[test]
+    fn open_programs_can_be_listed() {
+        let found = super::running_programs();
+        for p in &found {
+            println!("{} {} | {}", p.process, p.exe.display(), p.title);
+            assert!(p.exe.is_file() && !p.title.is_empty());
+        }
+        assert!(found.iter().all(|p| p.process != std::process::id()));
     }
 }

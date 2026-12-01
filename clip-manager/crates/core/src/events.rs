@@ -192,19 +192,28 @@ pub fn foreground_executable_and_process() -> Option<(u32, PathBuf)> {
 }
 #[cfg(windows)]
 pub fn foreground_executable_and_process() -> Option<(u32, PathBuf)> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    let mut pid = 0;
+    // SAFETY: only reads which program owns the window in front.
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut pid) };
+    if pid == 0 || pid == std::process::id() {
+        return None;
+    }
+    Some((pid, executable_of(pid)?))
+}
+/// The program file of a running program.
+#[cfg(windows)]
+pub fn executable_of(pid: u32) -> Option<PathBuf> {
     use windows_sys::Win32::{
         Foundation::CloseHandle,
         System::Threading::{
             OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
         },
-        UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
     };
+    // SAFETY: the handle is closed before returning, and the buffer is as long as stated.
     unsafe {
-        let mut pid = 0;
-        GetWindowThreadProcessId(GetForegroundWindow(), &mut pid);
-        if pid == 0 || pid == std::process::id() {
-            return None;
-        }
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if handle.is_null() {
             return None;
@@ -216,9 +225,8 @@ pub fn foreground_executable_and_process() -> Option<(u32, PathBuf)> {
         if ok == 0 {
             return None;
         }
-        Some((
-            pid,
-            PathBuf::from(String::from_utf16_lossy(&path[..len as usize])),
-        ))
+        Some(PathBuf::from(String::from_utf16_lossy(
+            &path[..len as usize],
+        )))
     }
 }

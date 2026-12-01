@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 /// Never carried across to the library computer.
-pub const LOCAL: [&str; 9] = [
+pub const LOCAL: [&str; 12] = [
     "app_mode",
     "choose_role",
     "computers",
@@ -16,6 +16,9 @@ pub const LOCAL: [&str; 9] = [
     "window_action",
     "check_update",
     "install_update",
+    "game_now",
+    "name_game",
+    "not_a_game",
 ];
 
 /// "local" keeps the clips, "remote" watches them, "new" has not chosen.

@@ -45,6 +45,61 @@ fn Games(state: State) -> impl IntoView {
         })
     };
     load();
+    // The game being played now, for naming it before it has any clips.
+    let now = RwSignal::new((String::new(), false));
+    let look = move || {
+        spawn_local(async move {
+            if let Ok(v) = crate::util::call("game_now").await {
+                if let Ok(found) = serde_wasm_bindgen::from_value::<serde_json::Value>(v) {
+                    let next = (
+                        found["name"].as_str().unwrap_or_default().to_owned(),
+                        found["picked"].as_bool().unwrap_or_default(),
+                    );
+                    if now.try_get_untracked().is_some_and(|n| n != next) {
+                        now.set(next);
+                    }
+                }
+            }
+        })
+    };
+    look();
+    if let Ok(timer) = set_interval_with_handle(look, std::time::Duration::from_secs(4)) {
+        on_cleanup(move || timer.clear());
+    }
+    let name_now = move |to: String| {
+        let from = now.get_untracked().0;
+        if to.trim().is_empty() || to.trim() == from {
+            return;
+        }
+        spawn_local(async move {
+            match crate::util::request("name_game", json!({ "newName": to })).await {
+                Ok(v) => {
+                    state
+                        .toast
+                        .set(format!("Named {}.", v.as_string().unwrap_or_default()));
+                    // Clips already made under the old name follow it.
+                    if !from.is_empty() {
+                        let _ =
+                            crate::util::request("rename_game", json!({"from": from, "to": to}))
+                                .await;
+                    }
+                }
+                Err(e) => state.toast.set(e),
+            }
+            look();
+            load();
+            state.changed();
+        });
+    };
+    let refuse = move |_| {
+        spawn_local(async move {
+            match crate::util::call("not_a_game").await {
+                Ok(v) => state.toast.set(v.as_string().unwrap_or_default()),
+                Err(e) => state.toast.set(e),
+            }
+            look();
+        });
+    };
     let rename = move |from: String, to: String| {
         if to.trim().is_empty() || to.trim() == from {
             return;
@@ -64,6 +119,28 @@ fn Games(state: State) -> impl IntoView {
             <p class="muted">
                 "Clipdeck names games by itself. If one is wrong, type the right name and press Enter. It is remembered."
             </p>
+            <div class="game-now">
+                <h4>"Playing now"</h4>
+                <p class="muted" hidden=move || !now.with(|n| n.0.is_empty())>
+                    "No game detected. Click the Clipdeck icon by the clock, open \"No game detected\" and pick the game from the list."
+                </p>
+                <label class="game-row" hidden=move || now.with(|n| n.0.is_empty())>
+                    <input
+                        data-test="game-now"
+                        aria-label="Name for the game being played"
+                        prop:value=move || now.get().0
+                        on:keydown=move |e| {
+                            if e.key() == "Enter" {
+                                name_now(event_target_value(&e))
+                            }
+                        }
+                    />
+                    <button on:click=refuse>"This is not a game"</button>
+                </label>
+                <p class="muted" hidden=move || now.with(|n| n.0.is_empty())>
+                    "Type the right name and press Enter. Clipdeck remembers it for this program."
+                </p>
+            </div>
             <p class="muted" hidden=move || !found.with(Vec::is_empty)>"No games yet."</p>
             <For
                 each=move || found.get()

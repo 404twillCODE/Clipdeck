@@ -298,6 +298,9 @@ button.primary.danger-fill, button.primary.danger-fill:hover:not(:disabled) { ba
 .game-row { display: flex; align-items: center; gap: 10px; }
 .game-row input:not([type="checkbox"]):not([type="range"]) { flex: 1; min-width: 0; }
 .game-row .muted { flex: none; width: 76px; }
+.game-now { display: grid; gap: 8px; margin-bottom: 18px; }
+.game-now h4 { margin: 0; }
+.game-now .game-row button { flex: none; }
 
 /* Sharing */
 .dialog-shade { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; background: rgb(5 5 10 / 76%); }

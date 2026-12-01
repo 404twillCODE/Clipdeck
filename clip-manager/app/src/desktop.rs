@@ -1,6 +1,7 @@
 use super::*;
+use clip_core::games;
 use tauri::{
-    menu::{MenuBuilder, MenuItem, MenuItemBuilder},
+    menu::{MenuBuilder, MenuItem, MenuItemBuilder, Submenu, SubmenuBuilder},
     AppHandle,
 };
 use tauri_plugin_notification::NotificationExt;
@@ -37,8 +38,15 @@ fn tray_art(light: bool, mode: &str) -> Option<tauri::image::Image<'static>> {
     let rgba = image::load_from_memory(bytes).ok()?.into_rgba8();
     Some(tauri::image::Image::new_owned(rgba.into_raw(), 32, 32))
 }
-/// The tray menu's first line, which says what game was detected.
-static GAME_LINE: Mutex<Option<MenuItem<tauri::Wry>>> = Mutex::new(None);
+/// The tray menu's game part: what was detected, and ways to say what the game is.
+struct GameMenu {
+    submenu: Submenu<tauri::Wry>,
+    rename: MenuItem<tauri::Wry>,
+    refuse: MenuItem<tauri::Wry>,
+    /// The programs offered to pick from, and their menu lines.
+    offered: Vec<(games::Program, MenuItem<tauri::Wry>)>,
+}
+static GAME_MENU: Mutex<Option<GameMenu>> = Mutex::new(None);
 
 /// The game being played: one a connected computer reported, or this computer's own, under
 /// the name the user chose for it.
@@ -50,7 +58,7 @@ fn detected_game(app: &AppHandle) -> String {
         state.peer.game.lock().unwrap().clone()
     };
     let game = if reported.is_empty() {
-        clip_core::games::current()
+        games::current()
     } else {
         reported
     };
@@ -63,44 +71,168 @@ fn game_text(game: &str) -> String {
         format!("Playing: {game}")
     }
 }
-/// Makes the menu's game line, and keeps it and the tray's hover text current.
-fn game_line<M: Manager<tauri::Wry>>(
+fn program_text(program: &games::Program) -> String {
+    let stem = program
+        .exe
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let title: String = program.title.chars().take(48).collect();
+    format!("{title} ({stem})")
+}
+
+/// Brings the menu up to date: the game's name, the hover text, and the programs on offer.
+/// Never on the thread that draws menus: changing a menu waits for that thread, and holding
+/// anything it might want meanwhile would make both wait for each other.
+fn refresh_game_menu(app: &AppHandle) {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let game = detected_game(app);
+    let programs = games::running_programs();
+    // Taken out and let go of at once; the menu is changed without holding the lock.
+    let (submenu, rename, refuse, offered) = {
+        let held = GAME_MENU.lock().unwrap();
+        let Some(menu) = held.as_ref() else {
+            return;
+        };
+        (
+            menu.submenu.clone(),
+            menu.rename.clone(),
+            menu.refuse.clone(),
+            menu.offered.clone(),
+        )
+    };
+    let _ = submenu.set_text(game_text(&game));
+    let _ = rename.set_enabled(!game.is_empty());
+    let _ = refuse.set_enabled(!game.is_empty());
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_tooltip(Some(if game.is_empty() {
+            "Clipdeck".to_owned()
+        } else {
+            format!("Clipdeck: {game}")
+        }));
+    }
+    // Only touched when something opened or closed, so an open menu is not disturbed.
+    let same = offered.len() == programs.len()
+        && offered
+            .iter()
+            .zip(&programs)
+            .all(|((had, _), now)| had.process == now.process && had.title == now.title);
+    if same {
+        return;
+    }
+    for (_, line) in &offered {
+        let _ = submenu.remove(line);
+    }
+    let mut now = Vec::new();
+    for program in programs {
+        let id = format!("pick:{}", program.process);
+        let Ok(line) = MenuItemBuilder::with_id(id, program_text(&program)).build(app) else {
+            continue;
+        };
+        if submenu.append(&line).is_ok() {
+            now.push((program, line));
+        }
+    }
+    if let Some(menu) = GAME_MENU.lock().unwrap().as_mut() {
+        menu.offered = now;
+    }
+}
+
+/// A click in the game part of the tray menu. False if it was something else.
+fn game_menu_event(app: &AppHandle, id: &str) -> bool {
+    let process = id.strip_prefix("pick:").and_then(|n| n.parse::<u32>().ok());
+    if !matches!(id, "game-rename" | "game-refuse") && process.is_none() {
+        return false;
+    }
+    // Off the thread that draws menus, which must not wait for files or other menus.
+    let (app, id) = (app.clone(), id.to_owned());
+    thread::spawn(move || {
+        let state = app.state::<Session>();
+        match (id.as_str(), process) {
+            ("game-rename", _) => open_games(&app),
+            ("game-refuse", _) => {
+                let result = picks::not_a_game(state);
+                notify(&app, "Not a game", result.unwrap_or_else(|e| e));
+            }
+            (_, Some(process)) => {
+                let found = GAME_MENU.lock().unwrap().as_ref().and_then(|menu| {
+                    menu.offered
+                        .iter()
+                        .find(|(p, _)| p.process == process)
+                        .map(|(p, _)| p.clone())
+                });
+                if let Some(program) = found {
+                    match picks::pick(&state.data, &program) {
+                        Ok(name) => notify(
+                            &app,
+                            &name,
+                            "Clipdeck will call this game that from now on.".into(),
+                        ),
+                        Err(e) => notify(&app, "Could not pick that", e.to_string()),
+                    }
+                }
+            }
+            _ => {}
+        }
+        refresh_game_menu(&app);
+    });
+    true
+}
+fn notify(app: &AppHandle, title: &str, body: String) {
+    let _ = app.notification().builder().title(title).body(body).show();
+}
+/// Opens the window on the screen where a game can be renamed.
+fn open_games(app: &AppHandle) {
+    let was_open = app.get_webview_window("main").is_some();
+    show_window(app);
+    let app = app.clone();
+    thread::spawn(move || {
+        // A window that is still starting is not listening yet.
+        let waits: &[u64] = if was_open { &[0] } else { &[1500, 3000] };
+        for wait in waits {
+            thread::sleep(Duration::from_millis(*wait));
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.eval("window.dispatchEvent(new Event('opengames'))");
+            }
+        }
+    });
+}
+
+/// Makes the menu's game part, and keeps it current.
+fn game_submenu<M: Manager<tauri::Wry>>(
     app: &M,
     handle: &AppHandle,
-) -> tauri::Result<MenuItem<tauri::Wry>> {
-    let item = MenuItemBuilder::with_id("game", game_text(&detected_game(handle)))
+) -> tauri::Result<Submenu<tauri::Wry>> {
+    let rename = MenuItemBuilder::with_id("game-rename", "Name the game...").build(app)?;
+    let refuse = MenuItemBuilder::with_id("game-refuse", "This is not a game").build(app)?;
+    let header = MenuItemBuilder::with_id("game-header", "Not right? Pick the game:")
         .enabled(false)
         .build(app)?;
-    *GAME_LINE.lock().unwrap() = Some(item.clone());
+    let submenu = SubmenuBuilder::with_id(app, "game", game_text(&detected_game(handle)))
+        .item(&rename)
+        .item(&refuse)
+        .separator()
+        .item(&header)
+        .build()?;
+    *GAME_MENU.lock().unwrap() = Some(GameMenu {
+        submenu: submenu.clone(),
+        rename,
+        refuse,
+        offered: Vec::new(),
+    });
     static ONCE: std::sync::Once = std::sync::Once::new();
     let handle = handle.clone();
     ONCE.call_once(|| {
-        thread::spawn(move || {
-            let mut shown = detected_game(&handle);
-            loop {
-                thread::sleep(Duration::from_secs(3));
-                let game = detected_game(&handle);
-                if game == shown {
-                    continue;
-                }
-                if let Some(line) = GAME_LINE.lock().unwrap().as_ref() {
-                    let _ = line.set_text(game_text(&game));
-                }
-                if let Some(tray) = handle.tray_by_id("main") {
-                    let _ = tray.set_tooltip(Some(if game.is_empty() {
-                        "Clipdeck".to_owned()
-                    } else {
-                        format!("Clipdeck: {game}")
-                    }));
-                }
-                shown = game;
-            }
+        thread::spawn(move || loop {
+            refresh_game_menu(&handle);
+            thread::sleep(Duration::from_secs(3));
         });
     });
-    Ok(item)
+    Ok(submenu)
 }
 pub fn tray(app: &tauri::App) -> tauri::Result<()> {
-    let game = game_line(app, app.handle())?;
+    let game = game_submenu(app, app.handle())?;
     let menu = MenuBuilder::new(app)
         .item(&game)
         .separator()
@@ -125,7 +257,9 @@ pub fn tray(app: &tauri::App) -> tauri::Result<()> {
                 super::stop(app.clone(), app.state::<Session>());
             }
             "quit" => app.exit(0),
-            _ => {}
+            id => {
+                game_menu_event(app, id);
+            }
         })
         .build(app)?;
     Ok(())
@@ -173,7 +307,7 @@ pub fn window_fullscreen(app: AppHandle, on: bool) -> Result<(), String> {
 }
 /// A viewing computer's tray: open the library, save a replay or quit.
 pub fn remote_tray(app: &AppHandle) -> tauri::Result<()> {
-    let game = game_line(app, app)?;
+    let game = game_submenu(app, app)?;
     let menu = MenuBuilder::new(app)
         .item(&game)
         .separator()
@@ -203,7 +337,9 @@ pub fn remote_tray(app: &AppHandle) -> tauri::Result<()> {
             "open" => show_window(app),
             "replay" => agent::save_replay(),
             "quit" => app.exit(0),
-            _ => {}
+            id => {
+                game_menu_event(app, id);
+            }
         })
         .build(app)?;
     Ok(())

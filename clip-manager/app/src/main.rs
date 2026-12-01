@@ -11,6 +11,7 @@ mod mac;
 mod names;
 mod obs;
 mod peer;
+mod picks;
 mod preferences;
 mod remote;
 mod retention;
@@ -217,6 +218,9 @@ fn main() {
             edit::export_status,
             trim::trim_clip,
             names::rename_game,
+            picks::game_now,
+            picks::name_game,
+            picks::not_a_game,
             peer::enable,
             peer::status,
             obs::replay,
@@ -249,6 +253,7 @@ fn main() {
             if role.is_some() {
                 role::mark_chosen();
             }
+            clip_core::games::set_choices(picks::load(&data));
             app.manage(session(data));
             if role == Some(role::Role::Viewer) {
                 shell::start_viewer(app.handle())?;

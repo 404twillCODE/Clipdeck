@@ -95,6 +95,17 @@ fn App() -> impl IntoView {
         },
     );
     on_cleanup(move || changed.remove());
+    // The tray icon's "Name the game" opens Settings at the games.
+    let games = window_event_listener(
+        leptos::ev::Custom::new("opengames"),
+        move |_: web_sys::Event| {
+            state.open.set(None);
+            state.searching.set(false);
+            section.set("Games");
+            state.screen.set("Settings");
+        },
+    );
+    on_cleanup(move || games.remove());
     // Owned here, not by the viewer: it still runs after a delete has closed the viewer.
     let refresh = Callback::new(move |()| state.changed());
     state.start();
