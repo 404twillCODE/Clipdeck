@@ -1,5 +1,8 @@
 use super::*;
-use tauri::{menu::MenuBuilder, AppHandle};
+use tauri::{
+    menu::{MenuBuilder, MenuItem, MenuItemBuilder},
+    AppHandle,
+};
 use tauri_plugin_notification::NotificationExt;
 pub fn update_icon(app: &AppHandle, mode: &str) {
     if let Some(tray) = app.tray_by_id("main") {
@@ -34,8 +37,73 @@ fn tray_art(light: bool, mode: &str) -> Option<tauri::image::Image<'static>> {
     let rgba = image::load_from_memory(bytes).ok()?.into_rgba8();
     Some(tauri::image::Image::new_owned(rgba.into_raw(), 32, 32))
 }
+/// The tray menu's first line, which says what game was detected.
+static GAME_LINE: Mutex<Option<MenuItem<tauri::Wry>>> = Mutex::new(None);
+
+/// The game being played: one a connected computer reported, or this computer's own, under
+/// the name the user chose for it.
+fn detected_game(app: &AppHandle) -> String {
+    let state = app.state::<Session>();
+    let reported = if remote::active() {
+        String::new()
+    } else {
+        state.peer.game.lock().unwrap().clone()
+    };
+    let game = if reported.is_empty() {
+        clip_core::games::current()
+    } else {
+        reported
+    };
+    names::resolve(&names::load(&state.data), &game)
+}
+fn game_text(game: &str) -> String {
+    if game.is_empty() {
+        "No game detected".into()
+    } else {
+        format!("Playing: {game}")
+    }
+}
+/// Makes the menu's game line, and keeps it and the tray's hover text current.
+fn game_line<M: Manager<tauri::Wry>>(
+    app: &M,
+    handle: &AppHandle,
+) -> tauri::Result<MenuItem<tauri::Wry>> {
+    let item = MenuItemBuilder::with_id("game", game_text(&detected_game(handle)))
+        .enabled(false)
+        .build(app)?;
+    *GAME_LINE.lock().unwrap() = Some(item.clone());
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    let handle = handle.clone();
+    ONCE.call_once(|| {
+        thread::spawn(move || {
+            let mut shown = detected_game(&handle);
+            loop {
+                thread::sleep(Duration::from_secs(3));
+                let game = detected_game(&handle);
+                if game == shown {
+                    continue;
+                }
+                if let Some(line) = GAME_LINE.lock().unwrap().as_ref() {
+                    let _ = line.set_text(game_text(&game));
+                }
+                if let Some(tray) = handle.tray_by_id("main") {
+                    let _ = tray.set_tooltip(Some(if game.is_empty() {
+                        "Clipdeck".to_owned()
+                    } else {
+                        format!("Clipdeck: {game}")
+                    }));
+                }
+                shown = game;
+            }
+        });
+    });
+    Ok(item)
+}
 pub fn tray(app: &tauri::App) -> tauri::Result<()> {
+    let game = game_line(app, app.handle())?;
     let menu = MenuBuilder::new(app)
+        .item(&game)
+        .separator()
         .text("open", "Open Clipdeck")
         .text("pause", "Pause sorting")
         .separator()
@@ -105,7 +173,10 @@ pub fn window_fullscreen(app: AppHandle, on: bool) -> Result<(), String> {
 }
 /// A viewing computer's tray: open the library, save a replay or quit.
 pub fn remote_tray(app: &AppHandle) -> tauri::Result<()> {
+    let game = game_line(app, app)?;
     let menu = MenuBuilder::new(app)
+        .item(&game)
+        .separator()
         .text("open", "Open library")
         .text(
             "replay",
@@ -325,6 +396,14 @@ pub fn capture_folders() -> Vec<String> {
 
 #[cfg(test)]
 mod packaging_tests {
+    #[test]
+    fn the_tray_says_which_game_was_detected() {
+        assert_eq!(super::game_text(""), "No game detected");
+        assert_eq!(
+            super::game_text("Grand Theft Auto V"),
+            "Playing: Grand Theft Auto V"
+        );
+    }
     #[test]
     fn taskbar_art_and_startup_defaults() {
         for light in [false, true] {
