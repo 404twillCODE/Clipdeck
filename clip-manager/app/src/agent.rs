@@ -89,61 +89,81 @@ pub fn saved_address(data: &Path) -> Option<std::net::Ipv4Addr> {
 }
 
 fn connect(data: &Path) -> Result<clip_peer::Channel> {
-    let interfaces = clip_peer::interfaces()?;
+    let interfaces = peer::private_interfaces()?;
     ensure!(!interfaces.is_empty(), PUBLIC_NETWORK);
-    let mut peers = Vec::new();
+    // Straight to where it was last time. Searching takes seconds, so it comes second.
+    let known = saved_address(data);
+    if let Some(ip) = known {
+        if let Some(chan) = reach(data, &interfaces, ip, "the other computer")? {
+            return Ok(chan);
+        }
+    }
+    let mut found = Vec::new();
     for interface in &interfaces {
-        peers.extend(clip_peer::discover(interface.ip)?);
+        // One adapter that cannot be searched must not stop the others.
+        found.extend(clip_peer::discover(interface.ip).unwrap_or_default());
     }
-    if let Some(ip) = saved_address(data) {
-        peers.insert(0, (ip, "the other computer".into()));
-    }
-    for (ip, name) in peers {
-        if !interfaces.iter().any(|i| i.contains(ip)) {
+    for (ip, name) in found {
+        if Some(ip) == known {
             continue;
         }
-        let address = SocketAddr::from((ip, clip_peer::PORT));
-        let Ok(socket) = TcpStream::connect_timeout(&address, Duration::from_secs(3)) else {
-            continue;
-        };
-        static DECLINED: std::sync::Mutex<Vec<std::net::Ipv4Addr>> =
-            std::sync::Mutex::new(Vec::new());
-        if DECLINED.lock().unwrap().contains(&ip) {
-            continue;
+        if let Some(chan) = reach(data, &interfaces, ip, &name)? {
+            return Ok(chan);
         }
-        let paired = clip_peer::pair(socket, &data.join("peer"), true, |code| {
-            rfd::MessageDialog::new()
-                .set_title("Connect to your clips")
-                .set_description(format!("Found {name}.\n\nDoes it show this code: {code}?"))
-                .set_buttons(rfd::MessageButtons::YesNo)
-                .show()
-                == rfd::MessageDialogResult::Yes
-        });
-        let chan = match paired {
-            Ok(chan) => chan,
-            Err(e) => {
-                if e.to_string() == "Pairing declined" {
-                    DECLINED.lock().unwrap().push(ip);
-                }
-                desktop::record(data, &format!("{ip}: {e:#}"));
-                continue;
-            }
-        };
-        fs::write(
-            data.join("peer").join("library-address.txt"),
-            ip.to_string(),
-        )?;
-        return Ok(chan);
     }
     anyhow::bail!("Looking for the computer with your clips. Keep Clipdeck open there.")
 }
 
+/// A connection to one address, or none if that is not the computer with the clips.
+fn reach(
+    data: &Path,
+    interfaces: &[clip_peer::Interface],
+    ip: std::net::Ipv4Addr,
+    name: &str,
+) -> Result<Option<clip_peer::Channel>> {
+    static DECLINED: std::sync::Mutex<Vec<std::net::Ipv4Addr>> = std::sync::Mutex::new(Vec::new());
+    if !interfaces.iter().any(|i| i.contains(ip)) || DECLINED.lock().unwrap().contains(&ip) {
+        return Ok(None);
+    }
+    let address = SocketAddr::from((ip, clip_peer::PORT));
+    let Ok(socket) = TcpStream::connect_timeout(&address, Duration::from_secs(3)) else {
+        return Ok(None);
+    };
+    let paired = clip_peer::pair(socket, &data.join("peer"), true, |code| {
+        rfd::MessageDialog::new()
+            .set_title("Connect to your clips")
+            .set_description(format!("Found {name}.\n\nDoes it show this code: {code}?"))
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show()
+            == rfd::MessageDialogResult::Yes
+    });
+    match paired {
+        Ok(chan) => {
+            fs::write(
+                data.join("peer").join("library-address.txt"),
+                ip.to_string(),
+            )?;
+            Ok(Some(chan))
+        }
+        Err(e) => {
+            if e.to_string() == "Pairing declined" {
+                DECLINED.lock().unwrap().push(ip);
+            }
+            desktop::record(data, &format!("{ip}: {e:#}"));
+            Ok(None)
+        }
+    }
+}
+
 fn relay(app: tauri::AppHandle, rx: Receiver<Action>) {
     let data = app.state::<Session>().data.clone();
+    // The same trouble over and over is written down once.
+    let mut last = String::new();
     loop {
         let result = (|| -> Result<()> {
             let mut chan = connect(&data)?;
             desktop::record(&data, "Connected to the computer with your clips");
+            last.clear();
             chan.write(format!("hello:{}", remote::about()).as_bytes())?;
             chan.read()?;
             let mut game = clip_core::games::current();
@@ -171,9 +191,13 @@ fn relay(app: tauri::AppHandle, rx: Receiver<Action>) {
             }
         })();
         if let Err(e) = result {
-            desktop::record(&data, &format!("Game reporting: {e:#}"));
+            let trouble = format!("Game reporting: {e:#}");
+            if trouble != last {
+                desktop::record(&data, &trouble);
+                last = trouble;
+            }
         }
-        thread::sleep(Duration::from_secs(8));
+        thread::sleep(Duration::from_secs(4));
         while rx.try_recv().is_ok() {}
     }
 }

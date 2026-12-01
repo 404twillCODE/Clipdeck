@@ -22,6 +22,9 @@ pub async fn track_mix(
             cache.canonicalize()?.starts_with(&root),
             "Preview cache is outside the library"
         );
+        // Held for one tool at a time, so renaming or trimming waits for it to finish
+        // reading, and not for every track in turn.
+        let reading = analyze::reading();
         let out = Command::new(media.join(clip_media::program("ffprobe")))
             .quiet()
             .args([
@@ -38,6 +41,7 @@ pub async fn track_mix(
             ])
             .arg(&p)
             .output()?;
+        drop(reading);
         let metadata: Value = serde_json::from_slice(&out.stdout)?;
         let streams = metadata["streams"].as_array().context("No audio streams")?;
         ensure!(!streams.is_empty(), "No audio tracks in clip");
@@ -56,6 +60,7 @@ pub async fn track_mix(
                     .suffix(".partial")
                     .tempfile_in(&cache)?
                     .into_temp_path();
+                let _open = analyze::reading();
                 let result = Command::new(media.join(clip_media::program("ffmpeg")))
                     .quiet()
                     .args([

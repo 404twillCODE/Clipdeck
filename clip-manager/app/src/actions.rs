@@ -25,6 +25,25 @@ pub(crate) fn rename_without_replace(a: &Path, b: &Path) -> Result<()> {
     }
     Ok(())
 }
+/// Whether the rename failed only because something has the video open.
+fn in_use(error: &anyhow::Error) -> bool {
+    let Some(error) = error.downcast_ref::<std::io::Error>() else {
+        return false;
+    };
+    // Windows' "being used by another process". A Mac says the resource is busy.
+    (cfg!(windows) && error.raw_os_error() == Some(32))
+        || error.kind() == std::io::ErrorKind::ResourceBusy
+}
+/// Renames, giving the player or a preview helper a moment to let go of the video.
+fn rename_when_free(a: &Path, b: &Path) -> Result<()> {
+    for _ in 0..20 {
+        match rename_without_replace(a, b) {
+            Err(e) if in_use(&e) => thread::sleep(Duration::from_millis(150)),
+            other => return other,
+        }
+    }
+    rename_without_replace(a, b).context("The video is in use. Try again.")
+}
 fn vault(source: &Path, dir: &Path) -> Result<PathBuf> {
     let mut input = clip_core::exclusive(source)?;
     let digest = clip_core::fingerprint(&mut input, false)?;
@@ -96,7 +115,7 @@ pub(crate) fn apply(
                     p.extension().unwrap().to_string_lossy()
                 ))
             };
-            rename_without_replace(p, &dest)?;
+            rename_when_free(p, &dest)?;
             tx.execute(
                 "UPDATE clips SET path=? WHERE id=?",
                 params![dest.to_str(), id],
@@ -426,6 +445,29 @@ fn undo_in(data: &Path, root: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn a_rename_waits_for_whatever_is_reading_the_video() -> Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+        let temp = tempfile::tempdir()?;
+        let (from, to) = (temp.path().join("a.mp4"), temp.path().join("b.mp4"));
+        fs::write(&from, "clip")?;
+        // Shared for reading only, as the video tools open files.
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&from)?;
+        assert!(rename_without_replace(&from, &to).is_err());
+        let reader = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(400));
+            drop(held);
+        });
+        rename_when_free(&from, &to)?;
+        reader.join().expect("reader");
+        assert!(to.is_file() && !from.exists());
+        Ok(())
+    }
+
     #[test]
     fn restore_capture_without_reimporting() -> Result<()> {
         let tmp = tempfile::tempdir()?;

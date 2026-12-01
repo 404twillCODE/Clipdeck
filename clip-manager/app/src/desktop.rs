@@ -89,6 +89,7 @@ pub fn show_window(app: &AppHandle) {
             if let Ok(window) =
                 tauri::WebviewWindowBuilder::from_config(&app, &config).and_then(|b| b.build())
             {
+                window::restore(&window);
                 bring_forward(&window);
             }
         }

@@ -1,5 +1,6 @@
 use super::*;
 use std::{
+    collections::HashSet,
     net::{IpAddr, TcpListener, TcpStream, UdpSocket},
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
@@ -93,7 +94,9 @@ pub fn trusted_computers(app: &tauri::AppHandle) -> Vec<Computer> {
                 .and_then(|b| serde_json::from_slice(&b).ok())
                 .unwrap_or_default();
             computer.removed = gone;
-            computer.online = !gone && (live.contains(&key) || now - computer.seen < 90);
+            // Every connected computer holds a link open. The few seconds after cover
+            // that link being made again.
+            computer.online = !gone && (live.contains(&key) || now - computer.seen < 25);
             computer.key = key;
             Some(computer)
         })
@@ -204,77 +207,94 @@ fn handle_connection(app: &tauri::AppHandle, socket: TcpStream) {
         }
     });
 }
+#[cfg(windows)]
+const PUBLIC: &str = "Sharing: this network is set to Public. Change it to Private in Windows \
+    settings.";
+#[cfg(not(windows))]
+const PUBLIC: &str = "Sharing: this Mac is not on a home network. Join the same network as your \n    other computers.";
 /// Listens on every Private network, so VPN or virtual adapters cannot hide the real one.
+/// Keeps looking, because addresses change: after sleep, a new router lease, or a cable
+/// plugged in once the app is already running. What is open stays open, and each connection
+/// is still checked against the networks that are Private at that moment.
 fn listen(app: &tauri::AppHandle) -> Result<()> {
-    let mut bound = Vec::new();
-    let mut failure = None;
-    for ip in clip_peer::private_addresses()? {
-        match TcpListener::bind((ip, clip_peer::PORT))
-            .and_then(|tcp| Ok((ip, tcp, UdpSocket::bind((ip, clip_peer::PORT))?)))
-        {
-            Ok(sockets) => bound.push(sockets),
-            Err(e) => failure = Some(e),
-        }
-    }
-    if bound.is_empty() {
-        return match failure {
-            Some(e) => Err(e.into()),
-            #[cfg(windows)]
-            None => Err(anyhow::anyhow!(
-                "this network is set to Public. Change it to Private in Windows settings."
-            )),
-            #[cfg(not(windows))]
-            None => Err(anyhow::anyhow!(
-                "this Mac is not on a home network. Join the same network as your other computers."
-            )),
+    let mut listening = HashSet::new();
+    loop {
+        // A question Windows cannot answer just now must not disturb what is already open.
+        let addresses = match clip_peer::private_addresses() {
+            Ok(addresses) => addresses,
+            Err(e) => {
+                if listening.is_empty() {
+                    message(app, format!("Sharing: {e:#}"));
+                }
+                thread::sleep(Duration::from_secs(10));
+                continue;
+            }
         };
-    }
-    message(app, "Ready for other computers".into());
-    let workers: Vec<_> = bound
-        .into_iter()
-        .map(|(ip, listener, udp)| {
-            let app = app.clone();
-            thread::spawn(move || serve(&app, ip, listener, udp))
-        })
-        .collect();
-    for worker in workers {
-        match worker.join() {
-            Ok(result) => result?,
-            Err(_) => anyhow::bail!("Sharing stopped"),
+        let mut failure = None;
+        for ip in &addresses {
+            if listening.contains(ip) {
+                continue;
+            }
+            let opened = TcpListener::bind((*ip, clip_peer::PORT))
+                .and_then(|tcp| Ok((tcp, UdpSocket::bind((*ip, clip_peer::PORT))?)));
+            match opened {
+                Ok((listener, udp)) => {
+                    listening.insert(*ip);
+                    let (app, ip) = (app.clone(), *ip);
+                    thread::spawn(move || serve(&app, ip, listener, udp));
+                }
+                Err(e) => failure = Some(e),
+            }
         }
+        match failure {
+            _ if addresses.iter().any(|ip| listening.contains(ip)) => {
+                message(app, "Ready for other computers".into())
+            }
+            Some(e) => message(app, format!("Sharing: {e}")),
+            None => message(app, PUBLIC.into()),
+        }
+        thread::sleep(Duration::from_secs(10));
     }
-    Ok(())
 }
-fn serve(
-    app: &tauri::AppHandle,
-    ip: std::net::Ipv4Addr,
-    listener: TcpListener,
-    udp: UdpSocket,
-) -> Result<()> {
+fn serve(app: &tauri::AppHandle, ip: std::net::Ipv4Addr, listener: TcpListener, udp: UdpSocket) {
     thread::spawn(move || {
         // Answer anyone on this Private network who is looking; trust comes later.
         let _ = clip_peer::reply(udp, |remote, _| {
             let IpAddr::V4(remote) = remote else {
                 return false;
             };
-            clip_peer::interfaces()
-                .is_ok_and(|v| v.iter().any(|i| i.ip == ip && i.contains(remote)))
+            private_interfaces().is_ok_and(|v| v.iter().any(|i| i.ip == ip && i.contains(remote)))
         });
     });
+    let mut failing = false;
     loop {
-        let (socket, _) = listener.accept()?;
-        handle_connection(app, socket);
+        match listener.accept() {
+            Ok((socket, _)) => {
+                failing = false;
+                handle_connection(app, socket);
+            }
+            Err(e) => {
+                if !failing {
+                    desktop::record(
+                        &app.state::<Session>().data,
+                        &format!("Sharing on {ip}: {e}"),
+                    );
+                    failing = true;
+                }
+                thread::sleep(Duration::from_secs(1));
+            }
+        }
     }
 }
-/// Reading Windows network profiles starts PowerShell, so remember them briefly.
+/// Remembered for a moment, so a burst of requests asks Windows once. A failed question is
+/// not remembered, and never counts as Private.
 pub fn private_interfaces() -> Result<Vec<clip_peer::Interface>> {
     static CACHE: Mutex<Option<(std::time::Instant, Vec<clip_peer::Interface>)>> = Mutex::new(None);
     if let Some((read, found)) = CACHE.lock().unwrap().as_ref() {
-        if read.elapsed() < Duration::from_secs(20) {
+        if read.elapsed() < Duration::from_secs(5) {
             return Ok(found.clone());
         }
     }
-    // Not held while PowerShell runs, so one slow answer does not stall every connection.
     let found = clip_peer::interfaces()?;
     *CACHE.lock().unwrap() = Some((std::time::Instant::now(), found.clone()));
     Ok(found)

@@ -69,20 +69,52 @@ pub fn reachable() -> bool {
     REACHED.load(Ordering::Relaxed)
 }
 
+/// One missed answer is a hiccup; this many in a row is a lost connection.
+const MISSES: u32 = 2;
+
+/// What one look at the library computer means for the screens: whether it counts as
+/// reachable now, and whether they should reload.
+#[derive(Default)]
+struct Link {
+    seen: String,
+    misses: u32,
+    up: bool,
+}
+impl Link {
+    fn look(&mut self, answer: Option<String>) -> bool {
+        match answer {
+            Some(now) => {
+                // Also reload on coming back, for screens that failed while it was away.
+                let reload = !self.up || now != self.seen;
+                (self.up, self.misses, self.seen) = (true, 0, now);
+                reload
+            }
+            None => {
+                self.misses += 1;
+                let lost = self.up && self.misses >= MISSES;
+                if lost {
+                    self.up = false;
+                }
+                lost
+            }
+        }
+    }
+}
+
 fn watch_for_changes(app: AppHandle) {
-    let mut seen = String::new();
+    let mut link = Link::default();
     loop {
-        let answer = call(&app, "version", json!({}));
-        REACHED.store(answer.is_ok(), Ordering::Relaxed);
-        let now = answer
+        let answer = call(&app, "version", json!({}))
             .ok()
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .unwrap_or_default();
-        if now != seen {
-            seen = now;
+            .and_then(|v| v.as_str().map(str::to_owned));
+        let reload = link.look(answer);
+        REACHED.store(link.up, Ordering::Relaxed);
+        if reload {
             desktop::library_changed(&app);
         }
-        thread::sleep(Duration::from_secs(8));
+        // Look again sooner while something is wrong.
+        let wait = if link.up && link.misses == 0 { 8 } else { 3 };
+        thread::sleep(Duration::from_secs(wait));
     }
 }
 
@@ -111,7 +143,9 @@ fn connect(app: &AppHandle) -> Result<clip_peer::Channel> {
     chan.write(format!("{}{}", share::HELLO, about()).as_bytes())?;
     // Any version is accepted; its list of commands says what it can do.
     *LIBRARY.lock().unwrap() = Some(serde_json::from_slice(&chan.read()?).unwrap_or_default());
-    chan.set_read_timeout(Duration::from_secs(60))?;
+    // The other side speaks at least every 15 seconds, even in the middle of a long job.
+    // Longer silence means it is asleep or gone, and waiting would freeze the screens.
+    chan.set_read_timeout(Duration::from_secs(30))?;
     Ok(chan)
 }
 
@@ -122,22 +156,39 @@ pub fn about() -> Value {
 
 /// Limits how many requests are in flight, so a screen of thumbnails does not open
 /// dozens of connections.
-struct Slot;
-static BUSY: (Mutex<usize>, std::sync::Condvar) = (Mutex::new(0), std::sync::Condvar::new());
-fn slot() -> Slot {
-    let mut busy = BUSY.0.lock().unwrap();
-    while *busy >= 5 {
-        busy = BUSY.1.wait(busy).unwrap();
-    }
-    *busy += 1;
-    Slot
+struct Lane {
+    busy: Mutex<usize>,
+    free: std::sync::Condvar,
+    room: usize,
 }
+impl Lane {
+    const fn new(room: usize) -> Self {
+        Lane {
+            busy: Mutex::new(0),
+            free: std::sync::Condvar::new(),
+            room,
+        }
+    }
+    fn enter(&'static self) -> Slot {
+        let mut busy = self.busy.lock().unwrap();
+        while *busy >= self.room {
+            busy = self.free.wait(busy).unwrap();
+        }
+        *busy += 1;
+        Slot(self)
+    }
+}
+struct Slot(&'static Lane);
 impl Drop for Slot {
     fn drop(&mut self) {
-        *BUSY.0.lock().unwrap() -= 1;
-        BUSY.1.notify_one();
+        *self.0.busy.lock().unwrap() -= 1;
+        self.0.free.notify_one();
     }
 }
+/// Screens and thumbnails.
+static REQUESTS: Lane = Lane::new(5);
+/// Video and audio have their own room, so a screen of thumbnails cannot stall playback.
+static VIDEO: Lane = Lane::new(3);
 
 /// An idle connection from the pool, or a new one. The other side drops idle ones.
 fn channel(app: &AppHandle) -> Result<(clip_peer::Channel, bool)> {
@@ -153,7 +204,7 @@ fn channel(app: &AppHandle) -> Result<(clip_peer::Channel, bool)> {
 
 fn keep(chan: clip_peer::Channel) {
     let mut pool = POOL.lock().unwrap();
-    if pool.len() < 4 {
+    if pool.len() < 8 {
         pool.push((chan, Instant::now()));
     }
 }
@@ -183,7 +234,8 @@ pub fn call(app: &AppHandle, command: &str, args: Value) -> Result<Value, String
     );
     let request = json!({"cmd": command, "args": args});
     // An export can run for minutes; it must not hold up browsing.
-    let _slot = (!matches!(command, "export_clip" | "trim_clip")).then(slot);
+    let _slot =
+        (!matches!(command, "export_clip" | "trim_clip" | "version")).then(|| REQUESTS.enter());
     let attempt = |fresh: bool| -> Result<(Value, bool)> {
         let (mut chan, reused) = if fresh {
             (connect(app)?, false)
@@ -227,7 +279,7 @@ fn slice(app: &AppHandle, args: Value) -> Result<(u64, Vec<u8>)> {
         let total = header["ok"]["total"].as_u64().context("Missing size")?;
         Ok((total, chan.receive_large(share::SLICE as usize + 1024)?))
     };
-    let _slot = slot();
+    let _slot = VIDEO.enter();
     let (mut chan, reused) = channel(app)?;
     let result = match once(&mut chan) {
         Err(_) if reused => {
@@ -445,7 +497,12 @@ fn health(app: &AppHandle) -> Value {
         _ => json!([
             "Watcher unknown",
             "OBS unknown",
-            "Not connected",
+            // One failed question does not mean the connection is gone.
+            if reachable() {
+                "Connected"
+            } else {
+                "Not connected"
+            },
             "No recent clip"
         ]),
     }
@@ -515,6 +572,24 @@ pub fn forward(app: AppHandle, invoke: Invoke) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn one_missed_answer_does_not_drop_the_connection() {
+        let mut link = super::Link::default();
+        let at = |v: &str| Some(v.to_owned());
+        assert!(!link.look(None), "never reached, nothing to redraw");
+        assert!(link.look(at("1")));
+        assert!(!link.look(at("1")));
+        assert!(!link.look(None));
+        assert!(link.up);
+        assert!(!link.look(at("1")), "a hiccup redraws nothing");
+        assert!(!link.look(None));
+        assert!(link.look(None), "now it is lost");
+        assert!(!link.up);
+        assert!(!link.look(None));
+        assert!(link.look(at("1")), "back, so reload");
+        assert!(link.look(at("2")));
+    }
+
     #[test]
     fn video_requests_are_cut_into_bounded_pieces() {
         let slice = super::share::SLICE;

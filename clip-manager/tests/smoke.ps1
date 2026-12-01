@@ -22,7 +22,8 @@ $listener.Start()
 $sharePort=$listener.LocalEndpoint.Port
 $listener.Stop()
 $env:CLIPDECK_TEST_PORT="$sharePort"
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=$port"
+$env:CLIPDECK_TEST_HIDDEN='1'
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=$port --mute-audio"
 $env:WEBVIEW2_USER_DATA_FOLDER="$root/webview"
 $env:CLIP_MANAGER_SMOKE_DATA=$data.FullName
 $app=Start-Process "$bin/clipdeck.exe" -PassThru -WindowStyle Hidden
@@ -36,7 +37,7 @@ try {
  $env:CLIPDECK_TEST_PORT=''
  $env:CLIPDECK_TEST_REMOTE="127.0.0.1:$sharePort"
  $env:CLIP_MANAGER_SMOKE_DATA=$clientData.FullName
- $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=$clientPort"
+ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=$clientPort --mute-audio"
  $env:WEBVIEW2_USER_DATA_FOLDER="$root/webview-client"
  $client=Start-Process "$bin/clipdeck.exe" -PassThru -WindowStyle Hidden
  try {

@@ -97,29 +97,115 @@ pub fn interfaces() -> Result<Vec<Interface>> {
     }
     Ok(found)
 }
+/// The IPv4 addresses on networks Windows calls Private. Asked of Windows directly: it takes
+/// milliseconds, where starting PowerShell took seconds and made other computers give up.
 #[cfg(windows)]
 pub fn interfaces() -> Result<Vec<Interface>> {
-    use std::os::windows::process::CommandExt;
-    let script="Get-NetConnectionProfile | Where-Object NetworkCategory -eq 'Private' | ForEach-Object { Get-NetIPAddress -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 | ForEach-Object { '{0}/{1}' -f $_.IPAddress,$_.PrefixLength } }";
-    let output = std::process::Command::new("powershell.exe")
-        .creation_flags(0x08000000)
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .output()?;
-    ensure!(
-        output.status.success(),
-        "Could not read Windows network profiles"
-    );
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| {
-            let (addr, prefix) = line.trim().split_once('/')?;
-            let prefix: u32 = prefix.parse().ok()?;
-            (prefix > 0 && prefix <= 32).then_some(Interface {
-                ip: addr.parse().ok()?,
-                prefix,
-            })
-        })
-        .collect())
+    // Its own thread, so nothing about the caller's use of COM matters.
+    std::thread::spawn(private_networks)
+        .join()
+        .map_err(|_| anyhow::anyhow!("Could not read Windows network profiles"))?
+        .context("Could not read Windows network profiles")
+}
+#[cfg(windows)]
+fn private_networks() -> Result<Vec<Interface>> {
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    unsafe {
+        CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+        let found = private_adapters()
+            .and_then(|adapters| addresses(&adapters))
+            .map_err(|e| anyhow::anyhow!("{e:#}"));
+        CoUninitialize();
+        found
+    }
+}
+#[cfg(windows)]
+/// The adapters, by identifier, that are on a Private network. Public and domain networks
+/// are left out.
+unsafe fn private_adapters() -> Result<Vec<String>> {
+    use windows::Win32::{
+        Networking::NetworkListManager::{
+            INetworkListManager, NetworkListManager, NLM_NETWORK_CATEGORY_PRIVATE,
+        },
+        System::Com::{CoCreateInstance, CLSCTX_ALL},
+    };
+    let manager: INetworkListManager = CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL)?;
+    let connections = manager.GetNetworkConnections()?;
+    let mut adapters = Vec::new();
+    loop {
+        let mut next = [None];
+        let mut count = 0;
+        connections.Next(&mut next, Some(&mut count))?;
+        let Some(connection) = next[0].take() else {
+            return Ok(adapters);
+        };
+        // One that is going away mid-question is simply not counted.
+        let Ok(network) = connection.GetNetwork() else {
+            continue;
+        };
+        if network.GetCategory().ok() == Some(NLM_NETWORK_CATEGORY_PRIVATE) {
+            if let Ok(id) = connection.GetAdapterId() {
+                adapters.push(format!("{{{id:?}}}"));
+            }
+        }
+    }
+}
+#[cfg(windows)]
+unsafe fn addresses(adapters: &[String]) -> Result<Vec<Interface>> {
+    use windows::Win32::{
+        NetworkManagement::IpHelper::{
+            GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER,
+            GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
+        },
+        Networking::WinSock::{AF_INET, SOCKADDR_IN},
+    };
+    const TOO_SMALL: u32 = 111;
+    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    let mut size = 16 * 1024u32;
+    // Whole 64 bit words, which keeps the records inside properly aligned.
+    let mut buffer;
+    let mut tries = 0;
+    loop {
+        buffer = vec![0u64; size as usize / 8 + 1];
+        let result = GetAdaptersAddresses(
+            u32::from(AF_INET.0),
+            flags,
+            None,
+            Some(buffer.as_mut_ptr().cast()),
+            &mut size,
+        );
+        tries += 1;
+        match result {
+            0 => break,
+            TOO_SMALL if tries < 4 => continue,
+            other => anyhow::bail!("Windows could not list the network adapters ({other})"),
+        }
+    }
+    let mut found = Vec::new();
+    let mut adapter = buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+    while let Some(one) = adapter.as_ref() {
+        let id = one.AdapterName.to_string().unwrap_or_default();
+        if adapters.iter().any(|a| a.eq_ignore_ascii_case(&id)) {
+            let mut address = one.FirstUnicastAddress;
+            while let Some(entry) = address.as_ref() {
+                let raw = entry.Address.lpSockaddr.cast::<SOCKADDR_IN>();
+                if let Some(raw) = raw.as_ref().filter(|r| r.sin_family == AF_INET) {
+                    let prefix = u32::from(entry.OnLinkPrefixLength);
+                    if prefix > 0 && prefix <= 32 {
+                        // Already in network order, byte for byte.
+                        let octets = raw.sin_addr.S_un.S_addr.to_ne_bytes();
+                        found.push(Interface {
+                            ip: Ipv4Addr::from(octets),
+                            prefix,
+                        });
+                    }
+                }
+                address = entry.Next;
+            }
+        }
+        adapter = one.Next;
+    }
+    Ok(found)
 }
 pub fn private_addresses() -> Result<Vec<Ipv4Addr>> {
     Ok(interfaces()?.into_iter().map(|i| i.ip).collect())
@@ -130,7 +216,12 @@ pub fn reply(
 ) -> Result<()> {
     loop {
         let mut buf = [0; 256];
-        let (n, peer) = socket.recv_from(&mut buf)?;
+        // Windows reports an earlier answer nobody took as a failure here, and an
+        // oversized message too. Neither may end discovery for good.
+        let Ok((n, peer)) = socket.recv_from(&mut buf) else {
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        };
         if let Some(name) = std::str::from_utf8(&buf[..n])
             .ok()
             .and_then(|s| s.strip_prefix(DISCOVER))
@@ -141,7 +232,7 @@ pub fn reply(
                 .take(63)
                 .collect();
             if found(peer.ip(), &clean) {
-                socket.send_to(format!("Clipdeck/1 {}", local_name()).as_bytes(), peer)?;
+                let _ = socket.send_to(format!("Clipdeck/1 {}", local_name()).as_bytes(), peer);
             }
         }
     }
@@ -152,20 +243,28 @@ pub fn discover(ip: Ipv4Addr) -> Result<Vec<(Ipv4Addr, String)>> {
 pub fn discover_at(ip: Ipv4Addr, target: (Ipv4Addr, u16)) -> Result<Vec<(Ipv4Addr, String)>> {
     let socket = UdpSocket::bind((ip, 0))?;
     socket.set_broadcast(true)?;
-    socket.set_read_timeout(Some(Duration::from_millis(900)))?;
+    socket.set_read_timeout(Some(Duration::from_millis(200)))?;
     socket.send_to(format!("{DISCOVER}{}", local_name()).as_bytes(), target)?;
     let start = std::time::Instant::now();
-    let mut peers = Vec::new();
-    while start.elapsed() < Duration::from_secs(2) {
+    let mut peers: Vec<(Ipv4Addr, String)> = Vec::new();
+    let mut first_answer = None;
+    // Versions up to 1.0.2 take a few seconds to answer, so wait for them. Once somebody
+    // has answered, give any others a moment and stop.
+    while start.elapsed() < Duration::from_secs(5)
+        && first_answer.is_none_or(|at: std::time::Instant| at.elapsed() < Duration::from_secs(1))
+    {
         let mut data = [0; 256];
         let Ok((size, from)) = socket.recv_from(&mut data) else {
-            break;
+            // Usually nothing yet; a failure that returns at once must not spin.
+            std::thread::sleep(Duration::from_millis(20));
+            continue;
         };
         if let std::net::IpAddr::V4(addr) = from.ip() {
             if let Some(name) = std::str::from_utf8(&data[..size])
                 .ok()
                 .and_then(|s| s.strip_prefix("Clipdeck/1 "))
             {
+                first_answer.get_or_insert_with(std::time::Instant::now);
                 peers.push((
                     addr,
                     name.chars()

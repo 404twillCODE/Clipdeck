@@ -160,3 +160,29 @@ fn an_earlier_single_pairing_is_kept() -> Result<()> {
     assert!(temp.path().join(clip_peer::TRUSTED).join("ab01").is_file());
     Ok(())
 }
+
+/// Versions up to 1.0.2 start PowerShell before answering, which takes seconds.
+#[test]
+fn a_slow_answer_is_still_found() -> Result<()> {
+    let ip = std::net::Ipv4Addr::LOCALHOST;
+    let udp = std::net::UdpSocket::bind((ip, 0))?;
+    let port = udp.local_addr()?.port();
+    std::thread::spawn(move || {
+        clip_peer::reply(udp, |_, _| {
+            std::thread::sleep(std::time::Duration::from_millis(2500));
+            true
+        })
+    });
+    assert_eq!(clip_peer::discover_at(ip, (ip, port))?.len(), 1);
+    Ok(())
+}
+
+/// Prints what Windows is asked for; run with --nocapture to compare with the PC's settings.
+#[test]
+fn private_networks_are_read_quickly() -> Result<()> {
+    let started = std::time::Instant::now();
+    let found = clip_peer::private_addresses()?;
+    println!("private addresses {found:?} in {:?}", started.elapsed());
+    assert!(found.iter().all(|ip| !ip.is_loopback()));
+    Ok(())
+}

@@ -235,6 +235,8 @@ pub async fn frame_interval(
         .join("media")
         .join(clip_media::program("ffprobe"));
     tauri::async_runtime::spawn_blocking(move || {
+        // So renaming or deleting this video waits until it has been read.
+        let _open = analyze::reading();
         clip_media::frame_duration(&clip_media::metadata(&probe, &path))
             .ok_or_else(|| "Frame rate unavailable".to_string())
     })

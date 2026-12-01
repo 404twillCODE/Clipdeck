@@ -22,6 +22,7 @@ mod tracks;
 mod trim;
 mod update;
 mod watch;
+mod window;
 use anyhow::{ensure, Context, Result};
 
 use std::{
@@ -118,8 +119,14 @@ fn started_quietly(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             window.destroy()?;
         }
     } else if let Some(window) = app.get_webview_window("main") {
-        // Not during the tests, which run with their window out of the way.
-        if std::env::var_os("CLIP_MANAGER_SMOKE_DATA").is_none() {
+        window::restore(&window);
+        // The on-screen tests keep their window out of the way, where a stray click or
+        // another window taking focus cannot disturb them.
+        let testing = std::env::var_os("CLIP_MANAGER_SMOKE_DATA").is_some();
+        if !(testing && std::env::var_os("CLIPDECK_TEST_HIDDEN").is_some()) {
+            window.show()?;
+        }
+        if !testing {
             desktop::bring_forward(&window);
         }
     }
@@ -263,7 +270,10 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("Could not start Clipdeck")
-        .run(|_app, event| {
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                window::remember(app);
+            }
             // With no window the app keeps sorting, sharing and reporting until Quit.
             if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {
                 if role::chosen() && code.is_none() {
@@ -273,7 +283,7 @@ fn main() {
             // Clicking Clipdeck in the Dock opens the window again.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {
-                desktop::show_window(_app);
+                desktop::show_window(app);
             }
         });
 }
