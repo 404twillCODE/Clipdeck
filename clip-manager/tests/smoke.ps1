@@ -8,6 +8,9 @@ $source=New-Item -Type Directory "$root/source"
 $library=$source
 foreach($kind in '.Clips/Horizontal','.Clips/Vertical','.Recordings/2025-10-16'){ $null=New-Item -Type Directory "$source/$kind" }
 $data=New-Item -Type Directory "$root/data"
+# Any window a test shows goes on the right half of the 30-inch monitor (2560x1080).
+$place='{"x":1658,"y":-1080,"width":1280,"height":1080}'
+Set-Content -LiteralPath "$data/window.json" -Value $place
 $bin=Join-Path $PSScriptRoot ../target/release
 & "$bin/media/ffmpeg.exe" -v error -f lavfi -i "gradients=s=640x360:r=10:n=3:c0=0x1d2e4e:c1=0x8a4b3c:c2=0x2f6b5e:speed=0.01:seed=7" -f lavfi -i sine=frequency=440 -f lavfi -i sine=frequency=880 -map 0:v -map 1:a -map 2:a -t 3 -c:a aac -c:v libopenh264 "$source/replay.mp4"
 Copy-Item "$source/replay.mp4" "$source/game Backtrack.mp4"
@@ -32,6 +35,7 @@ try {
  if($LASTEXITCODE){throw 'UI smoke failed'}
  # The same program in gaming PC mode, with its own data, talking to the one above.
  $clientData=New-Item -Type Directory "$root/client"
+ Set-Content -LiteralPath "$clientData/window.json" -Value $place
  $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
  $listener.Start(); $clientPort=$listener.LocalEndpoint.Port; $listener.Stop()
  $env:CLIPDECK_TEST_PORT=''

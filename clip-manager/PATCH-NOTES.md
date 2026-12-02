@@ -3,6 +3,11 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 1.0.5 (2026-12-02)
+
+**Full screen is just the video.** The video now fills the whole screen, and the bar at the
+bottom hides while the mouse is still. Move the mouse and it comes back.
+
 ## 1.0.4 (2026-12-01)
 
 **Steadier connections.** Clipdeck finds the other computer faster, keeps the link up when one

@@ -222,6 +222,16 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  await evaluate("window.dispatchEvent(new Event('resize'))");
  // The black bars are left out: the video is drawn larger than it would fit whole.
  await until(()=>evaluate("(()=>{const v=document.querySelector('#clip-player').getBoundingClientRect(),s=document.querySelector('.stage').getBoundingClientRect();return v.height>Math.min(s.height,s.width*360/640)*1.05})()"),"Black bars removed");
+ // Full screen gives the whole screen to the video and hides the controls while the mouse rests.
+ await evaluate("document.querySelector('.player').requestFullscreen().then(()=>true)");
+ await until(()=>evaluate("document.fullscreenElement?.classList.contains('player')"),"Full screen");
+ await until(()=>evaluate("getComputedStyle(document.querySelector('.controls')).opacity==='0'"),"Controls hide in full screen");
+ await until(()=>evaluate("(()=>{const p=document.querySelector('.player').getBoundingClientRect(),s=document.querySelector('.stage').getBoundingClientRect();return Math.abs(s.height-p.height)<2})()"),"Video fills the screen");
+ await screenshot("fullscreen");
+ await evaluate("document.querySelector('.player').dispatchEvent(new MouseEvent('mousemove',{bubbles:true}))");
+ await until(()=>evaluate("getComputedStyle(document.querySelector('.controls')).opacity==='1'"),"Controls return when the mouse moves");
+ await evaluate("document.exitFullscreen()");
+ await until(()=>evaluate("!document.fullscreenElement"),"Left full screen");
  // Back and next walk through the library, and the name is edited by clicking it.
  const named=()=>evaluate("document.querySelector('[data-test=rename]')?.textContent");
  const opened=await named();

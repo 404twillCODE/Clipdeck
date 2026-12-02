@@ -171,10 +171,33 @@ pub fn Inspector(
     });
     let resized = window_event_listener(leptos::ev::resize, move |_| remeasure());
     on_cleanup(move || resized.remove());
+    // Full screen hides the controls once the mouse has been still for a moment.
+    let idle = RwSignal::new(false);
+    let latest_move = StoredValue::new(0u32);
+    let stir = move || {
+        idle.set(false);
+        latest_move.update_value(|n| *n += 1);
+        let mine = latest_move.get_value();
+        set_timeout(
+            move || {
+                if latest_move.try_get_value() == Some(mine)
+                    && document().fullscreen_element().is_some()
+                {
+                    idle.try_set(true);
+                }
+            },
+            std::time::Duration::from_millis(2500),
+        );
+    };
     let full_changed = window_event_listener(
         leptos::ev::Custom::new("fullscreenchange"),
         move |_: web_sys::Event| {
             let on = document().fullscreen_element().is_some();
+            if on {
+                stir();
+            } else {
+                idle.set(false);
+            }
             spawn_local(async move {
                 let _ = request("window_fullscreen", serde_json::json!({ "on": on })).await;
             });
@@ -724,7 +747,12 @@ pub fn Inspector(
                     >
                         <Icon name="left" />
                     </button>
-                    <div class="player" node_ref=player>
+                    <div
+                        class="player"
+                        class:idle=move || idle.get()
+                        node_ref=player
+                        on:mousemove=move |_| stir()
+                    >
                         <div
                             class="stage"
                             node_ref=stage
