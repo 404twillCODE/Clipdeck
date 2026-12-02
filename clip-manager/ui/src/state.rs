@@ -23,7 +23,7 @@ pub fn preset_rule(name: &str, keywords: &str, tall: bool, destination: &str) ->
     json!({"name": name, "keywords": keywords, "tall": tall, "destination": destination, "enabled": true})
 }
 
-const DEFAULT_OPTIONS: &str = r#"{"recursive":false,"classify":true,"move_files":true,"full_hash":false,"template":"{n:3}","clip_seconds":180,"vault":"","rules":[]}"#;
+const DEFAULT_OPTIONS: &str = r#"{"recursive":false,"classify":true,"game_folders":false,"move_files":true,"full_hash":false,"template":"{n:3}","clip_seconds":180,"vault":"","rules":[]}"#;
 
 #[derive(Clone, Copy)]
 pub struct State {

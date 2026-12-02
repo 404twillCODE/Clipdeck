@@ -250,6 +250,7 @@ pub fn Categories(state: State) -> impl IntoView {
 #[component]
 pub fn Layout(raw: RwSignal<String>) -> impl IntoView {
     let flat = move || value(raw)["classify"].as_bool() == Some(false);
+    let by_game = move || value(raw)["game_folders"].as_bool() == Some(true);
     view! {
         <label class="field">
             "Library layout"
@@ -262,6 +263,24 @@ pub fn Layout(raw: RwSignal<String>) -> impl IntoView {
                 </option>
                 <option value="flat" selected=flat>
                     "No day folders"
+                </option>
+            </select>
+        </label>
+        <label class="field">
+            "Games"
+            <select
+                data-test="game-folders"
+                prop:value=move || if by_game() { "each" } else { "together" }
+                on:change=move |e| edit(
+                    raw,
+                    |o| o["game_folders"] = json!(event_target_value(&e) == "each"),
+                )
+            >
+                <option value="together" selected=move || !by_game()>
+                    "All games together"
+                </option>
+                <option value="each" selected=by_game>
+                    "A folder for each game, then 001, 002, 003"
                 </option>
             </select>
         </label>

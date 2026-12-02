@@ -12,6 +12,19 @@ struct Route {
     game: String,
     seconds: i64,
 }
+/// Where a clip goes: the category's folder, then the day, then the game, as chosen.
+fn place(options: &Options, base: PathBuf, date: &str, game: &str) -> PathBuf {
+    let dir = if options.classify {
+        base.join(date)
+    } else {
+        base
+    };
+    if options.game_folders {
+        dir.join(game)
+    } else {
+        dir
+    }
+}
 fn route(
     profile: &Profile,
     p: &Path,
@@ -38,15 +51,6 @@ fn route(
     );
     let time: DateTime<Local> = fs::metadata(p)?.modified()?.into();
     let date = time.format("%Y-%m-%d").to_string();
-    let dir = match override_dir {
-        Some(d) => d,
-        None => profile.library.join(&cat),
-    };
-    let dir = if profile.options.classify {
-        dir.join(&date)
-    } else {
-        dir
-    };
     let game = db
         .and_then(|db| {
             db.query_row(
@@ -64,6 +68,11 @@ fn route(
         .map(|s| names::resolve(aliases, &s))
         .filter(|s| clip_core::events::is_game(s) && clip_core::profile::valid_label(s))
         .unwrap_or_else(|| "Unknown game".into());
+    let base = match override_dir {
+        Some(d) => d,
+        None => profile.library.join(&cat),
+    };
+    let dir = place(&profile.options, base, &date, &game);
     Ok(Route {
         dir,
         name: expand(
@@ -448,6 +457,18 @@ pub fn test_filename(options: String, name: String) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn clips_can_go_in_a_folder_for_each_game() {
+        let base = PathBuf::from("Library").join("Horizontal");
+        let mut options = Options::default();
+        let at = |o: &Options| place(o, base.clone(), "2026-12-01", "GTA 6");
+        assert_eq!(at(&options), base.join("2026-12-01"));
+        options.game_folders = true;
+        assert_eq!(at(&options), base.join("2026-12-01").join("GTA 6"));
+        options.classify = false;
+        assert_eq!(at(&options), base.join("GTA 6"));
+    }
     use super::*;
 
     #[test]

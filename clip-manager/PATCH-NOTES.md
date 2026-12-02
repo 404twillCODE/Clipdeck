@@ -3,6 +3,13 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 1.1.1 (2026-12-02)
+
+**A folder for each game.** Under Settings, Sorting, "Games" can now save clips as
+`Horizontal / 2026-12-01 / GTA 6 / 001, 002, 003...`: each game gets its own folder inside the
+day's folder, and the numbers start again in each one. It is off by default, so clips keep
+saving the way they do now until you switch it on. It works with or without day folders.
+
 ## 1.1.0 (2026-12-02)
 
 **Clipdeck now runs on Linux.** It is the same app, with the same screens and features, as an

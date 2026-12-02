@@ -11,6 +11,8 @@ pub struct Options {
     pub move_files: bool,
     pub full_hash: bool,
     pub classify: bool,
+    /// Each game gets its own folder inside the day's folder.
+    pub game_folders: bool,
     pub clip_seconds: u32,
     pub template: String,
     pub vault: String,
@@ -47,6 +49,7 @@ impl Default for Options {
             move_files: false,
             full_hash: false,
             classify: true,
+            game_folders: false,
             clip_seconds: 180,
             template: "{n:3}".into(),
             vault: String::new(),
