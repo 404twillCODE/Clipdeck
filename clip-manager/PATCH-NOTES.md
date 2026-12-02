@@ -12,6 +12,10 @@ look: only the video, and the bar hides until the mouse moves. Escape leaves it.
 **The window reopens where you left it on Mac and Linux.** The saved place was being ignored while
 the window was still hidden, so it is now set again just after the window shows.
 
+**Mac: fewer false "file is in use" errors.** A brand-new clip could briefly look locked while macOS
+looked at it, which sometimes failed a move or an undo. Clipdeck now asks a few times before
+giving up.
+
 **Linux: video playback.** Videos did not play at all on Linux. Clips are now served from a small
 local-only address that the Linux web view accepts. Checked in the finished app on a virtual
 screen: a test clip plays with a moving time, and full screen plays too.

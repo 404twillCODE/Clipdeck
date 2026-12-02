@@ -165,17 +165,26 @@ pub fn in_use(path: &Path) -> io::Result<bool> {
 /// Opens a file for reading only when nothing else has it open, and keeps others that
 /// ask for a lock out until it is closed. A recording still being written is refused.
 pub fn exclusive(path: &Path) -> io::Result<File> {
-    let file = File::options()
-        .read(true)
-        .custom_flags(libc::O_EXLOCK | libc::O_NONBLOCK)
-        .open(path)
-        .map_err(|e| {
-            if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
-                busy(&[])
-            } else {
-                e
+    // Something else may hold the lock for a split second (macOS looks at every new file), so
+    // ask a few times before saying the file is in use.
+    let mut tries = 0;
+    let file = loop {
+        match File::options()
+            .read(true)
+            .custom_flags(libc::O_EXLOCK | libc::O_NONBLOCK)
+            .open(path)
+        {
+            Ok(file) => break file,
+            Err(e) if e.raw_os_error() == Some(libc::EWOULDBLOCK) => {
+                tries += 1;
+                if tries >= 8 {
+                    return Err(busy(&[]));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(150));
             }
-        })?;
+            Err(e) => return Err(e),
+        }
+    };
     // SAFETY: plain flag change on a descriptor this function owns.
     unsafe {
         let flags = libc::fcntl(file.as_raw_fd(), libc::F_GETFL);
