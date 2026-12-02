@@ -19,5 +19,16 @@ fetch("https://api.github.com/repos/404twillCODE/Clipdeck/releases/latest")
         link.href = image.browser_download_url;
       });
     }
+    // Linux: the AppImage updates itself; the .deb is for package managers.
+    for (const [selector, pattern] of [
+      ["a.download-linux", /^Clipdeck_.+_amd64\.AppImage$/],
+      ["a.download-linux-deb", /^Clipdeck_.+_amd64\.deb$/],
+    ]) {
+      const file = release.assets.find((asset) => pattern.test(asset.name));
+      if (!file?.browser_download_url.startsWith("https://github.com/404twillCODE/Clipdeck/releases/download/")) continue;
+      document.querySelectorAll(selector).forEach((link) => {
+        link.href = file.browser_download_url;
+      });
+    }
   })
   .catch(() => {});

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Clipdeck: sort, watch, trim and share your game clips</title>
-<meta name="description" content="A free, lightweight Windows and Mac app that sorts your OBS recordings and replays, names the game, and lets your other computers watch and edit them over your home network.">
+<meta name="description" content="A free, lightweight Windows, Mac and Linux app that sorts your OBS recordings and replays, names the game, and lets your other computers watch and edit them over your home network.">
 <meta property="og:title" content="Clipdeck">
 <meta property="og:description" content="Sort, watch, trim and share your game clips. 5 MB in the tray while you play.">
 <meta property="og:type" content="website">
@@ -33,9 +33,10 @@
     <div class="actions">
       <a class="button download" href="https://github.com/404twillCODE/Clipdeck/releases/download/v1.0.3/Clipdeck_1.0.3_x64-setup.exe">Download for Windows</a>
       <a class="button download-mac" href="https://github.com/404twillCODE/Clipdeck/releases/download/v1.0.3/Clipdeck_1.0.3_aarch64.dmg">Download for Mac</a>
+      <a class="button download-linux" href="https://github.com/404twillCODE/Clipdeck/releases/latest">Download for Linux</a>
       <a class="button ghost" href="#overview">See how it works</a>
     </div>
-    <p class="fine">Free. Windows 10 and 11, 64-bit, and macOS 11 or later on Apple silicon (<a class="download-mac-intel" href="https://github.com/404twillCODE/Clipdeck/releases/download/v1.0.3/Clipdeck_1.0.3_x64.dmg">Intel Mac</a>). Your videos stay on your own computers.</p>
+    <p class="fine">Free. Windows 10 and 11, 64-bit, and macOS 11 or later on Apple silicon (<a class="download-mac-intel" href="https://github.com/404twillCODE/Clipdeck/releases/download/v1.0.3/Clipdeck_1.0.3_x64.dmg">Intel Mac</a>), and Linux on 64-bit Intel or AMD (an AppImage, or a <a class="download-linux-deb" href="https://github.com/404twillCODE/Clipdeck/releases/latest">.deb</a> for Ubuntu and Debian). Your videos stay on your own computers.</p>
     <ul class="stats">
       <li><strong>5 MB</strong><span>memory in the tray, on one computer</span></li>
       <li><strong>1%</strong><span>processor while playing 1080p 60</span></li>
@@ -166,23 +167,25 @@
   <section id="start" class="start reveal">
     <h2>Get started</h2>
     <ol>
-      <li><strong>Install it</strong><span>Download it for Windows or Mac and install it on each computer.</span></li>
+      <li><strong>Install it</strong><span>Download it for Windows, Mac or Linux and install it on each computer.</span></li>
       <li><strong>Pick a job</strong><span>One computer keeps the clips. The others watch them.</span></li>
       <li><strong>Say yes once</strong><span>Check both screens show the same code, and you're connected.</span></li>
     </ol>
     <a class="button download" href="https://github.com/404twillCODE/Clipdeck/releases/download/v1.0.3/Clipdeck_1.0.3_x64-setup.exe">Download for Windows</a>
     <a class="button download-mac" href="https://github.com/404twillCODE/Clipdeck/releases/download/v1.0.3/Clipdeck_1.0.3_aarch64.dmg">Download for Mac</a>
+    <a class="button download-linux" href="https://github.com/404twillCODE/Clipdeck/releases/latest">Download for Linux</a>
   </section>
 
   <section id="questions" class="questions reveal">
     <h2>Questions</h2>
-    <details><summary>What do I need?</summary><p>Windows 10 or 11, 64-bit, or a Mac with macOS 11 or later. Windows PCs and Macs work together either way. To watch from another computer, both need to be on your home network (set to Private in Windows), and the computer with the clips needs to be on.</p></details>
+    <details><summary>What do I need?</summary><p>Windows 10 or 11, 64-bit, a Mac with macOS 11 or later, or 64-bit Linux (Ubuntu 22.04 or newer, or anything similar, on X11 or Wayland). Windows PCs, Macs and Linux computers work together either way. To watch from another computer, both need to be on your home network (set to Private in Windows), and the computer with the clips needs to be on.</p></details>
     <details><summary>Windows warned me about the installer.</summary><p>The installer is not code-signed yet, so Windows may ask you to confirm it. The source code is on GitHub.</p></details>
     <details><summary>My Mac won't open Clipdeck.</summary><p>The Mac app is not notarized by Apple yet. Open it once and choose Done, then open System Settings, Privacy &amp; Security, and choose Open Anyway next to Clipdeck. Updates from inside the app do not ask again.</p></details>
+    <details><summary>How do I run the Linux version?</summary><p>Download the AppImage, make it executable (right-click, Properties, Allow executing; or <code>chmod +x</code>) and open it. It updates itself. On Ubuntu or Debian you can install the .deb instead, but a .deb cannot update itself, so download the new one when Clipdeck says there is an update. The game name and the Alt+Shift+F10 replay key need an X11 desktop; on Wayland the game name is only found for programs running through XWayland, and the replay key is not available (the tray menu has the same action).</p></details>
     <details><summary>Do my videos get uploaded?</summary><p>No. They stay on your computers. Clipdeck contacts GitHub to look for updates.</p></details>
     <details><summary>Can trimming lose footage?</summary><p>Yes, on purpose: the part you keep replaces the clip, after a second press. A Vault copy keeps the full original, and the separate export formats leave the clip alone.</p></details>
     <details><summary>Does deleting use the Recycle Bin?</summary><p>No. Delete removes the file for good, and asks you twice.</p></details>
-    <details><summary>Is there a Mac version?</summary><p>Not yet.</p></details>
+    <details><summary>Is there a Mac or Linux version?</summary><p>Yes, both. See the download buttons above.</p></details>
     <details><summary>Can I share a link to a clip?</summary><p>Not yet. You can copy the video file and paste it into a chat, or download it.</p></details>
   </section>
 </main>
