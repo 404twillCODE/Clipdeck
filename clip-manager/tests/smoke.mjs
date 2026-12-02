@@ -222,6 +222,14 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  await evaluate("window.dispatchEvent(new Event('resize'))");
  // The black bars are left out: the video is drawn larger than it would fit whole.
  await until(()=>evaluate("(()=>{const v=document.querySelector('#clip-player').getBoundingClientRect(),s=document.querySelector('.stage').getBoundingClientRect();return v.height>Math.min(s.height,s.width*360/640)*1.05})()"),"Black bars removed");
+ // A web view that ignores the full screen request (the Mac's) still gets full screen: the window does it.
+ await evaluate("window.__realFull=Element.prototype.requestFullscreen;Element.prototype.requestFullscreen=function(){return Promise.resolve()};document.querySelector('.stage').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");
+ await until(()=>evaluate("!!document.querySelector('.player.faux-full')"),"Own full screen when the browser ignores the request");
+ await until(()=>evaluate("getComputedStyle(document.querySelector('.controls')).opacity==='0'"),"Controls hide in own full screen");
+ await until(()=>evaluate("(()=>{const p=document.querySelector('.player').getBoundingClientRect();return Math.abs(p.height-window.innerHeight)<2&&Math.abs(p.width-window.innerWidth)<2})()"),"Player fills the window");
+ await evaluate("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+ await until(()=>evaluate("!document.querySelector('.player.faux-full')"),"Escape leaves own full screen");
+ await evaluate("Element.prototype.requestFullscreen=window.__realFull");
  // Full screen gives the whole screen to the video and hides the controls while the mouse rests.
  await evaluate("document.querySelector('.player').requestFullscreen().then(()=>true)");
  await until(()=>evaluate("document.fullscreenElement?.classList.contains('player')"),"Full screen");

@@ -98,6 +98,9 @@ fn note(window: &WebviewWindow) {
 pub fn restore(window: &WebviewWindow) {
     let data = window.state::<Session>().data.clone();
     let saved = load(&data);
+    // Where the window was put, to put it there again once it is showing.
+    #[cfg_attr(windows, allow(unused_mut, unused_assignments))]
+    let mut placed = None;
     if let Some(saved) = saved {
         let screens: Vec<Screen> = window
             .available_monitors()
@@ -115,6 +118,7 @@ pub fn restore(window: &WebviewWindow) {
             // Moved first: arriving on a screen with other scaling would resize it.
             let _ = window.set_position(PhysicalPosition::new(saved.x, saved.y));
             let _ = window.set_size(size);
+            placed = (!saved.maximized).then_some((saved.x, saved.y));
         } else {
             let _ = window.set_size(size);
             let _ = window.center();
@@ -136,6 +140,20 @@ pub fn restore(window: &WebviewWindow) {
         }
     }
     *LATEST.lock().unwrap() = saved;
+    // macOS and Linux may ignore a position given to a window that is not showing yet, so give it
+    // once more just after it shows.
+    #[cfg(not(windows))]
+    if let Some((x, y)) = placed {
+        let moved = window.clone();
+        std::thread::spawn(move || {
+            for wait in [250, 600] {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+                let _ = moved.set_position(PhysicalPosition::new(x, y));
+            }
+        });
+    }
+    #[cfg(windows)]
+    let _ = placed;
     note(window);
     let watched = window.clone();
     window.on_window_event(move |event| match event {

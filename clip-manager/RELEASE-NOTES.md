@@ -3,6 +3,9 @@
 `Clipdeck_..._aarch64.dmg` for a Mac with Apple silicon (`Clipdeck_..._x64.dmg` for an Intel Mac),
 or `Clipdeck_..._amd64.AppImage` for Linux (`Clipdeck_..._amd64.deb` for Ubuntu and Debian).
 
+**Full screen works on Mac,** the window reopens where you left it on Mac and Linux, and Linux has
+a fix for video playback (checked in the finished app on a virtual screen).
+
 **A balanced top bar.** Home and Library on the left, search in the middle, connection and
 settings on the right. The count of new clips is on Home, and "All games" on Home opens the new
 Games page. Settings has six groups that each say what they are for (1.2.0).

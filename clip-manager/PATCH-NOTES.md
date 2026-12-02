@@ -3,6 +3,19 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 1.2.2 (2026-12-02)
+
+**Full screen works on Mac.** Pressing F or the full screen button did nothing on a Mac. Clipdeck
+now puts the window itself into full screen when the web view ignores the request, with the same
+look: only the video, and the bar hides until the mouse moves. Escape leaves it.
+
+**The window reopens where you left it on Mac and Linux.** The saved place was being ignored while
+the window was still hidden, so it is now set again just after the window shows.
+
+**Linux: video playback.** Videos did not play at all on Linux. Clips are now served from a small
+local-only address that the Linux web view accepts. Checked in the finished app on a virtual
+screen: a test clip plays with a moving time, and full screen plays too.
+
 ## 1.2.1 (2026-12-02)
 
 **A balanced top bar.** Home and Library on the left, search in the middle, and the connection

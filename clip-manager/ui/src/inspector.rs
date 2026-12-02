@@ -173,6 +173,9 @@ pub fn Inspector(
     on_cleanup(move || resized.remove());
     // Full screen hides the controls once the mouse has been still for a moment.
     let idle = RwSignal::new(false);
+    // Some web views (the Mac's) ignore the browser's full screen request. Then the window itself
+    // goes full screen and the player fills it.
+    let faux = RwSignal::new(false);
     let latest_move = StoredValue::new(0u32);
     let stir = move || {
         idle.set(false);
@@ -181,13 +184,26 @@ pub fn Inspector(
         set_timeout(
             move || {
                 if latest_move.try_get_value() == Some(mine)
-                    && document().fullscreen_element().is_some()
+                    && (document().fullscreen_element().is_some()
+                        || faux.try_get_untracked() == Some(true))
                 {
                     idle.try_set(true);
                 }
             },
             std::time::Duration::from_millis(2500),
         );
+    };
+    let set_faux = move |on: bool| {
+        faux.set(on);
+        if on {
+            stir();
+        } else {
+            idle.set(false);
+        }
+        spawn_local(async move {
+            let _ = request("window_fullscreen", serde_json::json!({ "on": on })).await;
+        });
+        remeasure();
     };
     let full_changed = window_event_listener(
         leptos::ev::Custom::new("fullscreenchange"),
@@ -351,8 +367,24 @@ pub fn Inspector(
     let fullscreen = move || {
         if document().fullscreen_element().is_some() {
             document().exit_fullscreen();
+        } else if faux.get_untracked() {
+            set_faux(false);
         } else if let Some(el) = player.get_untracked() {
-            let _ = el.request_fullscreen();
+            if el.request_fullscreen().is_err() {
+                set_faux(true);
+                return;
+            }
+            // A web view that ignores the request never says so: if nothing happened, do it ourselves.
+            set_timeout(
+                move || {
+                    if document().fullscreen_element().is_none()
+                        && faux.try_get_untracked() == Some(false)
+                    {
+                        set_faux(true);
+                    }
+                },
+                std::time::Duration::from_millis(400),
+            );
         }
     };
     let set_start = move |value: f64| {
@@ -524,6 +556,8 @@ pub fn Inspector(
                 sharing.set(false);
             } else if document().fullscreen_element().is_some() {
                 document().exit_fullscreen();
+            } else if faux.get_untracked() {
+                set_faux(false);
             } else if typing {
                 if let Some(field) = e
                     .target()
@@ -750,6 +784,7 @@ pub fn Inspector(
                     <div
                         class="player"
                         class:idle=move || idle.get()
+                        class:faux-full=move || faux.get()
                         node_ref=player
                         on:mousemove=move |_| stir()
                     >

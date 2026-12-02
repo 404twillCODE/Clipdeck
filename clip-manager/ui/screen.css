@@ -239,11 +239,12 @@ button.near[aria-current="true"] { border-color: var(--text); }
 .viewer-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0 16px 12px; }
 .side { min-height: 0; overflow: auto; padding: 12px 18px; border-left: 1px solid var(--line); background: var(--rail); }
 .player { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
-.player:fullscreen { position: relative; background: #000; padding: 0; }
-.player:fullscreen .stage { border-radius: 0; min-height: 0; }
-.player:fullscreen .controls { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; padding: 36px 16px 10px; background: linear-gradient(transparent, rgb(0 0 0 / 80%)); transition: opacity 0.25s; }
-.player:fullscreen.idle .controls { opacity: 0; pointer-events: none; }
-.player:fullscreen.idle, .player:fullscreen.idle .stage { cursor: none; }
+.player:fullscreen, .player.faux-full { position: relative; background: #000; padding: 0; }
+.player.faux-full { position: fixed; inset: 0; z-index: 60; }
+.player:fullscreen .stage, .player.faux-full .stage { border-radius: 0; min-height: 0; }
+.player:fullscreen .controls, .player.faux-full .controls { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; padding: 36px 16px 10px; background: linear-gradient(transparent, rgb(0 0 0 / 80%)); transition: opacity 0.25s; }
+.player:fullscreen.idle .controls, .player.faux-full.idle .controls { opacity: 0; pointer-events: none; }
+.player:fullscreen.idle, .player:fullscreen.idle .stage, .player.faux-full.idle, .player.faux-full.idle .stage { cursor: none; }
 .stage { position: relative; flex: 1; min-height: 120px; overflow: hidden; background: #000; border-radius: 16px; cursor: pointer; }
 .stage video { position: absolute; object-fit: fill; max-width: none; max-height: none; }
 .controls { display: grid; gap: 6px; padding-top: 10px; }
