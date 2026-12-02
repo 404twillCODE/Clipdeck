@@ -3,4 +3,5 @@ with Windows and Mac), read [LINUX.md](LINUX.md) too. MAC.md holds the owner's s
 Windows and Mac apps, how to build and test on a Mac, and what to do when the owner says
 "there's a new update". In short: main only, never force push, no AI author or co-author lines,
 bump the version and release notes after every tested app change, and never rename the
-Windows installer file.
+Windows installer file. To test the real app's screens on Windows, Mac and Linux without a Mac or Linux
+box, use the built-in self-test: [SELFTEST.md](SELFTEST.md).

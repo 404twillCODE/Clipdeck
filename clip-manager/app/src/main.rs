@@ -20,6 +20,7 @@ mod preferences;
 mod remote;
 mod retention;
 mod role;
+mod selftest;
 mod share;
 mod shell;
 mod thumbnail;
@@ -233,9 +234,20 @@ fn main() {
             peer::enable,
             peer::status,
             obs::replay,
-            obs::connect_obs
+            obs::connect_obs,
+            selftest::selftest_log,
+            selftest::selftest_info,
+            selftest::selftest_done,
+            selftest::selftest_sql,
+            selftest::selftest_exec,
+            selftest::selftest_fs,
+            selftest::selftest_ffmpeg,
+            selftest::selftest_resize,
+            selftest::selftest_window,
+            selftest::selftest_shot
         ]);
     builder
+        .on_page_load(selftest::on_page_load)
         .register_asynchronous_uri_scheme_protocol("clipdeck", |context, request, responder| {
             let app = context.app_handle().clone();
             thread::spawn(move || responder.respond(remote::media_response(&app, request)));

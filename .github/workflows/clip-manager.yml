@@ -7,6 +7,12 @@ on:
     paths: ['clip-manager/**', '.github/workflows/clip-manager.yml']
 permissions:
   contents: read
+env:
+  # The in-app self-test (SELFTEST.md) walks through the real app's screens on each system.
+  # "false": a failing self-test shows as ::error:: annotations and a red step, but the job
+  # still succeeds, so a release is still published. Flip to "true" once it has been stable on
+  # all three systems over several runs: then a failing self-test blocks the release.
+  SELFTEST_BLOCKS_RELEASE: "false"
 jobs:
   windows:
     runs-on: windows-latest
@@ -31,6 +37,16 @@ jobs:
       - run: npm install -g @tauri-apps/cli@2
       - shell: pwsh
         run: ./clip-manager/build.ps1 -Tauri tauri.cmd
+      - name: Self-test the real app (walks through every screen)
+        continue-on-error: ${{ env.SELFTEST_BLOCKS_RELEASE != 'true' }}
+        shell: pwsh
+        run: node clip-manager/tests/selftest.mjs clip-manager/target/release/clipdeck.exe clip-manager/target/release/media/ffmpeg.exe --out selftest-out --show --screenshots --place 60,80,1100,700
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Selftest-Windows
+          path: selftest-out
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: Clipdeck-Windows
@@ -74,6 +90,19 @@ jobs:
           TAURI: tauri
           CLIPDECK_MEDIA_CACHE: ${{ runner.temp }}/clipdeck-media
         run: ./clip-manager/build-mac.sh ${{ matrix.arch }}
+      - name: Self-test the real app (walks through every screen)
+        if: matrix.arch == 'arm64'
+        continue-on-error: ${{ env.SELFTEST_BLOCKS_RELEASE != 'true' }}
+        run: |
+          app="clip-manager/target/aarch64-apple-darwin/release/bundle/macos/Clipdeck.app"
+          ffmpeg="$(find "$app" -name ffmpeg -type f | head -1)"
+          node clip-manager/tests/selftest.mjs "$app/Contents/MacOS/clipdeck" "$ffmpeg" --out selftest-out --screenshots
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.arch == 'arm64'
+        with:
+          name: Selftest-Mac
+          path: selftest-out
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: Clipdeck-Mac-${{ matrix.arch }}
@@ -141,6 +170,17 @@ jobs:
         run: |
           sudo apt-get install -y ./clip-manager/release/Clipdeck_*_amd64.deb
           ./clip-manager/tests/linux-smoke.sh /usr/bin/clipdeck
+      - name: Self-test the real app (walks through every screen, on a virtual screen)
+        continue-on-error: ${{ env.SELFTEST_BLOCKS_RELEASE != 'true' }}
+        run: |
+          sudo apt-get install -y --no-install-recommends imagemagick
+          xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- node clip-manager/tests/selftest.mjs             clip-manager/target/release/clipdeck clip-manager/app/media/ffmpeg --out selftest-out --screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Selftest-Linux
+          path: selftest-out
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: Clipdeck-Linux

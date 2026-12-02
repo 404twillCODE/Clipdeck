@@ -77,8 +77,10 @@ source travel inside the app.
   command is answered `unsupported`, browse shows all clips, info, rename, undo, and a rename
   onto an existing name is refused. Then the launcher is stopped, which takes the app down.
   The role that **watches** another computer was not started on Linux by any test.
-- The Windows UI smoke test drives WebView2's debugging port; WebKitGTK has no equivalent, so
-  the screens themselves are not clicked through by a script on Linux.
+- The Windows UI smoke test drives WebView2's debugging port; WebKitGTK has no equivalent, so the
+  app carries its own walkthrough, the **self-test** (see [SELFTEST.md](SELFTEST.md)), which CI runs
+  under Xvfb after the build and uploads with screenshots. A real Linux machine is only needed for
+  what it cannot cover: the tray icon, a real desktop or Wayland, and connecting to a Windows PC.
 
 ## What differs on Linux
 

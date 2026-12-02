@@ -89,7 +89,8 @@ inside the app, as on Windows.
   `CLIPDECK_TEST_PORT=<port>`. Its data must sit inside `$TMPDIR`. A second copy with
   `CLIPDECK_TEST_REMOTE=127.0.0.1:<port>` and its own data is a watching computer.
 - The Windows UI smoke test (`tests/smoke.ps1`) drives WebView2's debugging port, which the
-  Mac web view does not have. On a Mac the screens are checked by hand or with screen control.
+  Mac web view does not have. On a Mac the screens are clicked through by the in-app self-test, which CI runs on a Mac runner (see
+  [SELFTEST.md](SELFTEST.md)); by hand only the menu bar icon, the real desktop feel and connecting to a Windows PC remain.
 - Protocol check: a small client built on `clip-peer` pairs over loopback with the library app
   in test mode and runs browse, info, media, thumbnail, an unknown command, rename and undo,
   trim with a stale and a correct length, every export, and delete. This is the same exchange a

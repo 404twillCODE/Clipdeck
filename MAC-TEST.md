@@ -1,6 +1,6 @@
 # Testing Clipdeck on a Mac
 
-For a Claude session running on the owner's Mac. When the owner says **"test the Mac version of
+**The screens are now clicked through automatically on GitHub's Mac runner by the in-app self-test (see [SELFTEST.md](SELFTEST.md)).** This Mac session is only needed for what that cannot cover: the menu bar icon, how the window feels on a real desktop, and connecting to a Windows PC. For a Claude session running on the owner's Mac. When the owner says **"test the Mac version of
 Clipdeck"**, do this without asking:
 
 1. `cd` into this repository and run `bash ./clip-manager/tests/mac-test.sh`.
