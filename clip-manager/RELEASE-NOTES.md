@@ -16,3 +16,5 @@ none is detected. Clipdeck remembers your choice and name the next time that pro
 
 Renaming a clip right after opening it no longer fails, and nothing changes in how Windows and
 Mac connect, so older versions keep working with this one.
+
+Every version's notes: https://github.com/404twillCODE/Clipdeck/blob/main/clip-manager/PATCH-NOTES.md

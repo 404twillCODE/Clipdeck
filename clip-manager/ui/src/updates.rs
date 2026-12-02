@@ -111,6 +111,143 @@ pub fn Panel(state: State) -> impl IntoView {
                     "Update now"
                 </button>
             </div>
+            <History />
         </div>
+    }
+}
+
+#[derive(Clone, serde::Deserialize)]
+struct Version {
+    version: String,
+    date: String,
+    text: String,
+}
+
+#[derive(serde::Deserialize)]
+struct News {
+    versions: Vec<Version>,
+}
+
+/// Text with **bold** parts.
+fn words(text: &str) -> impl IntoView {
+    text.split("**")
+        .enumerate()
+        .map(|(n, part)| {
+            let part = part.to_owned();
+            if n % 2 == 1 {
+                view! { <strong>{part}</strong> }.into_any()
+            } else {
+                part.into_any()
+            }
+        })
+        .collect_view()
+}
+
+/// Paragraphs and bullet lists, as the notes are written.
+fn written(text: &str) -> impl IntoView {
+    text.split(
+        "
+
+",
+    )
+    .map(|block| {
+        let lines: Vec<&str> = block.lines().collect();
+        if lines.iter().all(|l| l.starts_with("- ")) {
+            let items = lines
+                .iter()
+                .map(|l| view! { <li>{words(&l[2..])}</li> })
+                .collect_view();
+            view! { <ul>{items}</ul> }.into_any()
+        } else {
+            view! { <p>{words(&lines.join(" "))}</p> }.into_any()
+        }
+    })
+    .collect_view()
+}
+
+fn heading(v: &Version) -> String {
+    if v.date.is_empty() {
+        format!("Version {}", v.version)
+    } else {
+        format!("Version {}, {}", v.version, v.date)
+    }
+}
+
+/// Once after an update: what changed.
+#[component]
+pub fn WhatsNew(state: State) -> impl IntoView {
+    let news = RwSignal::new(Vec::<Version>::new());
+    spawn_local(async move {
+        if let Ok(value) = call("whats_new").await {
+            if let Ok(found) = serde_wasm_bindgen::from_value::<News>(value) {
+                news.try_set(found.versions);
+            }
+        }
+    });
+    let close = move |_| {
+        news.set(Vec::new());
+        spawn_local(async move {
+            let _ = call("notes_seen").await;
+        });
+    };
+    view! {
+        <Show when=move || !news.with(Vec::is_empty) && !state.opening.get()>
+            <div class="whats-new" role="dialog" aria-label="What is new" data-test="whats-new">
+                <h3>"What's new in Clipdeck"</h3>
+                <div class="notes">
+                    <For
+                        each=move || news.get()
+                        key=|v| v.version.clone()
+                        children=|v| {
+                            view! {
+                                <h4>{heading(&v)}</h4>
+                                {written(&v.text)}
+                            }
+                        }
+                    />
+                </div>
+                <button class="primary" data-test="whats-new-ok" on:click=close>"Got it"</button>
+            </div>
+        </Show>
+    }
+}
+
+/// Every version's notes, in Settings.
+#[component]
+fn History() -> impl IntoView {
+    let all = RwSignal::new(Vec::<Version>::new());
+    let shown = RwSignal::new(false);
+    let open = move |_| {
+        shown.update(|s| *s = !*s);
+        if all.with(Vec::is_empty) {
+            spawn_local(async move {
+                if let Ok(value) = call("patch_notes").await {
+                    if let Ok(found) = serde_wasm_bindgen::from_value::<Vec<Version>>(value) {
+                        all.try_set(found);
+                    }
+                }
+            });
+        }
+    };
+    view! {
+        <div class="row">
+            <button data-test="patch-notes" on:click=open>
+                {move || if shown.get() { "Hide patch notes" } else { "Patch notes" }}
+            </button>
+        </div>
+        <Show when=move || shown.get()>
+            <div class="notes" data-test="patch-notes-list">
+                <For
+                    each=move || all.get()
+                    key=|v| v.version.clone()
+                    children=|v| {
+                        view! {
+                            <h4>{heading(&v)}</h4>
+                            {written(&v.text)}
+                        }
+                    }
+                />
+            </div>
+        </Show>
     }
 }

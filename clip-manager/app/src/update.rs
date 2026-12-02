@@ -33,7 +33,7 @@ fn asset_name(version: &str) -> String {
     format!("Clipdeck_{version}_x64.app.tar.gz")
 }
 
-fn numbers(version: &str) -> Option<(u64, u64, u64)> {
+pub fn numbers(version: &str) -> Option<(u64, u64, u64)> {
     let mut parts = version.trim_start_matches('v').split('.');
     let mut next = || parts.next()?.parse::<u64>().ok();
     Some((next()?, next()?, next()?))

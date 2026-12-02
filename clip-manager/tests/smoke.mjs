@@ -123,6 +123,11 @@ await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"
    await click("tab-"+section);
    assert.equal(await evaluate("document.querySelector('main').dataset.section"),section);
  }
+ // Every version's notes are kept under Updates; a fresh install is not shown them as news.
+ await click("tab-Updates");await click("patch-notes");
+ await until(()=>evaluate("document.querySelector('[data-test=\"patch-notes-list\"]')?.innerText.includes('Version 1.0.0')"),"Patch notes listed");
+ assert.equal(await evaluate("!!document.querySelector('[data-test=\"whats-new\"]')"),false,"no news on a fresh install");
+ await click("tab-Games");
  await screenshot("settings");
  const sorted=kind=>{const root=path.join(source,kind);return readdirSync(root).filter(day=>day!=="2025-10-16").some(day=>existsSync(path.join(root,day,"001.mp4")));};
  await until(()=>[".Clips/Horizontal",".Clips/Vertical",".Recordings"].every(sorted),"Each kind moved to its folder");

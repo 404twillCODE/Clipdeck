@@ -1,0 +1,65 @@
+# Clipdeck patch notes
+
+Newest first. The app shows the part for a new version after it updates, and keeps all of them
+under Settings, Updates.
+
+## 1.0.4 (2026-12-01)
+
+**Steadier connections.** Clipdeck finds the other computer faster, keeps the link up when one
+answer is late, and keeps video and thumbnails from slowing each other down. A connection no
+longer flickers to "Not connected" after one missed check.
+
+**The window opens as you left it.** Its size, its place and whether it was maximized are
+remembered when you close and reopen Clipdeck.
+
+**Pick the game from the icon by the clock.** The Clipdeck icon shows the game it detected. Click
+it to name the game, say it is not a game, or choose the game from your open programs when none is
+detected. Clipdeck remembers your choice and name the next time that program is open. (Windows.
+The Mac list of open programs is not there yet.)
+
+- Renaming a clip right after opening it no longer fails.
+- Patch notes: this list, shown after each update.
+
+## 1.0.3 (2026-11-30)
+
+**Clipdeck now runs on Mac.** It is the same app, with the same screens and features. A Mac can
+keep the clips or watch them, and Macs and Windows PCs connect to each other either way. Mac
+updates install from inside the app, as on Windows.
+
+The Mac app is not notarized by Apple. The first time you open it, choose Done, then open System
+Settings, Privacy & Security, and choose Open Anyway next to Clipdeck.
+
+Nothing changes on Windows.
+
+## 1.0.2 (2026-11-30)
+
+**Trimming now replaces the clip.** The part you keep takes the original's place, after a second
+press. The cut footage is gone for good. A trim can start a few seconds early, on the nearest
+keyframe. For a separate copy, use "Exact cut and other formats".
+
+- Games stay detected after you tab out, while they are still running.
+- Games get proper names. Fix a wrong one under Settings, Games (press Enter).
+- Videos you add by indexing now show their length.
+- Delete and rename no longer fail right after opening a long clip.
+- Clipdeck opens on top of other windows.
+
+Update the computer that holds your clips to use trimming from your other computers.
+
+## 1.0.1 (2026-11-30)
+
+- Going through new clips: sound is on, with a mute button.
+- Trim, Share, Favorite and rename are right there, without opening the clip first.
+- Delete, Vault and Keep stand out and light up when chosen.
+- Trim offers only lengths shorter than the clip, up to the last 30 minutes of long recordings.
+
+## 1.0.0 (2026-11-30)
+
+- One app for every computer. At first launch choose whether it keeps the clips or watches them.
+- Any number of computers on your home network.
+- Versions from 1.0.0 on work with each other. Update when it suits you.
+- One-press updates from inside the app.
+- A new design, with back and next between clips, click-to-rename, automatic black bar removal,
+  drag-to-trim and a Share window.
+
+It replaces SpliceWren and SpliceWren Companion, keeping their library and pairing.
+Sharing by link is not part of this release.

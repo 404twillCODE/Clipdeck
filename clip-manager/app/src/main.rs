@@ -9,6 +9,7 @@ mod library;
 #[cfg(target_os = "macos")]
 mod mac;
 mod names;
+mod notes;
 mod obs;
 mod peer;
 mod picks;
@@ -181,6 +182,9 @@ fn main() {
             shell::forget_library,
             shell::window_action,
             update::check_update,
+            notes::patch_notes,
+            notes::whats_new,
+            notes::notes_seen,
             update::install_update,
             library::categories,
             preferences::preferences,

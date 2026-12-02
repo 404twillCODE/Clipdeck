@@ -167,6 +167,7 @@ fn App() -> impl IntoView {
                     />
                 </Show>
                 <updates::Prompt state=state />
+                <updates::WhatsNew state=state />
                 <Toast state=state />
             </div>
             <Show when=move || state.opening.get()>
