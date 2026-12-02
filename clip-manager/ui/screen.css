@@ -100,11 +100,14 @@ label.check { display: flex; align-items: center; gap: 8px; }
 .titlebar { position: relative; z-index: 10; display: flex; align-items: center; gap: 14px; padding-left: 18px; background: var(--rail); border-bottom: 1px solid var(--line); user-select: none; }
 .wordmark { display: flex; align-items: center; gap: 10px; font: 800 18px "Segoe UI Variable Display", "Segoe UI", sans-serif; }
 .brand { width: 32px; height: 32px; pointer-events: none; }
-.titlebar nav { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--bg); }
-.titlebar nav button { min-height: 32px; padding: 0 16px; border-radius: 10px; background: transparent; color: var(--muted); }
+.titlebar nav { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--bg); }
+.titlebar nav button { min-height: 32px; padding: 0 16px; border-radius: 9px; background: transparent; color: var(--muted); display: inline-flex; align-items: center; gap: 8px; }
+.titlebar nav .count { min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--amber); color: #241b04; font-size: 12px; font-weight: 700; text-align: center; }
 .titlebar nav button[aria-pressed="true"] { background: var(--text); color: var(--accent-ink); }
 .drag { flex: 1; align-self: stretch; }
-.link-pill, .update-pill { min-height: 34px; border-radius: 30px; font-size: 13px; }
+.link-pill, .update-pill { min-height: 36px; padding: 0 14px; border-radius: 12px; font-size: 13px; }
+.link-pill::after { content: ""; width: 6px; height: 6px; margin: -3px 0 0 4px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); opacity: 0.7; }
+.titlebar .icon-button { width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 12px; background: var(--bg); }
 .link-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
 .link-pill.on { background: #12312f; color: #8fe3d8; }
 .link-pill.on::before { background: var(--good); }
@@ -113,8 +116,8 @@ button.update-pill { background: var(--amber); color: #241b04; }
 .window-buttons { display: flex; align-self: flex-start; }
 .window-buttons button { width: 46px; min-height: 36px; padding: 0; border-radius: 0; background: transparent; color: var(--muted); }
 .window-buttons button.shut:hover { background: #c42b1c; color: #fff; }
-.search-box { position: relative; flex: 0 1 360px; min-width: 180px; }
-.search-box label { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); color: var(--faint); }
+.search-box { position: relative; flex: 1 1 420px; max-width: 560px; min-width: 180px; }
+.search-box label { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); color: var(--faint); }
 .search-box input:not([type="checkbox"]):not([type="range"]) { min-height: 0; padding: 0; border: 0; background: transparent; outline: none; }
 .search-shade { position: fixed; inset: 60px 0 0; }
 .search-results { position: absolute; top: 46px; left: 0; width: max(100%, 380px); display: grid; gap: 4px; padding: 8px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 24px 60px rgb(0 0 0 / 65%); }
@@ -493,3 +496,12 @@ details[open] > summary { margin-bottom: 12px; }
 }
 .control-row button.quiet { padding-inline: 10px; }
 .control-row { gap: 4px; }
+
+/* Games page and settings groups */
+.game-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.game-tile { display: grid; gap: 4px; justify-content: start; justify-items: start; align-content: center; min-height: 84px; padding: 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); text-align: left; }
+.game-tile:hover { background: var(--raised); }
+.game-tile strong { font-size: 15px; }
+.group-head { display: grid; gap: 4px; margin-bottom: 4px; }
+.group-head h3 { font-size: 22px; font-weight: 800; }
+.group-head p { margin: 0; }

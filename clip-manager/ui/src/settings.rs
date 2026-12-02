@@ -6,18 +6,26 @@ use crate::state::State;
 use crate::updates::Panel as Updates;
 use serde_json::json;
 
-const SECTIONS: [&str; 11] = [
-    "Sorting",
-    "Games",
-    "Naming",
-    "Vault",
-    "OBS",
-    "General",
-    "Cleanup",
-    "Updates",
-    "This computer",
-    "Activity",
-    "Advanced",
+/// The groups down the left, and what each one is for.
+const SECTIONS: [(&str, &str); 6] = [
+    (
+        "Clips and folders",
+        "Where new clips go and what they are called.",
+    ),
+    ("Games", "How games are named on your clips."),
+    ("Recording and OBS", "Connect to OBS and save a replay."),
+    (
+        "Storage and cleanup",
+        "Free up space, and undo or review what Clipdeck did.",
+    ),
+    (
+        "This computer",
+        "What this computer does, and how Clipdeck behaves on it.",
+    ),
+    (
+        "Updates and about",
+        "Get the newest version and read what changed.",
+    ),
 ];
 
 /// The games found on clips. Renaming one is remembered for everything sorted later.
@@ -219,7 +227,15 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
     let host = state.obs_host;
     let password = state.obs_password;
     let days = state.cleanup_days;
+    // A group shows several of the blocks below; each block names the groups it belongs to.
     let on = move |name: &'static str| move || section.get() != name;
+    let about = move || {
+        SECTIONS
+            .iter()
+            .find(|(name, _)| *name == section.get())
+            .map(|(_, text)| *text)
+            .unwrap_or_default()
+    };
     let connect = move |_| {
         let args = json!({"host": host.get_untracked(), "password": password.get_untracked()});
         state.send("connect_obs", args)
@@ -250,7 +266,7 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
         state.send("retention", json!({ "apply": apply, "days": days }))
     };
     // These sections change how files are sorted, so they need preview and apply.
-    let sorting = move || matches!(section.get(), "Sorting" | "Naming" | "Vault" | "Advanced");
+    let sorting = move || section.get() == "Clips and folders";
     view! {
         <div class="page">
             <div class="page-head">
@@ -259,7 +275,7 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
             <div class="settings">
                 <nav class="settings-tabs" aria-label="Settings sections">
                     {SECTIONS
-                        .map(|name| {
+                        .map(|(name, _)| {
                             view! {
                                 <button
                                     data-test=format!("tab-{name}")
@@ -275,7 +291,11 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                         })}
                 </nav>
                 <div class="stack">
-                    <div class="panel" hidden=on("Sorting")>
+                    <div class="group-head">
+                        <h3>{move || section.get()}</h3>
+                        <p class="muted">{about}</p>
+                    </div>
+                    <div class="panel" hidden=on("Clips and folders")>
                         <Software raw=state.options />
                         <h3>"Capture folders"</h3>
                         <SourceList state=state />
@@ -289,17 +309,20 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                             <Games state=state />
                         </Show>
                     </div>
-                    <div class="panel" hidden=on("Naming")>
+                    <div class="panel" hidden=on("Clips and folders")>
+                        <h3>"File names"</h3>
                         <Naming raw=state.options />
                         <p class="muted">
                             "A custom pattern can be set under Advanced with {original}, {game}, {category}, {date}, {time} and {n:3}."
                         </p>
                     </div>
-                    <div class="panel" hidden=on("Vault")>
+                    <div class="panel" hidden=on("Clips and folders")>
+                        <h3>"Vault"</h3>
                         <p class="muted">"The Vault keeps a second copy of the clips you choose."</p>
                         <Vault state=state />
                     </div>
-                    <div class="panel" hidden=on("OBS")>
+                    <div class="panel" hidden=on("Recording and OBS")>
+                        <h3>"Connect to OBS"</h3>
                         <p class="muted">
                             "In OBS, open Tools, then WebSocket Server Settings, and turn the server on."
                         </p>
@@ -313,7 +336,8 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                             <button on:click=move |_| replay(true)>"Save replay"</button>
                         </div>
                     </div>
-                    <div class="panel" hidden=on("Cleanup")>
+                    <div class="panel" hidden=on("Storage and cleanup")>
+                        <h3>"Clean up old recordings"</h3>
                         <p class="muted">
                             {if crate::util::unix() {
                                 "Cleanup never runs by itself. Preview first, then move the listed files to the Trash."
@@ -336,7 +360,8 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                             </button>
                         </div>
                     </div>
-                    <div class="panel" hidden=on("General")>
+                    <div class="panel" hidden=on("This computer")>
+                        <h3>"Behavior"</h3>
                         <Switch
                             label=if crate::util::unix() { "Start at login" } else { "Start with Windows" }
                             detail="Opens quietly so new videos get sorted."
@@ -359,16 +384,20 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                             flip=prefer("remote_delete")
                         />
                     </div>
-                    <div class="stack" hidden=on("Updates")>
+                    <div class="stack" hidden=on("Updates and about")>
                         <Updates state=state />
                     </div>
                     <div class="stack" hidden=on("This computer")>
                         <Job state=state />
                     </div>
-                    <div class="stack" hidden=on("Activity")>
+                    <div class="stack" hidden=on("Storage and cleanup")>
                         <Actions state=state />
                     </div>
-                    <div class="panel" hidden=on("Advanced")>
+                    <div class="panel" hidden=on("Clips and folders")>
+                        <h3>"Advanced"</h3>
+                        <p class="muted">
+                            "Every sorting option as text, for settings that have no switch yet."
+                        </p>
                         <label class="field">
                             "Sorting options (JSON)"
                             <textarea rows="12" bind:value=state.options></textarea>

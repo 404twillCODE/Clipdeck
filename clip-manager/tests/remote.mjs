@@ -105,7 +105,7 @@ try {
   await until(async () => (await tiles()) >= total - 1 && !(await evaluate("Array.from(document.querySelectorAll('.tile .open')).some(b=>b.title==='Overtime.mp4')")), "Gallery updated");
   // The library computer keeps one entry per computer, and says what version it is.
   assert.equal(readdirSync(path.join(serverData, "peer", "trusted")).length, 1, "One trusted computer");
-  await click("nav-Computers");
+  await click("link-status");
   await until(() => evaluate("document.querySelector('.computer.on')?.textContent.includes('Version ')"), "Computers page");
   assert(await evaluate("window.__TAURI__.core.invoke('start',{source:'',library:'',options:''}).then(()=>false,()=>true)"), "Sorting cannot be changed remotely");
   if(crashes.length)console.error("CRASH",crashes);

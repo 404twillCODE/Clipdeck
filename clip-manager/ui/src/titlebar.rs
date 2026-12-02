@@ -6,7 +6,7 @@ use crate::state::State;
 use crate::util::{request, stem};
 use serde_json::json;
 
-const PAGES: [&str; 3] = ["Home", "Library", "Computers"];
+const PAGES: [&str; 4] = ["Home", "Library", "Review", "Games"];
 
 #[derive(Clone, PartialEq)]
 enum Target {
@@ -18,11 +18,17 @@ enum Target {
 const ACTIONS: [(&str, Target); 7] = [
     ("Go through new clips", Target::Screen("Review")),
     ("Your computers", Target::Screen("Computers")),
-    ("Change categories and folders", Target::Setting("Sorting")),
-    ("Connect to OBS", Target::Setting("OBS")),
+    (
+        "Change categories and folders",
+        Target::Setting("Clips and folders"),
+    ),
+    ("Connect to OBS", Target::Setting("Recording and OBS")),
     ("Fix a game's name", Target::Setting("Games")),
-    ("Check for updates", Target::Setting("Updates")),
-    ("Undo, history and logs", Target::Setting("Activity")),
+    ("Check for updates", Target::Setting("Updates and about")),
+    (
+        "Undo, history and logs",
+        Target::Setting("Storage and cleanup"),
+    ),
 ];
 
 fn window_button(action: &'static str) {
@@ -103,7 +109,7 @@ fn Search(state: State, section: RwSignal<&'static str>) -> impl IntoView {
                 .filter(|(name, _)| name.to_lowercase().contains(&text))
                 .filter(|(_, target)| {
                     !remote
-                        || !matches!(target, Target::Setting(s) if matches!(*s, "Sorting" | "OBS"))
+                        || !matches!(target, Target::Setting(s) if matches!(*s, "Clips and folders" | "Recording and OBS"))
                 })
                 .map(|(name, target)| ((*name).to_owned(), "Action".to_owned(), target.clone())),
         );
@@ -224,11 +230,19 @@ fn Search(state: State, section: RwSignal<&'static str>) -> impl IntoView {
 pub fn TitleBar(state: State, section: RwSignal<&'static str>) -> impl IntoView {
     let screen = state.screen;
     let ready = move || !matches!(screen.get(), "Setup" | "Welcome");
-    // Sorting through new clips belongs to Home.
-    let current = move |name: &str| {
-        let shown = screen.get();
-        (shown == name || (name == "Home" && shown == "Review")).to_string()
-    };
+    let current = move |name: &str| (screen.get() == name).to_string();
+    // The number on Review: clips nobody has looked at yet.
+    Effect::new(move |_| {
+        state.revision.track();
+        if !ready() {
+            return;
+        }
+        spawn_local(async move {
+            if let Ok(new) = crate::home::clips("New").await {
+                state.waiting.try_set(new.len());
+            }
+        });
+    });
     let link = move || {
         let health = state.health.get();
         let text = health.get(2).cloned().unwrap_or_default();
@@ -264,6 +278,18 @@ pub fn TitleBar(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                                 on:click=move |_| go_to(state, name)
                             >
                                 {name}
+                                {(name == "Review")
+                                    .then(|| {
+                                        view! {
+                                            <span
+                                                class="count"
+                                                data-test="review-count"
+                                                hidden=move || state.waiting.get() == 0
+                                            >
+                                                {move || state.waiting.get()}
+                                            </span>
+                                        }
+                                    })}
                             </button>
                         }
                     })}

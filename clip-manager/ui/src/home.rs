@@ -11,7 +11,7 @@ const GAMES: usize = 8;
 /// The latest clips are kept here, so the app opens with them already on screen.
 const SAVED: &str = "clipdeck.latest";
 
-async fn clips(view: &str) -> Result<Vec<Entry>, String> {
+pub async fn clips(view: &str) -> Result<Vec<Entry>, String> {
     let found = request("browse", json!({ "view": view, "query": "" })).await?;
     serde_wasm_bindgen::from_value(found).map_err(|e| e.to_string())
 }

@@ -2,6 +2,7 @@ mod activity;
 mod computers;
 mod forms;
 mod gallery;
+mod games_page;
 mod home;
 mod icons;
 mod inspector;
@@ -80,7 +81,7 @@ fn Opening() -> impl IntoView {
 #[component]
 fn App() -> impl IntoView {
     let state = State::new();
-    let section = RwSignal::new("Sorting");
+    let section = RwSignal::new("Clips and folders");
     let screen = state.screen;
     let listener = window_event_listener(
         leptos::ev::Custom::new("clipstate"),
@@ -127,6 +128,11 @@ fn App() -> impl IntoView {
                     <Show when=move || screen.get() == "Review">
                         <div class="screen">
                             <review::Review state=state />
+                        </div>
+                    </Show>
+                    <Show when=move || screen.get() == "Games">
+                        <div class="screen">
+                            <games_page::GamesPage state=state />
                         </div>
                     </Show>
                     <Show when=move || screen.get() == "Computers">

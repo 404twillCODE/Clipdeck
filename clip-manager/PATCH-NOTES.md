@@ -3,6 +3,19 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 1.2.0 (2026-12-02)
+
+**A cleaner top bar.** Home, Library, Review and Games sit in one bar with a wider search. The
+Computers tab is gone: press the connection button on the right (it shows "Connected" or
+"Sorting") to see your computers. Review shows how many clips you haven't looked at yet.
+
+**A Games page.** Every game that has clips, with how many. Press one to see its clips.
+
+**Settings sorted into six groups,** each with a short line saying what it is for: Clips and
+folders, Games, Recording and OBS, Storage and cleanup, This computer, and Updates and about.
+Everything that was in Settings is still there, now under the group it belongs to. The sorting
+changes (Review changes, Confirm and start) stay with Clips and folders.
+
 ## 1.1.1 (2026-12-02)
 
 **A folder for each game.** Under Settings, Sorting, "Games" can now save clips as

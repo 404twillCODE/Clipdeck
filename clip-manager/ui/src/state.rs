@@ -28,6 +28,8 @@ const DEFAULT_OPTIONS: &str = r#"{"recursive":false,"classify":true,"game_folder
 #[derive(Clone, Copy)]
 pub struct State {
     pub screen: RwSignal<&'static str>,
+    /// How many clips have not been looked at yet, shown on Review.
+    pub waiting: RwSignal<usize>,
     pub source: RwSignal<String>,
     pub library: RwSignal<String>,
     pub options: RwSignal<String>,
@@ -66,6 +68,7 @@ impl State {
     pub fn new() -> Self {
         Self {
             screen: RwSignal::new("Home"),
+            waiting: RwSignal::new(0),
             source: RwSignal::new(String::new()),
             library: RwSignal::new(String::new()),
             options: RwSignal::new(DEFAULT_OPTIONS.to_owned()),

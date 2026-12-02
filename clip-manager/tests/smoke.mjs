@@ -119,12 +119,12 @@ await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"
  await until(()=>evaluate("!document.querySelector('main').classList.contains('setup')"),"Wizard completion");
  await click("nav-Library"); await screenshot("empty-library");
  await click("nav-Settings");
- for (const section of ["Games","Naming","Vault","OBS","General","Cleanup","Updates","This computer","Advanced","Sorting"]) {
+ for (const section of ["Games","Recording and OBS","Storage and cleanup","This computer","Updates and about","Clips and folders"]) {
    await click("tab-"+section);
    assert.equal(await evaluate("document.querySelector('main').dataset.section"),section);
  }
  // Every version's notes are kept under Updates; a fresh install is not shown them as news.
- await click("tab-Updates");await click("patch-notes");
+ await click("tab-Updates and about");await click("patch-notes");
  await until(()=>evaluate("document.querySelector('[data-test=\"patch-notes-list\"]')?.innerText.includes('Version 1.0.0')"),"Patch notes listed");
  assert.equal(await evaluate("!!document.querySelector('[data-test=\"whats-new\"]')"),false,"no news on a fresh install");
  await click("tab-Games");
@@ -132,7 +132,7 @@ await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"
  const sorted=kind=>{const root=path.join(source,kind);return readdirSync(root).filter(day=>day!=="2025-10-16").some(day=>existsSync(path.join(root,day,"001.mp4")));};
  await until(()=>[".Clips/Horizontal",".Clips/Vertical",".Recordings"].every(sorted),"Each kind moved to its folder");
  await until(()=>!readdirSync(source).some(name=>name.endsWith(".mp4")),"Capture folder emptied");
- await click("nav-Settings");await click("tab-Activity");
+ await click("nav-Settings");await click("tab-Storage and cleanup");
  await until(async()=>{await click("activity-recent");return has("[data-test=output]","001.mp4")},"Recent clips");
  await screenshot("activity");
  await click("nav-Library");
@@ -294,6 +294,11 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  await evaluate("(()=>{const el=document.querySelector('[data-test=\"game-Training Circuit\"]');el.value='Practice Track';el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));})()");
  await until(()=>db.prepare("SELECT count(*) AS n FROM details WHERE game='Practice Track'").get().n===4,"Game renamed everywhere");
  await screenshot("games");
+ // The Games page lists each game with its clips; the top bar has no Computers tab any more.
+ await click("nav-Games");
+ await until(()=>evaluate("!!document.querySelector('[data-test=\"games-Practice Track\"]')"),"Games page lists the game");
+ assert.equal(await evaluate("!document.querySelector('[data-test=\"nav-Computers\"]')"),true,"no Computers tab");
+ await screenshot("games-page");
  // Trimming replaces the clip itself, after a second press.
  await click("nav-Library");
  await until(()=>evaluate("document.querySelectorAll('.tile').length===10"),"Library before trimming");
@@ -328,7 +333,7 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  console.log("OBS shaped MKV, last 5 seconds kept:",await evaluate("document.querySelector('.toast span').textContent"));
  await click("delete");await click("delete");
  await until(()=>!existsSync(long),"Deleted straight after opening a long clip");
- await click("nav-Computers");await until(()=>evaluate("!!document.querySelector('.computer.mine h3')?.textContent"),"This computer");
+ await click("link-status");await until(()=>evaluate("!!document.querySelector('.computer.mine h3')?.textContent"),"This computer");
  await screenshot("computers");
  await click("nav-Settings");await until(()=>evaluate("!!document.querySelector('.settings-tabs')"),"Interface still responds");
  assert.deepEqual(crashes,[],"The interface threw an error");
@@ -351,7 +356,7 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  await scrollTo("e.scrollHeight/2");
  await until(()=>evaluate("!document.querySelector('.tile .open').textContent.includes('9999')"),"Virtual scroll");
  console.log("10,007 indexed entries. First rendered window:",Math.round(loaded-before),"ms. Scroll and render:",Math.round(performance.now()-loaded),"ms. Mounted tiles:",await evaluate("document.querySelectorAll('.tile').length"));
- await click("nav-Settings");await click("tab-Sorting");
+ await click("nav-Settings");await click("tab-Clips and folders");
  await click("pause");assert.deepEqual(crashes,[],"The interface threw an error");
  // Start serving this library to the gaming PC build for the second half of the test.
  await evaluate("window.__TAURI__.core.invoke('enable')");console.log("UI smoke passed: setup, preview, watcher copy, gallery, playback, trim and seek.");
