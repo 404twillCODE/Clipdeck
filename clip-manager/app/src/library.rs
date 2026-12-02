@@ -137,8 +137,8 @@ pub async fn index_library(app: AppHandle, state: State<'_, Session>) -> Result<
                     continue;
                 }
                 }
-                #[cfg(target_os = "macos")]
-                if ty.is_symlink() || clip_core::macos::apple_double(&e.path()) {
+                #[cfg(unix)]
+                if ty.is_symlink() || clip_core::posix::apple_double(&e.path()) {
                     continue;
                 }
                 if ty.is_dir() && e.file_name().to_string_lossy().starts_with(crate::trim::WORK){continue}

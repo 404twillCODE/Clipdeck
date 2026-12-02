@@ -99,6 +99,10 @@ pub(crate) fn render(
         if cfg!(target_os = "macos") {
             // The Mac's own hardware encoder, as NVENC, AMF and QSV are on Windows.
             &["h264_videotoolbox", "libopenh264"]
+        } else if cfg!(target_os = "linux") {
+            // The bundled FFmpeg has no hardware encoders: they would need the maker's
+            // drivers, so precise exports use OpenH264.
+            &["libopenh264"]
         } else {
             &["h264_nvenc", "h264_amf", "h264_qsv", "libopenh264"]
         }

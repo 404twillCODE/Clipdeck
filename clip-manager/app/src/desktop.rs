@@ -16,6 +16,11 @@ pub fn update_icon(app: &AppHandle, mode: &str) {
 fn tray_icon(mode: &str) -> Option<tauri::image::Image<'static>> {
     tray_art(!mac::dark_menu_bar(), mode)
 }
+/// Panels on Linux are dark in nearly every desktop, so the light-on-dark art is used.
+#[cfg(target_os = "linux")]
+fn tray_icon(mode: &str) -> Option<tauri::image::Image<'static>> {
+    tray_art(false, mode)
+}
 #[cfg(windows)]
 fn tray_icon(mode: &str) -> Option<tauri::image::Image<'static>> {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
@@ -363,6 +368,17 @@ pub fn startup_as(name: &str, enable: bool) -> Result<String, String> {
     }
     .into())
 }
+/// Starts at login for this user (a desktop entry in `~/.config/autostart`).
+#[cfg(target_os = "linux")]
+pub fn startup_as(name: &str, enable: bool) -> Result<String, String> {
+    linux::set_login(name, enable).map_err(|e| e.to_string())?;
+    Ok(if enable {
+        "Starts when you log in."
+    } else {
+        "Startup disabled."
+    }
+    .into())
+}
 #[cfg(windows)]
 pub fn startup_as(name: &str, enable: bool) -> Result<String, String> {
     (|| -> Result<String> {
@@ -485,6 +501,11 @@ pub fn health(app: AppHandle, state: State<Session>) -> Vec<String> {
 pub fn network_settings() -> Result<(), String> {
     mac::network_settings().map_err(|e| e.to_string())
 }
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub fn network_settings() -> Result<(), String> {
+    linux::network_settings().map_err(|e| e.to_string())
+}
 #[cfg(windows)]
 #[tauri::command]
 pub fn network_settings() -> Result<(), String> {
@@ -504,6 +525,20 @@ pub fn capture_folders() -> Vec<String> {
     ["", "OBS", "Captures", "Medal/Clips", "Streamlabs"]
         .iter()
         .map(|relative| movies.join(relative))
+        .filter(|p| p.is_dir())
+        .map(|p| p.display().to_string())
+        .collect()
+}
+/// Where Linux recorders save: OBS and most others use Videos.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+pub fn capture_folders() -> Vec<String> {
+    let Ok(videos) = linux::videos() else {
+        return Vec::new();
+    };
+    ["", "OBS", "Captures", "Medal/Clips", "Streamlabs"]
+        .iter()
+        .map(|relative| videos.join(relative))
         .filter(|p| p.is_dir())
         .map(|p| p.display().to_string())
         .collect()

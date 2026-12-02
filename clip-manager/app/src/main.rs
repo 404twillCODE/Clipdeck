@@ -6,6 +6,8 @@ mod art;
 mod desktop;
 mod edit;
 mod library;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
 mod names;
@@ -163,8 +165,9 @@ fn start_library(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 }
 fn main() {
     let mut builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
-    #[cfg(target_os = "macos")]
-    {
+    // On Linux the shortcut needs an X server (also XWayland); without one it is left out.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if cfg!(target_os = "macos") || std::env::var_os("DISPLAY").is_some() {
         builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
     }
     if std::env::var_os("CLIP_MANAGER_SMOKE_DATA").is_none() {

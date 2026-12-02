@@ -20,8 +20,13 @@ static EVENTS: OnceLock<Sender<Action>> = OnceLock::new();
 pub const PUBLIC_NETWORK: &str = "This PC's network is set to Public, so it will not connect. \
     Open Windows Settings > Network & internet > Ethernet (or Wi-Fi) and choose Private network.";
 /// A Mac has no Private setting; it connects only on home and office networks.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub const PUBLIC_NETWORK: &str = "This Mac is not on a home network, so it will not connect. \
+    Join the same Wi-Fi or wired network as the computer with your clips.";
+
+/// Linux has no Private setting either, so only home and office addresses are used.
+#[cfg(target_os = "linux")]
+pub const PUBLIC_NETWORK: &str = "This computer is not on a home network, so it will not connect. \
     Join the same Wi-Fi or wired network as the computer with your clips.";
 
 pub fn start(app: &tauri::AppHandle) {
@@ -29,7 +34,7 @@ pub fn start(app: &tauri::AppHandle) {
     if EVENTS.set(tx).is_err() {
         return;
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     hotkey(app);
     let app = app.clone();
     thread::spawn(move || relay(app, rx));
@@ -44,9 +49,15 @@ pub fn save_replay() {
     }
 }
 
-/// Option+Shift+F10, the Mac's Alt+Shift+F10. Needs no extra permission.
-#[cfg(target_os = "macos")]
+/// Option+Shift+F10, the Mac's Alt+Shift+F10. Needs no extra permission. On Linux it is
+/// Alt+Shift+F10 and works only under X11 (or XWayland windows): Wayland lets no program
+/// listen for keys while another has focus.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn hotkey(app: &tauri::AppHandle) {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("DISPLAY").is_none() {
+        return;
+    }
     use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
     let data = app.state::<Session>().data.clone();
     if let Err(e) = app

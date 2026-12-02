@@ -6,9 +6,9 @@ use windows_sys::Win32::Storage::FileSystem::{
     FileDispositionInfo, GetFileInformationByHandle, SetFileInformationByHandle,
     BY_HANDLE_FILE_INFORMATION, FILE_DISPOSITION_INFO,
 };
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub fn identity(file: &File) -> Result<String> {
-    Ok(crate::macos::identity(file)?)
+    Ok(crate::posix::identity(file)?)
 }
 #[cfg(windows)]
 pub fn identity(file: &File) -> Result<String> {
@@ -70,7 +70,7 @@ pub fn recover(db: &mut Connection, dir: &Path) -> Result<()> {
 }
 /// Delete only the source whose contents still match the published copy. macOS cannot
 /// delete through an open file, so the name must still lead to the file that was checked.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub fn finish_move(source: &Path, destination: &Path, full: bool) -> Result<()> {
     let mut input = exclusive(source)?;
     let mut output = exclusive(destination)?;
@@ -80,7 +80,7 @@ pub fn finish_move(source: &Path, destination: &Path, full: bool) -> Result<()> 
             && fingerprint(&mut input, full)? == fingerprint(&mut output, full)?,
         "Source changed since verification"
     );
-    crate::macos::delete_opened(&input, source)
+    crate::posix::delete_opened(&input, source)
 }
 /// Delete only the source handle whose contents still match the published copy.
 #[cfg(windows)]

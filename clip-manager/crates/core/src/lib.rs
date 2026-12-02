@@ -15,9 +15,9 @@ pub fn exclusive(path: &Path) -> std::io::Result<File> {
     File::options().read(true).share_mode(0).open(path)
 }
 /// Nothing else may have the file open, as with Windows' share mode 0.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub fn exclusive(path: &Path) -> std::io::Result<File> {
-    macos::exclusive(path)
+    posix::exclusive(path)
 }
 pub fn video(path: &Path) -> bool {
     path.extension().and_then(|s| s.to_str()).is_some_and(|s| {
@@ -338,6 +338,13 @@ pub mod settings;
 
 pub mod events;
 pub mod games;
+#[cfg(target_os = "linux")]
+pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
+/// The Unix side of what Windows gives for free: the same functions on a Mac and on Linux.
+#[cfg(target_os = "linux")]
+pub use linux as posix;
+#[cfg(target_os = "macos")]
+pub use macos as posix;
 pub mod migration;

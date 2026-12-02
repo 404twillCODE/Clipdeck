@@ -169,8 +169,111 @@ const NOT_GAMES_MAC: &[&str] = &[
     "gog galaxy",
     "crossover",
 ];
+/// The same on Linux, by the names of the programs. Steam's own programs and Wine's helpers
+/// are not the game either.
+#[cfg(target_os = "linux")]
+const NOT_GAMES_LINUX: &[&str] = &[
+    // This app and recording tools.
+    "obs",
+    "com.obsproject.studio",
+    "simplescreenrecorder",
+    "kooha",
+    // The desktop itself.
+    "gnome-shell",
+    "plasmashell",
+    "kwin_x11",
+    "kwin_wayland",
+    "xfdesktop",
+    "xfce4-panel",
+    "mutter",
+    "xdg-desktop-portal",
+    "nautilus",
+    "dolphin",
+    "thunar",
+    "nemo",
+    "pcmanfm",
+    "gnome-control-center",
+    "systemsettings",
+    "gnome-system-monitor",
+    "ksysguard",
+    "gnome-terminal",
+    "gnome-terminal-server",
+    "konsole",
+    "xterm",
+    "alacritty",
+    "kitty",
+    "wezterm-gui",
+    "tilix",
+    "xfce4-terminal",
+    "gedit",
+    "gnome-text-editor",
+    "kate",
+    "evince",
+    "okular",
+    "eog",
+    "totem",
+    "celluloid",
+    "mpv",
+    // Chat, browsers and media.
+    "firefox",
+    "firefox-bin",
+    "chromium",
+    "chromium-browser",
+    "google-chrome",
+    "brave-browser",
+    "brave",
+    "vivaldi-bin",
+    "thunderbird",
+    "slack",
+    "telegram-desktop",
+    "signal-desktop",
+    "element-desktop",
+    "teams-for-linux",
+    "zoom",
+    "spotify",
+    "rhythmbox",
+    "code",
+    "codium",
+    "cursor",
+    "jetbrains-toolbox",
+    "electron",
+    "libreoffice",
+    "soffice.bin",
+    "keepassxc",
+    "1password",
+    // Game stores, launchers and Wine's own helpers.
+    "steam",
+    "steamwebhelper",
+    "heroic",
+    "lutris",
+    "bottles",
+    "itch",
+    "gamescope",
+    "wine",
+    "wine64",
+    "wine-preloader",
+    "wine64-preloader",
+    "wineserver",
+    "explorer.exe",
+    "services.exe",
+    "winedevice.exe",
+    "plugplay.exe",
+    "rpcss.exe",
+    "svchost.exe",
+    "conhost.exe",
+    "winemenubuilder.exe",
+    "steam.exe",
+    "steamwebhelper.exe",
+    "epicgameslauncher.exe",
+    "eadesktop.exe",
+    "battle.net.exe",
+];
 pub fn is_game(name: &str) -> bool {
     let lower = name.to_lowercase();
+    #[cfg(target_os = "linux")]
+    if NOT_GAMES_LINUX.contains(&lower.as_str()) {
+        return false;
+    }
     #[cfg(target_os = "macos")]
     if NOT_GAMES_MAC.contains(&lower.as_str()) {
         return false;
@@ -189,6 +292,15 @@ pub fn foreground_executable_and_process() -> Option<(u32, PathBuf)> {
         }
         Some((pid as u32, crate::macos::process_path(pid as u32)?))
     })
+}
+/// The program in front, from the X server. Nothing on Wayland (see `linux::foreground_pid`).
+#[cfg(target_os = "linux")]
+pub fn foreground_executable_and_process() -> Option<(u32, PathBuf)> {
+    let pid = crate::linux::foreground_pid()?;
+    if pid == std::process::id() {
+        return None;
+    }
+    Some((pid, crate::linux::program_of_process(pid)?))
 }
 #[cfg(windows)]
 pub fn foreground_executable_and_process() -> Option<(u32, PathBuf)> {

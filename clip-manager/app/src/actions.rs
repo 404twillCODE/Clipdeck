@@ -6,9 +6,9 @@ use std::os::windows::ffi::OsStrExt;
 #[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::MoveFileW;
 /// Never replaces a file already at `b`, and refuses a file that is open elsewhere.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub(crate) fn rename_without_replace(a: &Path, b: &Path) -> Result<()> {
-    Ok(clip_core::macos::rename_without_replace(a, b)?)
+    Ok(clip_core::posix::rename_without_replace(a, b)?)
 }
 #[cfg(windows)]
 pub(crate) fn rename_without_replace(a: &Path, b: &Path) -> Result<()> {
@@ -185,6 +185,10 @@ pub(crate) fn apply(
         "clipboard" => mac::copy_files(&[p])?,
         #[cfg(target_os = "macos")]
         "reveal" => mac::reveal(p)?,
+        #[cfg(target_os = "linux")]
+        "clipboard" => linux::copy_files(&[p])?,
+        #[cfg(target_os = "linux")]
+        "reveal" => linux::reveal(p)?,
         #[cfg(windows)]
         "clipboard" => {
             use clipboard_win::{formats::FileList, Clipboard, Setter};
@@ -266,7 +270,9 @@ pub(crate) fn apply(
                     params![id, key, trashed.to_str()],
                 )?;
             }
-            #[cfg(windows)]
+            // Windows' Recycle Bin and the freedesktop Trash both list what they hold, which is
+            // how undo finds each file again.
+            #[cfg(any(windows, target_os = "linux"))]
             {
                 let simple = dunce::simplified(p);
                 ensure!(
@@ -419,13 +425,13 @@ fn undo_in(data: &Path, root: &Path) -> Result<String> {
             drop(file);
             #[cfg(target_os = "macos")]
             mac::trash(&copy)?;
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             trash::delete(dunce::simplified(&copy))?;
             tx.execute("UPDATE clips SET vault_path=NULL WHERE id=?", [id])?;
         }
         #[cfg(target_os = "macos")]
         "recycle" => mac::restore(Path::new(&result), &dest)?,
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         "recycle" => {
             let item = trash::os_limited::list()?
                 .into_iter()
@@ -569,6 +575,9 @@ mod tests {
 pub fn drag_clip(window: tauri::Window, state: State<Session>, id: i64) -> Result<(), String> {
     let p = library::selected(&state, id).map_err(|e| e.to_string())?;
     let files = vec![dunce::simplified(&p).to_owned()];
+    // On Linux the drag is started from the window's GTK widget.
+    #[cfg(target_os = "linux")]
+    let window = window.gtk_window().map_err(|e| e.to_string())?;
     drag::start_drag(
         &window,
         drag::DragItem::Files(files),

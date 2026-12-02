@@ -315,7 +315,7 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                     </div>
                     <div class="panel" hidden=on("Cleanup")>
                         <p class="muted">
-                            {if crate::util::mac() {
+                            {if crate::util::unix() {
                                 "Cleanup never runs by itself. Preview first, then move the listed files to the Trash."
                             } else {
                                 "Cleanup never runs by itself. Preview first, then recycle the listed files."
@@ -328,7 +328,7 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                         <div class="row">
                             <button on:click=move |_| retention(false)>"Preview cleanup"</button>
                             <button class="danger" on:click=move |_| retention(true)>
-                                {if crate::util::mac() {
+                                {if crate::util::unix() {
                                     "Move previewed files to Trash"
                                 } else {
                                     "Recycle previewed files"
@@ -338,7 +338,7 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                     </div>
                     <div class="panel" hidden=on("General")>
                         <Switch
-                            label=if crate::util::mac() { "Start at login" } else { "Start with Windows" }
+                            label=if crate::util::unix() { "Start at login" } else { "Start with Windows" }
                             detail="Opens quietly so new videos get sorted."
                             test="switch-startup"
                             on=Signal::derive(move || preferences.get().startup)
@@ -423,7 +423,7 @@ pub fn RemoteSettings(state: State) -> impl IntoView {
             <div class="stack narrow">
                 <div class="panel">
                     <Switch
-                        label=if crate::util::mac() { "Start at login" } else { "Start with Windows" }
+                        label=if crate::util::unix() { "Start at login" } else { "Start with Windows" }
                         detail=if crate::util::mac() {
                             "Keeps game names and Option+Shift+F10 working."
                         } else {

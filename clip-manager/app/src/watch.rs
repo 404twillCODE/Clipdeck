@@ -139,8 +139,10 @@ pub fn configuration(state: State<Session>, legacy: bool) -> Result<Value, Strin
         return Ok(clip_core::settings::load(&state.data));
     }
     // The older sorter apps only ever ran on Windows.
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     return Err("There are no old settings on this Mac.".into());
+    #[cfg(target_os = "linux")]
+    return Err("There are no old settings on this computer.".into());
     #[cfg(windows)]
     {
         let path = PathBuf::from(std::env::var_os("APPDATA").ok_or("Missing AppData")?)

@@ -33,6 +33,13 @@ fn asset_name(version: &str) -> String {
     format!("Clipdeck_{version}_x64.app.tar.gz")
 }
 
+/// Linux updates the AppImage itself. A `.deb` is the same release's other file, for people who
+/// install through the package manager; those copies are told where to download the new one.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn asset_name(version: &str) -> String {
+    format!("Clipdeck_{version}_amd64.AppImage")
+}
+
 pub fn numbers(version: &str) -> Option<(u64, u64, u64)> {
     let mut parts = version.trim_start_matches('v').split('.');
     let mut next = || parts.next()?.parse::<u64>().ok();
@@ -169,6 +176,8 @@ fn download(release: &Release) -> Result<PathBuf> {
     stage.as_file().sync_all()?;
     let path = folder.join(if cfg!(windows) {
         "Clipdeck-setup.exe"
+    } else if cfg!(target_os = "linux") {
+        "Clipdeck-update.AppImage"
     } else {
         "Clipdeck-update.app.tar.gz"
     });
@@ -180,6 +189,12 @@ fn download(release: &Release) -> Result<PathBuf> {
 #[cfg(target_os = "macos")]
 fn run(archive: &Path, version: &str) -> Result<()> {
     mac::replace_app(archive, version)
+}
+
+/// The checked AppImage takes the running one's place and opens once this one has quit.
+#[cfg(target_os = "linux")]
+fn run(download: &Path, version: &str) -> Result<()> {
+    linux::replace_app(download, version)
 }
 
 /// Windows asks for permission, the installer shows its progress and reopens the app.
@@ -266,6 +281,18 @@ mod tests {
         // Windows keeps its installer's name for good; each Mac takes its own file.
         #[cfg(windows)]
         assert_eq!(asset_name("1.2.0"), "Clipdeck_1.2.0_x64-setup.exe");
+        #[cfg(target_os = "linux")]
+        {
+            // Each file name is looked for by installed copies for good, so it never changes.
+            assert_eq!(asset_name("1.2.0"), "Clipdeck_1.2.0_amd64.AppImage");
+            let windows = json!({"tag_name": "v1.2.0", "assets": [
+                {"name": "Clipdeck_1.2.0_x64-setup.exe", "browser_download_url": url, "digest": "sha256:a"},
+            ]});
+            assert!(
+                read(&windows).is_err(),
+                "Linux never installs the Windows installer"
+            );
+        }
         #[cfg(target_os = "macos")]
         {
             assert!(asset_name("1.2.0").ends_with(".app.tar.gz"));

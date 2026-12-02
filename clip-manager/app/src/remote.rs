@@ -368,6 +368,8 @@ fn downloads() -> Result<PathBuf> {
     }
     #[cfg(target_os = "macos")]
     return Ok(mac::movies()?.join("Clipdeck"));
+    #[cfg(target_os = "linux")]
+    return Ok(linux::videos()?.join("Clipdeck"));
     #[cfg(windows)]
     {
         let home = std::env::var_os("USERPROFILE").context("Missing user folder")?;
@@ -427,6 +429,16 @@ fn on_this_pc(app: &AppHandle, id: i64, action: &str) -> Result<Value, String> {
             mac::reveal(&path).map_err(|e| e.to_string())?;
             Ok(json!(""))
         }
+        #[cfg(target_os = "linux")]
+        "clipboard" => {
+            linux::copy_files(&[&path]).map_err(|e| e.to_string())?;
+            Ok(json!("Copied. Paste it wherever you like."))
+        }
+        #[cfg(target_os = "linux")]
+        "reveal" => {
+            linux::reveal(&path).map_err(|e| e.to_string())?;
+            Ok(json!(""))
+        }
         #[cfg(windows)]
         "clipboard" => {
             use clipboard_win::{formats::FileList, Clipboard, Setter};
@@ -446,8 +458,10 @@ fn on_this_pc(app: &AppHandle, id: i64, action: &str) -> Result<Value, String> {
         }
         #[cfg(windows)]
         _ => Ok(json!(format!("Saved on this PC: {}", path.display()))),
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         _ => Ok(json!(format!("Saved on this Mac: {}", path.display()))),
+        #[cfg(target_os = "linux")]
+        _ => Ok(json!(format!("Saved on this computer: {}", path.display()))),
     }
 }
 
@@ -467,6 +481,8 @@ fn drag(app: &AppHandle, id: i64) -> Result<Value, String> {
         download(app, id).map_err(|e| format!("{e:#}"))?;
         return Err(if cfg!(windows) {
             "Downloaded to this PC. Drag it again to share it."
+        } else if cfg!(target_os = "linux") {
+            "Downloaded to this computer. Drag it again to share it."
         } else {
             "Downloaded to this Mac. Drag it again to share it."
         }
@@ -475,6 +491,10 @@ fn drag(app: &AppHandle, id: i64) -> Result<Value, String> {
     let handle = app.clone();
     app.run_on_main_thread(move || {
         if let Some(window) = handle.get_webview_window("main") {
+            #[cfg(target_os = "linux")]
+            let Ok(window) = window.gtk_window() else {
+                return;
+            };
             let _ = ::drag::start_drag(
                 &window,
                 ::drag::DragItem::Files(vec![path]),

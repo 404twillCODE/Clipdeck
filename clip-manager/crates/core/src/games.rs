@@ -132,6 +132,11 @@ fn described(exe: &Path) -> Vec<String> {
             .collect()
     })
 }
+/// A Linux program file carries no name of its own, so its file name is used.
+#[cfg(target_os = "linux")]
+fn described(_exe: &Path) -> Vec<String> {
+    Vec::new()
+}
 /// The product name and description written into a program file.
 #[cfg(windows)]
 fn described(exe: &Path) -> Vec<String> {
@@ -181,9 +186,9 @@ fn described(exe: &Path) -> Vec<String> {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 fn born(process: u32) -> Option<u64> {
-    crate::macos::process_started(process)
+    crate::posix::process_started(process)
 }
 /// When a running process began, which tells it apart from a later one given the same
 /// number. Nothing if it has ended.
@@ -440,7 +445,27 @@ pub fn running_programs() -> Vec<Program> {
         .take(20)
         .collect()
 }
-#[cfg(not(windows))]
+/// Windows with a title that the window manager lists. Needs an X server: nothing on a
+/// desktop that only speaks Wayland.
+#[cfg(target_os = "linux")]
+pub fn running_programs() -> Vec<Program> {
+    let mut seen = BTreeSet::new();
+    crate::linux::listed_windows()
+        .into_iter()
+        .filter(|(process, _)| *process != std::process::id() && seen.insert(*process))
+        .filter_map(|(process, title)| {
+            let exe = crate::linux::program_of_process(process)?;
+            let stem = exe.file_stem()?.to_string_lossy().into_owned();
+            is_game(&stem).then_some(Program {
+                process,
+                exe,
+                title,
+            })
+        })
+        .take(20)
+        .collect()
+}
+#[cfg(target_os = "macos")]
 pub fn running_programs() -> Vec<Program> {
     Vec::new()
 }
@@ -460,7 +485,7 @@ mod tests {
     fn front(process: u32, name: &str) -> Option<(u32, PathBuf)> {
         Some((process, PathBuf::from(format!("C:\\x\\{name}.exe"))))
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     fn front(process: u32, name: &str) -> Option<(u32, PathBuf)> {
         Some((process, PathBuf::from(format!("/x/{name}"))))
     }

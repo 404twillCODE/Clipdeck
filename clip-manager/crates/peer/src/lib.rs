@@ -18,8 +18,8 @@ const DISCOVER: &str = "Clipdeck discovery 1 ";
 pub fn local_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".into())
 }
-/// The Mac's network name, such as `Toms-MacBook-Pro`, which is already letters, digits and
-/// dashes like a Windows computer name.
+/// The Mac's or Linux computer's network name, such as `Toms-MacBook-Pro`, which is already
+/// letters, digits and dashes like a Windows computer name.
 #[cfg(not(windows))]
 pub fn local_name() -> String {
     let mut buffer = [0u8; 256];
@@ -40,7 +40,11 @@ pub fn local_name() -> String {
         .take(63)
         .collect();
     if name.is_empty() {
-        "Mac".into()
+        if cfg!(target_os = "linux") {
+            "Linux PC".into()
+        } else {
+            "Mac".into()
+        }
     } else {
         name
     }
@@ -68,11 +72,25 @@ pub fn interfaces() -> Result<Vec<Interface>> {
     unsafe {
         ensure!(
             libc::getifaddrs(&mut list) == 0,
-            "Could not read this Mac's networks"
+            "Could not read this computer's networks"
         );
         let mut next = list;
         while let Some(entry) = next.as_ref() {
             next = entry.ifa_next;
+            // Container and virtual-machine bridges hand out private addresses too, but no other
+            // computer is on them.
+            #[cfg(target_os = "linux")]
+            {
+                let name = std::ffi::CStr::from_ptr(entry.ifa_name).to_string_lossy();
+                let bridge = [
+                    "docker", "br-", "veth", "virbr", "lxc", "lxd", "podman", "cni", "flannel",
+                ]
+                .iter()
+                .any(|prefix| name.starts_with(prefix));
+                if bridge {
+                    continue;
+                }
+            }
             let flags = entry.ifa_flags as i32;
             let up = flags & libc::IFF_UP != 0 && flags & libc::IFF_RUNNING != 0;
             if !up || flags & libc::IFF_LOOPBACK != 0 || flags & libc::IFF_POINTOPOINT != 0 {

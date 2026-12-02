@@ -1,0 +1,17 @@
+{
+  "app": {
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' asset: http://asset.localhost clipdeck: http://clipdeck.localhost"
+    }
+  },
+  "bundle": {
+    "targets": ["appimage", "deb"],
+    "icon": ["icons/icon.png"],
+    "category": "Video",
+    "shortDescription": "Sort, review and share game clips",
+    "linux": {
+      "appimage": { "bundleMediaFramework": true },
+      "deb": { "depends": ["gstreamer1.0-plugins-good", "gstreamer1.0-libav"] }
+    }
+  }
+}

@@ -37,6 +37,21 @@ pub fn mac() -> bool {
     MAC.with(|mac| *mac)
 }
 
+/// Running on Linux, where the screens are the same and a few words follow the system's.
+pub fn linux() -> bool {
+    thread_local! {
+        static LINUX: bool = web_sys::window()
+            .and_then(|w| w.navigator().user_agent().ok())
+            .is_some_and(|agent| agent.contains("Linux") && !agent.contains("Android"));
+    }
+    LINUX.with(|linux| *linux)
+}
+
+/// A Mac or a Linux computer: folders use `/`, and there is a Trash and "start at login".
+pub fn unix() -> bool {
+    mac() || linux()
+}
+
 /// The folder a file is in, whichever kind of computer the path came from.
 pub fn folder_of(path: &str) -> String {
     path.rsplit_once(['\\', '/'])

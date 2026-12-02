@@ -30,6 +30,9 @@ pub fn remember(data: &Path, game: &str) {
         }
         let _ = img.save(&file);
     }
+    // Linux program files carry no icon to take; the game's art is added by hand instead.
+    #[cfg(target_os = "linux")]
+    let _ = (&exe, &file);
     #[cfg(windows)]
     {
         let wide: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();

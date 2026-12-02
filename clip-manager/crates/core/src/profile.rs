@@ -168,8 +168,8 @@ impl Profile {
                 }
                 // Links are skipped as Windows skips reparse points, and so are Finder's
                 // `._` companions on USB drives.
-                #[cfg(target_os = "macos")]
-                if e.file_type()?.is_symlink() || super::macos::apple_double(&e.path()) {
+                #[cfg(unix)]
+                if e.file_type()?.is_symlink() || super::posix::apple_double(&e.path()) {
                     continue;
                 }
                 if self.options.recursive && m.is_dir() {

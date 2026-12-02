@@ -15,6 +15,10 @@ pub fn enabled(data: &Path, key: &str) -> bool {
 fn starts_with_windows(name: &str) -> bool {
     mac::starts_at_login(name)
 }
+#[cfg(target_os = "linux")]
+fn starts_with_windows(name: &str) -> bool {
+    linux::starts_at_login(name)
+}
 #[cfg(windows)]
 fn starts_with_windows(name: &str) -> bool {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};

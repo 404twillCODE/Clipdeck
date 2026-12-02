@@ -210,8 +210,10 @@ fn handle_connection(app: &tauri::AppHandle, socket: TcpStream) {
 #[cfg(windows)]
 const PUBLIC: &str = "Sharing: this network is set to Public. Change it to Private in Windows \
     settings.";
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 const PUBLIC: &str = "Sharing: this Mac is not on a home network. Join the same network as your \n    other computers.";
+#[cfg(target_os = "linux")]
+const PUBLIC: &str = "Sharing: this computer is not on a home network. Join the same network as your other computers.";
 /// Listens on every Private network, so VPN or virtual adapters cannot hide the real one.
 /// Keeps looking, because addresses change: after sleep, a new router lease, or a cable
 /// plugged in once the app is already running. What is open stays open, and each connection

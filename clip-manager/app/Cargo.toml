@@ -35,11 +35,16 @@ blake3="1"
 ureq="2"
 sha2="0.10"
 
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+trash="5"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tauri-plugin-global-shortcut="2"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys= {version="0.61",features= ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Storage_FileSystem", "Win32_Foundation"] }
 winreg="0.55"
 clipboard-win="5"
-trash="5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-plugin-global-shortcut="2"
