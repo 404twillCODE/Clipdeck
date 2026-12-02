@@ -37,8 +37,8 @@ if ! "$check" "$port" 3 "$work/client"; then
   exit 1
 fi
 kill -0 "$pid" 2>/dev/null || { echo "The app stopped by itself"; tail -40 "$work/app.log"; exit 1; }
-# A polite stop ends it cleanly.
+# A polite stop of the launcher (xvfb-run), which takes the app down with its screen.
 kill -TERM "$pid"
 for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
-if kill -0 "$pid" 2>/dev/null; then echo "The app ignored the stop"; exit 1; fi
+if kill -0 "$pid" 2>/dev/null; then echo "The app did not stop"; exit 1; fi
 echo "Linux smoke test passed"

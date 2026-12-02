@@ -271,17 +271,26 @@ pub fn command_line(pid: u32) -> Vec<String> {
 /// `.exe` is among its words, so its file name stands in for the program file.
 pub fn program_of_process(pid: u32) -> Option<PathBuf> {
     let exe = process_path(pid)?;
+    if !is_wine_loader(&exe) {
+        return Some(exe);
+    }
+    wine_game(&command_line(pid))
+}
+
+fn is_wine_loader(exe: &Path) -> bool {
     let loader = exe
         .file_name()
         .map(|n| n.to_string_lossy().to_lowercase())
         .unwrap_or_default();
-    if !(loader.starts_with("wine") || loader.contains("proton")) {
-        return Some(exe);
-    }
-    let game = command_line(pid)
-        .into_iter()
+    loader.starts_with("wine") || loader.contains("proton")
+}
+
+/// The game's own file name from a Wine command line, which may use a Windows or a Linux path.
+fn wine_game(words: &[String]) -> Option<PathBuf> {
+    let game = words
+        .iter()
         .find(|word| word.to_lowercase().ends_with(".exe"))?;
-    let name = game.rsplit(['\\', '/']).next().unwrap_or(&game);
+    let name = game.rsplit(['\\', '/']).next().unwrap_or(game);
     Some(PathBuf::from(name))
 }
 
@@ -439,5 +448,17 @@ mod tests {
         let me = program_of_process(std::process::id()).unwrap();
         assert!(me.is_absolute());
         assert!(!is_system_reader("firefox") && is_system_reader("tracker-extract"));
+        assert!(is_wine_loader(Path::new("/usr/lib/wine/wine64-preloader")));
+        assert!(!is_wine_loader(Path::new("/usr/bin/firefox")));
+        let words = |text: &[&str]| text.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            wine_game(&words(&["Z:\\games\\GTA5.exe", "-fullscreen"])),
+            Some(PathBuf::from("GTA5.exe"))
+        );
+        assert_eq!(
+            wine_game(&words(&["/home/a/Games/Cs2/cs2.EXE"])),
+            Some(PathBuf::from("cs2.EXE"))
+        );
+        assert_eq!(wine_game(&words(&["wine64-preloader", "--help"])), None);
     }
 }

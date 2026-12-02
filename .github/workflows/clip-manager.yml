@@ -127,6 +127,20 @@ jobs:
           key: clipdeck-media-linux-${{ hashFiles('clip-manager/prepare-media-linux.sh') }}
       - name: Start the real app headless on made-up clips
         run: ./clip-manager/tests/linux-smoke.sh
+      - name: Check the packaged files
+        run: |
+          cd clip-manager/release
+          # The AppImage mounts and answers, as the updater checks before swapping it in.
+          ./Clipdeck_*_amd64.AppImage --appimage-version
+          dpkg-deb --info Clipdeck_*_amd64.deb
+          dpkg-deb --contents Clipdeck_*_amd64.deb | grep -E 'usr/bin/clipdeck|media/ffmpeg|media/ffprobe'
+          sha256sum *.AppImage *.deb
+      - name: Start the AppImage itself headless on made-up clips
+        run: APPIMAGE_EXTRACT_AND_RUN=1 ./clip-manager/tests/linux-smoke.sh "$(ls "$PWD"/clip-manager/release/Clipdeck_*_amd64.AppImage)"
+      - name: Install the .deb and start the installed app headless on made-up clips
+        run: |
+          sudo apt-get install -y ./clip-manager/release/Clipdeck_*_amd64.deb
+          ./clip-manager/tests/linux-smoke.sh /usr/bin/clipdeck
       - uses: actions/upload-artifact@v4
         with:
           name: Clipdeck-Linux
@@ -138,7 +152,8 @@ jobs:
   # A version number that has no release yet publishes this build as the one apps update to.
   # Installed Windows apps look for the installer by its exact name, so it never changes.
   release:
-    needs: [windows, macos]
+    # Linux is required like the Mac: a version is published only when all three pass.
+    needs: [windows, macos, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -153,6 +168,10 @@ jobs:
           pattern: Clipdeck-Mac-*
           path: out
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: Clipdeck-Linux
+          path: out
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -165,6 +184,7 @@ jobs:
           gh release create "v$version" out/Clipdeck_"$version"_x64-setup.exe \
             out/Clipdeck_"$version"_aarch64.dmg out/Clipdeck_"$version"_aarch64.app.tar.gz \
             out/Clipdeck_"$version"_x64.dmg out/Clipdeck_"$version"_x64.app.tar.gz \
+            out/Clipdeck_"$version"_amd64.AppImage out/Clipdeck_"$version"_amd64.deb \
             --target "$GITHUB_SHA" \
             --title "Clipdeck $version" \
             --notes-file clip-manager/RELEASE-NOTES.md

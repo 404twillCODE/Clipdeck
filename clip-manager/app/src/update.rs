@@ -236,6 +236,9 @@ pub async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
 async fn update(app: &tauri::AppHandle) -> Result<(), String> {
     let (installer, version) =
         tauri::async_runtime::spawn_blocking(|| -> Result<(PathBuf, String)> {
+            // A copy that cannot update itself says so before a 200 MB download.
+            #[cfg(target_os = "linux")]
+            linux::can_update()?;
             let release = latest()?.context("There is no release to install")?;
             ensure!(newer(&release.version, CURRENT), "Already up to date");
             Ok((download(&release)?, release.version))

@@ -141,11 +141,31 @@ pub fn videos() -> Result<PathBuf> {
     Ok(PathBuf::from(home).join("Videos"))
 }
 
-/// The AppImage that is running. Inside one, `current_exe` points into a temporary mount that
-/// goes away on exit, so the file itself is named by the environment.
+/// The AppImage file, only when this program really is running from inside one. Programs
+/// started from an AppImage (a terminal, an editor) inherit `APPIMAGE`, so it counts only
+/// when this program's own file is inside `APPDIR`, which the AppImage runtime sets.
+fn appimage_from(
+    appimage: Option<std::ffi::OsString>,
+    appdir: Option<std::ffi::OsString>,
+    exe: &Path,
+) -> Option<PathBuf> {
+    let (appimage, appdir) = (appimage?, appdir?);
+    exe.starts_with(appdir).then(|| PathBuf::from(appimage))
+}
+
+fn running_appimage() -> Option<PathBuf> {
+    appimage_from(
+        std::env::var_os("APPIMAGE"),
+        std::env::var_os("APPDIR"),
+        &std::env::current_exe().ok()?,
+    )
+}
+
+/// The file that is running. Inside an AppImage, `current_exe` points into a temporary mount
+/// that goes away on exit, so the AppImage file itself is named.
 pub fn running_file() -> Result<PathBuf> {
-    match std::env::var_os("APPIMAGE") {
-        Some(path) => Ok(PathBuf::from(path)),
+    match running_appimage() {
+        Some(path) => Ok(path),
         None => Ok(std::env::current_exe()?),
     }
 }
@@ -172,7 +192,8 @@ fn quoted(text: &str) -> String {
         out.push(c);
     }
     out.push('"');
-    out
+    // A desktop entry is itself a string file: its backslashes are doubled once more.
+    out.replace('\\', "\\\\")
 }
 
 /// What runs at login: the app, told it started by itself.
@@ -201,15 +222,19 @@ pub fn starts_at_login(name: &str) -> bool {
     autostart_file(name).is_ok_and(|file| file.is_file())
 }
 
-/// Swaps the running AppImage for the new one that was downloaded and checked, then opens it.
-/// A copy installed from the `.deb` package belongs to the package manager and cannot replace
-/// itself, so it is told where to get the new one.
-pub fn replace_app(download: &Path, version: &str) -> Result<()> {
+/// The AppImage that can be replaced, or why this copy cannot update itself. A copy installed
+/// from the `.deb` package belongs to the package manager. Asked before anything is downloaded.
+pub fn can_update() -> Result<PathBuf> {
+    running_appimage().context(
+        "This copy of Clipdeck was installed from a package and cannot update itself. Download the new version from the Clipdeck releases page",
+    )
+}
+
+/// Puts the downloaded file in `current`'s place once it has shown it runs. The old file stays
+/// mounted for this run, so it can be replaced while open. A file that does not run changes
+/// nothing.
+fn swap_appimage(download: &Path, current: &Path, version: &str) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    let current = std::env::var_os("APPIMAGE").map(PathBuf::from).context(
-        "This copy of Clipdeck was installed from a package and cannot update itself. \
-         Download the new version from the Clipdeck releases page",
-    )?;
     let folder = current.parent().context("Missing folder")?;
     // Next to the old file, so the swap is one rename on the same drive.
     let staged = tempfile::Builder::new()
@@ -223,17 +248,41 @@ pub fn replace_app(download: &Path, version: &str) -> Result<()> {
         .into_temp_path();
     fs::copy(download, &staged)?;
     fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))?;
-    ensure!(
-        Command::new(staged.as_os_str())
+    // Right after being written, the file can briefly be held open by a program another thread
+    // started, which makes starting it fail with "text file busy".
+    let mut works = false;
+    for _ in 0..10 {
+        match Command::new(staged.as_os_str())
             .arg("--appimage-version")
+            // Not meant for a check that must not open the app.
+            .env_remove("APPIMAGE_EXTRACT_AND_RUN")
+            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
-            .is_ok_and(|s| s.success()),
+        {
+            Err(e) if e.raw_os_error() == Some(26) => {
+                std::thread::sleep(std::time::Duration::from_millis(200))
+            }
+            other => {
+                works = other.is_ok_and(|s| s.success());
+                break;
+            }
+        }
+    }
+    ensure!(
+        works,
         "The download is not a working Clipdeck {version}, so it was not installed"
     );
-    // The old file stays mounted for this run, so it can be replaced while it is open.
-    staged.persist(&current).map_err(|e| e.error)?;
+    staged.persist(current).map_err(|e| e.error)?;
+    Ok(())
+}
+
+/// Swaps the running AppImage for the new one that was downloaded and checked, then opens it
+/// once this one has quit.
+pub fn replace_app(download: &Path, version: &str) -> Result<()> {
+    let current = can_update()?;
+    swap_appimage(download, &current, version)?;
     Command::new("/bin/sh")
         .arg("-c")
         .arg(r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec "$2""#)
@@ -272,6 +321,7 @@ mod tests {
     fn the_login_entry_opens_the_app_quietly() {
         let item = login_item("Clipdeck", Path::new("/opt/My Apps/Clipdeck.AppImage"));
         assert!(item.contains("Exec=\"/opt/My Apps/Clipdeck.AppImage\" --autostart"));
+        assert_eq!(quoted("a$b"), r#""a\\$b""#);
         assert!(item.starts_with("[Desktop Entry]"));
     }
 
@@ -291,8 +341,57 @@ mod tests {
     #[test]
     fn a_package_install_cannot_replace_itself() {
         if std::env::var_os("APPIMAGE").is_none() {
+            let error = can_update().unwrap_err();
+            assert!(error.to_string().contains("installed from a package"));
             let error = replace_app(Path::new("/nonexistent"), "9.9.9").unwrap_err();
             assert!(error.to_string().contains("installed from a package"));
         }
+    }
+
+    #[test]
+    fn only_this_programs_own_appimage_counts() {
+        let some = |t: &str| Some(std::ffi::OsString::from(t));
+        let exe = Path::new("/tmp/.mount_Clip/usr/bin/clipdeck");
+        assert_eq!(
+            appimage_from(some("/a/Clipdeck.AppImage"), some("/tmp/.mount_Clip"), exe),
+            Some(PathBuf::from("/a/Clipdeck.AppImage"))
+        );
+        // Inherited from another AppImage's child process, or a .deb install.
+        assert_eq!(
+            appimage_from(
+                some("/a/Cursor.AppImage"),
+                some("/tmp/.mount_Cur"),
+                Path::new("/usr/bin/clipdeck")
+            ),
+            None
+        );
+        assert_eq!(appimage_from(some("/a/x.AppImage"), None, exe), None);
+    }
+
+    #[test]
+    fn an_update_replaces_only_a_file_that_runs() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let current = folder.path().join("Clipdeck.AppImage");
+        fs::write(&current, "old")?;
+        // A download that does not run changes nothing.
+        let broken = folder.path().join("broken");
+        fs::write(&broken, "#!/bin/sh\nexit 1\n")?;
+        assert!(swap_appimage(&broken, &current, "9.9.9").is_err());
+        assert_eq!(fs::read_to_string(&current)?, "old");
+        // One that does run takes the old file's place, and leaves nothing behind.
+        let good = folder.path().join("good");
+        fs::write(&good, "#!/bin/sh\nexit 0\n")?;
+        swap_appimage(&good, &current, "9.9.9")?;
+        assert!(fs::read_to_string(&current)?.contains("exit 0"));
+        let left: Vec<_> = fs::read_dir(folder.path())?
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".clipdeck-update-")
+            })
+            .collect();
+        assert!(left.is_empty());
+        Ok(())
     }
 }

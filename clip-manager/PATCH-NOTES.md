@@ -3,6 +3,17 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 1.1.0 (2026-12-02)
+
+**Clipdeck now runs on Linux.** It is the same app, with the same screens and features, as an
+AppImage (it updates itself, like Windows and Mac) or a .deb for Ubuntu and Debian. A Linux
+computer can keep your clips for Windows PCs and Macs to watch; watching from Linux is there too
+but has had the least testing. What is different there: the game name is read from the program in front on X11 (on Wayland only
+for games running through XWayland), the replay key Alt+Shift+F10 needs X11, and a .deb has to be
+updated by downloading the new one.
+
+- Windows and Mac behave exactly as before, and older versions keep working with this one.
+
 ## 1.0.5 (2026-12-02)
 
 **Full screen is just the video.** The video now fills the whole screen, and the bar at the
