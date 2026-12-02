@@ -84,6 +84,12 @@ pub struct Entry {
 pub struct Id {
     pub id: i64,
 }
+/// Asks for something the player can play, converting first where it has to.
+#[derive(Serialize)]
+pub struct Play {
+    pub id: i64,
+    pub prepare: bool,
+}
 #[derive(Serialize)]
 pub struct Change {
     pub id: i64,

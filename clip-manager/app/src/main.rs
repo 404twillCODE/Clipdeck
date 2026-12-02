@@ -16,6 +16,7 @@ mod notes;
 mod obs;
 mod peer;
 mod picks;
+mod playable;
 mod preferences;
 mod remote;
 mod retention;

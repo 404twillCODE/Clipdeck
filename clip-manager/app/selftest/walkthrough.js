@@ -403,10 +403,10 @@
       await T("index_library"); await click("refresh");
       await until(() => $$(".tile .open").some(b => b.title === "Obs shaped.mkv"), "MKV listed");
       $$(".tile .open").find(b => b.title === "Obs shaped.mkv").click();
-      try { await until(() => player()?.duration > 59, "MKV plays", windows ? 30000 : 15000); }
+      try { await until(() => player()?.duration > 59, "MKV plays", info.os === "linux" ? 15000 : 30000); }
       catch (e) {
-        if (windows) throw e;
-        // Safari's engine (the Mac's web view) cannot play Matroska, which is what OBS writes.
+        // Windows plays it itself and the Mac gets an MP4 copy; Linux depends on what is installed.
+        if (info.os !== "linux") throw e;
         await log("WARN MKV does not play in this web view (" + e.message + "): trim and delete of it were not checked");
         $(test("close-inspector"))?.click();
         return;

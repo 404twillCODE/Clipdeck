@@ -3,6 +3,13 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 1.2.4 (2026-12-02)
+
+**MKV clips play on Mac.** The Mac's web view cannot play MKV, which is what OBS records by
+default. When you open one, Clipdeck now makes an MP4 copy with the same picture for the player.
+Your clip is not changed. Long recordings take a moment the first time, only the last few copies
+are kept, and clips on another computer are not covered yet. Windows and Linux work as before.
+
 ## 1.2.3 (2026-12-02)
 
 **Nothing changes in how Clipdeck looks or works.** Behind the scenes, the app can now click

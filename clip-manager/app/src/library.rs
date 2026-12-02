@@ -84,15 +84,42 @@ pub fn browse(state: State<Session>, query: String, view: String) -> Result<Vec<
         Ok(rows)
     })().map_err(|e|e.to_string())
 }
+/// `prepare` is set by the player itself. Pointing at a tile never starts a conversion.
 #[tauri::command]
-pub fn playback(state: State<Session>, app: AppHandle, id: i64) -> Result<String, String> {
-    (|| -> Result<_> {
-        let p = selected(&state, id)?;
-        let p = display_path(&p);
-        app.asset_protocol_scope().allow_file(&p)?;
-        Ok(p)
-    })()
-    .map_err(|e| e.to_string())
+pub async fn playback(
+    state: State<'_, Session>,
+    app: AppHandle,
+    id: i64,
+    prepare: Option<bool>,
+) -> Result<String, String> {
+    let mut p = selected(&state, id).map_err(|e| e.to_string())?;
+    if playable::needed(&p) {
+        let media = app
+            .path()
+            .resource_dir()
+            .map_err(|e| e.to_string())?
+            .join("media");
+        let cache = app
+            .path()
+            .app_cache_dir()
+            .map_err(|e| e.to_string())?
+            .join("playable");
+        let clip = p.clone();
+        let make = prepare == Some(true);
+        // When a copy cannot be made the player gets the clip itself, as before.
+        if let Ok(Ok(Some(copy))) = tauri::async_runtime::spawn_blocking(move || {
+            playable::copy_of(&media, &cache, &clip, make)
+        })
+        .await
+        {
+            p = copy;
+        }
+    }
+    let p = display_path(&p);
+    app.asset_protocol_scope()
+        .allow_file(&p)
+        .map_err(|e| e.to_string())?;
+    Ok(p)
 }
 #[tauri::command]
 pub fn favorite(state: State<Session>, id: i64) -> Result<(), String> {

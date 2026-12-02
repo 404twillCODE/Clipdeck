@@ -1,6 +1,6 @@
 //! Go through newly sorted videos one at a time. Nothing is deleted until confirmed.
 use super::*;
-use crate::gallery::{file_url, Entry, Id};
+use crate::gallery::{file_url, Entry, Id, Play};
 use crate::icons::Icon;
 use crate::state::State;
 use crate::util::{day_label, duration, file_name, request, stem, tidy};
@@ -72,7 +72,7 @@ pub fn Review(state: State) -> impl IntoView {
         favorite.set(entry.favorite);
         let id = entry.id;
         spawn_local(async move {
-            if let Ok(v) = request("playback", Id { id }).await {
+            if let Ok(v) = request("playback", Play { id, prepare: true }).await {
                 let same = current.try_get_untracked().flatten().map(|c| c.id) == Some(id);
                 if same {
                     url.try_set(file_url(&v.as_string().unwrap_or_default()));

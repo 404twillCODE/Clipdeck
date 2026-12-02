@@ -1,6 +1,6 @@
 //! The selected clip, filling the window: watching, trimming and details.
 use super::*;
-use crate::gallery::{file_url, Change, Entry, Id, Poster};
+use crate::gallery::{file_url, Change, Entry, Id, Play, Poster};
 use crate::icons::Icon;
 use crate::util::{clock, day_label, duration, request, stem, tidy};
 use serde::{Deserialize, Serialize};
@@ -288,7 +288,15 @@ pub fn Inspector(
         previewing.set(false);
         speed.set("1".into());
         spawn_local(async move {
-            match request("playback", Id { id: chosen }).await {
+            match request(
+                "playback",
+                Play {
+                    id: chosen,
+                    prepare: true,
+                },
+            )
+            .await
+            {
                 Ok(v) if still_open(chosen) => {
                     url.set(file_url(&v.as_string().unwrap_or_default()))
                 }

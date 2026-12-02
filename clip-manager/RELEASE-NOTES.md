@@ -3,6 +3,9 @@
 `Clipdeck_..._aarch64.dmg` for a Mac with Apple silicon (`Clipdeck_..._x64.dmg` for an Intel Mac),
 or `Clipdeck_..._amd64.AppImage` for Linux (`Clipdeck_..._amd64.deb` for Ubuntu and Debian).
 
+**MKV clips play on Mac** (1.2.4). Opening one makes a temporary MP4 copy for the player; your clip is
+not changed.
+
 **Checked the same way on every system** (1.2.3): the app can now click through its own screens on
 made-up clips, so Windows, Mac and Linux builds are all tested before release. Nothing changes for you.
 
