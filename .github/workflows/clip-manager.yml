@@ -107,7 +107,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/clip-tools"
           tar -xzf "$archive" -C "$RUNNER_TEMP/clip-tools"
           echo "$RUNNER_TEMP/clip-tools" >> "$GITHUB_PATH"
-      - uses: actions/cache@v4
+      # Saved even when a later step fails, so a mistake in the Rust code does not cost another
+      # FFmpeg build.
+      - uses: actions/cache/restore@v4
+        id: media-cache
         with:
           path: ${{ runner.temp }}/clipdeck-media
           key: clipdeck-media-linux-${{ hashFiles('clip-manager/prepare-media-linux.sh') }}
@@ -117,6 +120,11 @@ jobs:
           TAURI: tauri
           CLIPDECK_MEDIA_CACHE: ${{ runner.temp }}/clipdeck-media
         run: ./clip-manager/build-linux.sh
+      - uses: actions/cache/save@v4
+        if: always() && steps.media-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/clipdeck-media
+          key: clipdeck-media-linux-${{ hashFiles('clip-manager/prepare-media-linux.sh') }}
       - name: Start the real app headless on made-up clips
         run: ./clip-manager/tests/linux-smoke.sh
       - uses: actions/upload-artifact@v4

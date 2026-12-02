@@ -69,7 +69,11 @@ pub fn copy_files(paths: &[&Path]) -> Result<()> {
             .take()
             .context("No clipboard input")?
             .write_all(text.as_bytes())?;
-        // Both programs stay running to serve the clipboard, so they are left to it.
+        // Both programs stay running to serve the clipboard until something else is copied,
+        // so one thread waits for each to finish and the program never keeps a dead one.
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
         return Ok(());
     }
     anyhow::bail!(

@@ -1,6 +1,6 @@
-# Clipdeck for Windows and Mac
+# Clipdeck for Windows, Mac and Linux
 
-Download the installer from the [latest release](https://github.com/404twillCODE/Clipdeck/releases/latest) and run it on every computer. On a Mac, download `Clipdeck_..._aarch64.dmg` (Apple Silicon) or `Clipdeck_..._x64.dmg` (Intel) and drag Clipdeck into Applications; [MAC.md](../MAC.md) explains the one-time security prompt and what differs on a Mac. Windows PCs and Macs work with each other in both directions. It is one app everywhere: at first launch choose **It keeps the clips** (the computer your recordings are saved on) or **It watches the clips**. The installer is unsigned.
+Download the installer from the [latest release](https://github.com/404twillCODE/Clipdeck/releases/latest) and run it on every computer. On a Mac, download `Clipdeck_..._aarch64.dmg` (Apple Silicon) or `Clipdeck_..._x64.dmg` (Intel) and drag Clipdeck into Applications; [MAC.md](../MAC.md) explains the one-time security prompt and what differs on a Mac. On Linux, download `Clipdeck_..._amd64.AppImage` (it updates itself) or the `.deb`; [LINUX.md](../LINUX.md) explains what differs. Windows PCs, Macs and Linux computers work with each other in both directions. It is one app everywhere: at first launch choose **It keeps the clips** (the computer your recordings are saved on) or **It watches the clips**. The installer is unsigned.
 
 Clipdeck replaces SpliceWren, SpliceWren Companion and Clip Manager, keeping their library and pairing. Quit the old app from its tray first.
 
@@ -45,8 +45,8 @@ The build prepares pinned LGPL FFmpeg/ffprobe binaries, checks the asset SHA-256
 
 The installer includes the FFmpeg license, build configuration, and matching FFmpeg source archive alongside the media executables. Precise H.264 export tries NVENC, AMF, QSV, and finally OpenH264. [FFmpeg source build](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-27-12-42) · [FFmpeg licensing](https://ffmpeg.org/legal.html)
 
-On a Mac, `./build-mac.sh` does the same and makes the disk image and update archive; see [MAC.md](../MAC.md).
+On a Mac, `./build-mac.sh` does the same and makes the disk image and update archive; see [MAC.md](../MAC.md). On Linux, `./build-linux.sh` makes the AppImage and the .deb; see [LINUX.md](../LINUX.md).
 
 ## Releasing
 
-Bump the version in `app/Cargo.toml` and `app/tauri.conf.json`, update `RELEASE-NOTES.md`, and push `main`. The [workflow](../.github/workflows/clip-manager.yml) builds the Windows installer and the Apple Silicon and Intel Mac apps, and publishes a release for any version that does not have one yet. The Windows installer keeps its exact name, `Clipdeck_<version>_x64-setup.exe`, because installed apps look for it. The app updates only from this repository's releases and checks the download against the SHA-256 GitHub publishes. Installers are not code-signed.
+Bump the version in `app/Cargo.toml` and `app/tauri.conf.json`, update `RELEASE-NOTES.md`, and push `main`. The [workflow](../.github/workflows/clip-manager.yml) builds the Windows installer, the Apple Silicon and Intel Mac apps and the Linux AppImage and .deb, and publishes a release for any version that does not have one yet. The Windows installer keeps its exact name, `Clipdeck_<version>_x64-setup.exe`, because installed apps look for it. The app updates only from this repository's releases and checks the download against the SHA-256 GitHub publishes. Installers are not code-signed.
