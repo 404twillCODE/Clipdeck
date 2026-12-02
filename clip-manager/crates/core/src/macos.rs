@@ -104,8 +104,15 @@ fn other_programs(path: &Path) -> io::Result<Vec<String>> {
         .into_iter()
         .filter(|p| *p > 0 && *p != me)
         .map(name_of)
-        .filter(|name| !SYSTEM_READERS.contains(&name.as_str()))
+        .filter(|name| !is_system_reader(name))
         .collect())
+}
+
+/// macOS may shorten a long program name, so a name that is the start of a helper's counts.
+fn is_system_reader(name: &str) -> bool {
+    SYSTEM_READERS
+        .iter()
+        .any(|helper| *helper == name || (name.len() >= 15 && helper.starts_with(name)))
 }
 
 /// How many times this program itself has the file open, apart from `except`.
@@ -205,8 +212,22 @@ pub fn delete_opened(file: &File, path: &Path) -> Result<()> {
 /// Renames without ever replacing a file already at `to`, and refuses a file another
 /// program has open, as Windows does.
 pub fn rename_without_replace(from: &Path, to: &Path) -> io::Result<()> {
-    if in_use(from)? {
-        return Err(busy(&[]));
+    // A helper that peeks at a new file lets go within moments, so wait a little first.
+    let mut tries = 0;
+    loop {
+        let mut by = other_programs(from)?;
+        if by.is_empty() && File::open(from).and_then(|f| own_handles(&f, Some(f.as_raw_fd())))? > 0
+        {
+            by.push("Clipdeck".to_owned());
+        }
+        if by.is_empty() {
+            break;
+        }
+        tries += 1;
+        if tries >= 20 {
+            return Err(busy(&by));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
     }
     let (from, to) = (c_path(from)?, c_path(to)?);
     // SAFETY: both paths are null-terminated.
