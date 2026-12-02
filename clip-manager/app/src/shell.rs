@@ -6,7 +6,8 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 /// Never carried across to the library computer.
-pub const LOCAL: [&str; 15] = [
+pub const LOCAL: [&str; 16] = [
+    "media_base",
     "app_mode",
     "choose_role",
     "computers",

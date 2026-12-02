@@ -10,6 +10,7 @@ mod library;
 mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
+mod media_server;
 mod names;
 mod notes;
 mod obs;
@@ -218,6 +219,7 @@ fn main() {
             library::browse,
             library::overview,
             library::playback,
+            media_server::media_base,
             library::frame_interval,
             library::favorite,
             library::index_library,

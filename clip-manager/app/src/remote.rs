@@ -33,8 +33,24 @@ static POOL: Mutex<Vec<(clip_peer::Channel, Instant)>> = Mutex::new(Vec::new());
 /// http://<scheme>.localhost; macOS's web view uses the scheme itself.
 #[cfg(windows)]
 const MEDIA: &str = "http://clipdeck.localhost/";
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 const MEDIA: &str = "clipdeck://localhost/";
+
+/// Where the web view finds this app's clips. Linux's web view cannot stream from an
+/// app-defined scheme, so it gets a loopback web server instead (see media_server.rs).
+fn media_root(app: &AppHandle) -> String {
+    #[cfg(target_os = "linux")]
+    {
+        crate::media_server::base(app)
+            .map(|base| format!("{base}/"))
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        MEDIA.to_owned()
+    }
+}
 
 pub fn active() -> bool {
     ACTIVE.load(Ordering::Relaxed)
@@ -530,7 +546,8 @@ fn health(app: &AppHandle) -> Value {
 
 fn run(app: &AppHandle, command: &str, args: Value) -> Result<Value, String> {
     let id = args["id"].as_i64().unwrap_or_default();
-    let url = |group: &str, number: i64, ext: &str| format!("{MEDIA}{group}/{number}.{ext}");
+    let root = media_root(app);
+    let url = |group: &str, number: i64, ext: &str| format!("{root}{group}/{number}.{ext}");
     match command {
         "preferences" => Ok(preferences::current(
             &app.state::<Session>().data,

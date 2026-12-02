@@ -15,6 +15,27 @@ extern "C" {
     fn convert_file_src(path: &str) -> String;
 }
 
+thread_local! {
+    /// Where Linux's web view finds files on this PC; empty elsewhere.
+    static MEDIA_BASE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+/// Asks once, at start, for the address Linux plays videos from.
+pub fn find_media_base() {
+    if !crate::util::linux() {
+        return;
+    }
+    wasm_bindgen_futures::spawn_local(async {
+        if let Some(base) = crate::util::call("media_base")
+            .await
+            .ok()
+            .and_then(|v| v.as_string())
+            .filter(|b| !b.is_empty())
+        {
+            MEDIA_BASE.with(|slot| *slot.borrow_mut() = Some(base));
+        }
+    });
+}
+
 /// Goes up whenever the library changes.
 static CHANGES: AtomicU32 = AtomicU32::new(0);
 pub fn files_changed() {
@@ -24,8 +45,17 @@ pub fn files_changed() {
 /// A file on this PC, or a video already addressed on another computer. Trimming puts a
 /// different video under the same name, so after any change the cached one is skipped.
 pub fn file_url(path: &str) -> String {
-    let address = if path.starts_with("http://clipdeck.localhost/") {
+    let local = MEDIA_BASE.with(|base| base.borrow().clone());
+    let address = if path.starts_with("http://clipdeck.localhost/")
+        || path.starts_with("http://127.0.0.1:")
+    {
         path.to_owned()
+    } else if let Some(base) = local {
+        // Linux: the web view only streams video from an http address (media_server.rs).
+        let escaped = js_sys::encode_uri_component(path)
+            .as_string()
+            .unwrap_or_default();
+        format!("{base}/file{}", escaped.replace("%2F", "/"))
     } else {
         convert_file_src(path)
     };

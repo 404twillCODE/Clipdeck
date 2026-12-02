@@ -80,6 +80,7 @@ fn Opening() -> impl IntoView {
 
 #[component]
 fn App() -> impl IntoView {
+    gallery::find_media_base();
     let state = State::new();
     let section = RwSignal::new("Clips and folders");
     let screen = state.screen;
