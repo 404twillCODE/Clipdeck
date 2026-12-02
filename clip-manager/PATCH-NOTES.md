@@ -3,6 +3,13 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 1.2.1 (2026-12-02)
+
+**A balanced top bar.** Home and Library on the left, search in the middle, and the connection
+button and settings on the right. Review is no longer a tab: the number of clips you haven't
+looked at is on Home, and "Go through them" is on Home too. Games moved to Home: press "All
+games" next to the game list.
+
 ## 1.2.0 (2026-12-02)
 
 **A cleaner top bar.** Home, Library, Review and Games sit in one bar with a wider search. The

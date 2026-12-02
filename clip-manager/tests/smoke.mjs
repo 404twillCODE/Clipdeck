@@ -295,7 +295,7 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  await until(()=>db.prepare("SELECT count(*) AS n FROM details WHERE game='Practice Track'").get().n===4,"Game renamed everywhere");
  await screenshot("games");
  // The Games page lists each game with its clips; the top bar has no Computers tab any more.
- await click("nav-Games");
+ await click("nav-Home");await click("all-games");
  await until(()=>evaluate("!!document.querySelector('[data-test=\"games-Practice Track\"]')"),"Games page lists the game");
  assert.equal(await evaluate("!document.querySelector('[data-test=\"nav-Computers\"]')"),true,"no Computers tab");
  await screenshot("games-page");

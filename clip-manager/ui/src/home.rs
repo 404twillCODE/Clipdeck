@@ -219,6 +219,13 @@ pub fn Home(state: State) -> impl IntoView {
             </section>
             <div class="games" hidden=move || games.with(Vec::is_empty)>
                 <h3>"Games"</h3>
+                <button
+                    class="quiet"
+                    data-test="all-games"
+                    on:click=move |_| state.screen.set("Games")
+                >
+                    "All games"
+                </button>
                 {move || {
                     games
                         .get()

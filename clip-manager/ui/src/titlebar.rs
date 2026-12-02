@@ -6,7 +6,7 @@ use crate::state::State;
 use crate::util::{request, stem};
 use serde_json::json;
 
-const PAGES: [&str; 4] = ["Home", "Library", "Review", "Games"];
+const PAGES: [&str; 2] = ["Home", "Library"];
 
 #[derive(Clone, PartialEq)]
 enum Target {
@@ -230,7 +230,14 @@ fn Search(state: State, section: RwSignal<&'static str>) -> impl IntoView {
 pub fn TitleBar(state: State, section: RwSignal<&'static str>) -> impl IntoView {
     let screen = state.screen;
     let ready = move || !matches!(screen.get(), "Setup" | "Welcome");
-    let current = move |name: &str| (screen.get() == name).to_string();
+    // Going through new clips belongs to Home, and the list of games to the Library.
+    let current = move |name: &str| {
+        let shown = screen.get();
+        (shown == name
+            || (name == "Home" && shown == "Review")
+            || (name == "Library" && shown == "Games"))
+            .to_string()
+    };
     // The number on Review: clips nobody has looked at yet.
     Effect::new(move |_| {
         state.revision.track();
@@ -264,6 +271,7 @@ pub fn TitleBar(state: State, section: RwSignal<&'static str>) -> impl IntoView 
     };
     view! {
         <header class="titlebar" data-tauri-drag-region="">
+            <div class="bar-left" data-tauri-drag-region="">
             <span class="wordmark" data-tauri-drag-region="">
                 <img class="brand" alt="" src="logo.svg" />
                 "Clipdeck"
@@ -278,7 +286,7 @@ pub fn TitleBar(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                                 on:click=move |_| go_to(state, name)
                             >
                                 {name}
-                                {(name == "Review")
+                                {(name == "Home")
                                     .then(|| {
                                         view! {
                                             <span
@@ -294,10 +302,13 @@ pub fn TitleBar(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                         }
                     })}
             </nav>
+            </div>
+            <div class="bar-middle" data-tauri-drag-region="">
             <Show when=ready>
                 <Search state=state section=section />
             </Show>
-            <span class="drag" data-tauri-drag-region=""></span>
+            </div>
+            <div class="bar-right" data-tauri-drag-region="">
             <Show when=move || state.update.with(Option::is_some)>
                 <button
                     class="update-pill"
@@ -339,6 +350,7 @@ pub fn TitleBar(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                     <Icon name="close" />
                 </button>
             </span>
+            </div>
         </header>
     }
 }

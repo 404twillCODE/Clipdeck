@@ -97,7 +97,7 @@ label.check { display: flex; align-items: center; gap: 8px; }
 
 /* Shell */
 .workspace { display: grid; grid-template-rows: 60px minmax(0, 1fr); height: 100vh; }
-.titlebar { position: relative; z-index: 10; display: flex; align-items: center; gap: 14px; padding-left: 18px; background: var(--rail); border-bottom: 1px solid var(--line); user-select: none; }
+.titlebar { position: relative; z-index: 10; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 520px) minmax(0, 1fr); align-items: center; gap: 14px; padding-left: 18px; background: var(--rail); border-bottom: 1px solid var(--line); user-select: none; }
 .wordmark { display: flex; align-items: center; gap: 10px; font: 800 18px "Segoe UI Variable Display", "Segoe UI", sans-serif; }
 .brand { width: 32px; height: 32px; pointer-events: none; }
 .titlebar nav { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--bg); }
@@ -505,3 +505,9 @@ details[open] > summary { margin-bottom: 12px; }
 .group-head { display: grid; gap: 4px; margin-bottom: 4px; }
 .group-head h3 { font-size: 22px; font-weight: 800; }
 .group-head p { margin: 0; }
+
+.bar-left, .bar-right { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.bar-right { justify-content: flex-end; }
+.bar-middle { display: flex; justify-content: center; min-width: 0; }
+.bar-middle .search-box { flex: 1 1 auto; max-width: none; width: 100%; }
+.bar-right .window-buttons { align-self: flex-start; margin-left: 4px; }
