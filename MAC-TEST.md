@@ -3,14 +3,14 @@
 For a Claude session running on the owner's Mac. When the owner says **"test the Mac version of
 Clipdeck"**, do this without asking:
 
-1. `cd` into this repository and run `./clip-manager/tests/mac-test.sh`.
+1. `cd` into this repository and run `bash ./clip-manager/tests/mac-test.sh`.
    It pulls `main`, builds with every check (format, Clippy, all tests), opens the real app on
    made-up clips in a temporary folder, checks it stays running, and saves a screenshot.
-   It never touches the real library or an installed Clipdeck. The first build takes a long
+   It never touches the real library or an installed Clipdeck. It needs the Tauri CLI as `cargo tauri` (see MAC.md); the one "sandbox_extension_issue_file_to_process" line in the app log is harmless. A screenshot is only taken if Screen Recording is allowed; otherwise it says SKIPPED. The first build takes a long
    time (FFmpeg is built from source); later ones use the cache.
 2. Read its summary. Look at the screenshot it names: the window should show Welcome or the
    library, with no error.
-3. Then check by hand what the script cannot (computer use, if available), using the copy the
+3. Then check by hand what the script cannot. This needs computer use, which needs the owner to allow Accessibility and Screen Recording for the Claude app in System Settings > Privacy & Security; if they aren't allowed, say so and stop there:, using the copy the
    script opened or the built `clip-manager/target/*/release/bundle/macos/Clipdeck.app`:
    - choose "keeps the clips" and look through the library, play a clip, rename one;
    - full screen (press F): only the video shows, and the bar at the bottom hides until the mouse moves;
