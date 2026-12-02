@@ -98,7 +98,7 @@ jobs:
       - name: Install Tauri's Linux packages and what builds FFmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config cmake nasm yasm             meson ninja-build libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev             librsvg2-dev libxdo-dev libssl-dev libfuse2 xvfb xauth dbus-x11             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base             gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config cmake nasm yasm libunwind-dev             meson ninja-build libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev             librsvg2-dev libxdo-dev libssl-dev libfuse2 xvfb xauth dbus-x11             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base             gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
       - name: Install pinned Trunk binary
         run: |
           archive="$RUNNER_TEMP/trunk.tar.gz"
