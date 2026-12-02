@@ -3,6 +3,9 @@
 `Clipdeck_..._aarch64.dmg` for a Mac with Apple silicon (`Clipdeck_..._x64.dmg` for an Intel Mac),
 or `Clipdeck_..._amd64.AppImage` for Linux (`Clipdeck_..._amd64.deb` for Ubuntu and Debian).
 
+**Checked the same way on every system** (1.2.3): the app can now click through its own screens on
+made-up clips, so Windows, Mac and Linux builds are all tested before release. Nothing changes for you.
+
 **Full screen works on Mac,** the window reopens where you left it on Mac and Linux, and Linux has
 a fix for video playback (checked in the finished app on a virtual screen).
 

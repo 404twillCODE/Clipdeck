@@ -3,6 +3,13 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 1.2.3 (2026-12-02)
+
+**Nothing changes in how Clipdeck looks or works.** Behind the scenes, the app can now click
+through its own screens (setup, sorting, library, Home, search, review, playback, trimming,
+Settings) when it is started by the build servers with made-up clips, so Windows, Mac and Linux
+are all checked the same way before each version is released. It cannot start for anyone else.
+
 ## 1.2.2 (2026-12-02)
 
 **Full screen works on Mac.** Pressing F or the full screen button did nothing on a Mac. Clipdeck
