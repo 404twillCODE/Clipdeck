@@ -448,6 +448,17 @@
       assert(crashes.length === 0, "The interface threw: " + crashes.join(" | "));
     });
 
+    // Last, so the extra clip does not change any count above.
+    await step("a new clip is sorted within seconds", async () => {
+      await click("preview"); await until(() => !$(test("apply")).disabled, "Ready to resume");
+      await click("apply"); await delay(2000);
+      const fresh = at(source, "Quick replay.mp4");
+      await T("selftest_ffmpeg", { args: ["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30", "-t", "2", "-c:v", "libopenh264", fresh] });
+      const closed = performance.now();
+      await until(async () => !(await fs(fresh)).exists, "New clip moved", 20000);
+      await log("INFO new clip sorted " + Math.round(performance.now() - closed) + " ms after it was finished");
+    });
+
     if (noted.length) await log("INFO ignored page errors: " + [...new Set(noted)].join(" | ").slice(0, 400));
     await log("RESULT PASS in " + Math.round((Date.now() - started) / 1000) + "s");
     await T("selftest_done", { ok: true });

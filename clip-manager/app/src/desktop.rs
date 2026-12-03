@@ -408,11 +408,16 @@ pub fn library_changed(app: &AppHandle) {
         let _ = window.eval("window.dispatchEvent(new Event('librarychange'))");
     }
 }
-pub fn sorted(app: &AppHandle, p: &Path) {
-    notify_state(app);
+/// Tells the window that the library has changed.
+pub fn refresh_library(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.eval("window.dispatchEvent(new Event('librarychange'))");
     }
+}
+
+pub fn sorted(app: &AppHandle, p: &Path) {
+    notify_state(app);
+    refresh_library(app);
     if !preferences::enabled(&app.state::<Session>().data, "notify") {
         return;
     }

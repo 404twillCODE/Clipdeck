@@ -3,6 +3,11 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 1.2.7 (2026-12-03)
+
+**New clips show up sooner.** On Windows a small clip is sorted in about a second instead of
+three, and a clip no longer waits behind a longer recording. Mac and Linux save a little too.
+
 ## 1.2.6 (2026-12-03)
 
 **What's new is easier to read.** One update at a time, with Newer and Older buttons.

@@ -5,6 +5,24 @@ use serde_json::{json, Value};
 
 use crate::names;
 use std::time::Instant;
+
+/// How long a video must stay unchanged before it is taken. Windows also refuses to open a
+/// file that is still being written, so the wait can be short there. Mac and Linux cannot
+/// tell, and keep the longer one.
+const QUIET: Duration = Duration::from_millis(if cfg!(windows) { 700 } else { 2000 });
+
+/// When to look again at a video that is not ready: as its quiet time ends, then often for
+/// a moment while something still holds it, then now and then for a long recording.
+fn again(unchanged: Duration) -> Duration {
+    if unchanged < QUIET {
+        QUIET - unchanged + Duration::from_millis(20)
+    } else if unchanged < Duration::from_secs(15) {
+        Duration::from_millis(250)
+    } else {
+        Duration::from_secs(3)
+    }
+}
+
 struct Route {
     dir: PathBuf,
     name: String,
@@ -314,8 +332,11 @@ fn monitor(
     let mut seen = HashMap::new();
     let mut processed = HashMap::new();
     loop {
-        let mut pending = false;
-        for p in profile.files()? {
+        let mut pending: Option<Duration> = None;
+        // Smallest first: a clip to show someone does not wait behind a long recording.
+        let mut files = profile.files()?;
+        files.sort_by_cached_key(|p| p.metadata().map_or(u64::MAX, |m| m.len()));
+        for p in files {
             if matches!(rx.try_recv(), Ok(Event::Stop)) {
                 return Ok(());
             }
@@ -328,9 +349,10 @@ fn monitor(
             if observation.0 != sig {
                 *observation = (sig, Instant::now());
             }
-            if observation.1.elapsed() < Duration::from_secs(2) || clip_core::exclusive(&p).is_err()
-            {
-                pending = true;
+            let unchanged = observation.1.elapsed();
+            if unchanged < QUIET || clip_core::exclusive(&p).is_err() {
+                let wait = again(unchanged);
+                pending = Some(pending.map_or(wait, |p| p.min(wait)));
                 continue;
             }
             let result = (|| -> Result<()> {
@@ -390,6 +412,8 @@ fn monitor(
                     super::art::remember(data, &game);
                 }
                 db.execute("INSERT OR IGNORE INTO details(clip,day,game,duration) SELECT id,?,?,? FROM clips WHERE path=?",rusqlite::params![date,game,seconds,dest.to_str()])?;
+                // The library shows it now, before any extra conversion.
+                desktop::refresh_library(app);
                 if profile
                     .options
                     .extra
@@ -442,7 +466,7 @@ fn monitor(
                 }
             }
         }
-        match rx.recv_timeout(Duration::from_secs(if pending { 3 } else { 300 })) {
+        match rx.recv_timeout(pending.unwrap_or(Duration::from_secs(300))) {
             Ok(Event::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
             _ => {}
         }
@@ -470,6 +494,13 @@ mod tests {
         assert_eq!(at(&options), base.join("GTA 6"));
     }
     use super::*;
+
+    #[test]
+    fn a_waiting_video_is_looked_at_again_soon() {
+        assert!(again(Duration::ZERO) >= QUIET);
+        assert_eq!(again(QUIET), Duration::from_millis(250));
+        assert_eq!(again(Duration::from_secs(60)), Duration::from_secs(3));
+    }
 
     #[test]
     fn suggestions_reuse_existing_folders() {
