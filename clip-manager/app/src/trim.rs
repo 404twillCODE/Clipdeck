@@ -174,7 +174,7 @@ fn replace(job: &Job, start: f64, end: f64, seen: f64) -> Result<String> {
     );
     ensure!(
         !job.vault.as_ref().is_some_and(|v| path.starts_with(v)),
-        "Vault copies are kept whole. Trim the clip in the library instead."
+        "Clips in the Vault are kept whole. Trim a clip before moving it there."
     );
     recover(data)?;
     let before = describe(&job.probe, path)?;

@@ -7,7 +7,7 @@ const ACTIONS: [(&str, &str, &str, &str); 5] = [
     (
         "undo",
         "Undo the last change",
-        "Reverses the latest rename, move or Vault copy. Deleting cannot be undone.",
+        "Reverses the latest rename, move or Vault move. Deleting cannot be undone.",
         "Undo",
     ),
     (

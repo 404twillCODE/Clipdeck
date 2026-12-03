@@ -117,23 +117,16 @@ pub fn Review(state: State) -> impl IntoView {
         let Some(entry) = current.get_untracked() else {
             return;
         };
-        // A large copy takes a while: no other choice until it is done.
-        leaving.set("wait");
-        state.toast.set("Copying to the Vault...".into());
+        // On to the next clip at once; the move finishes on its own.
+        advance("vault");
         spawn_local(async move {
-            // Only move on once the copy exists.
+            let name = stem(&entry.path);
             match change(entry.id, "vault", "").await {
                 Ok(()) => {
                     let _ = change(entry.id, "tag", "reviewed").await;
-                    state.toast.set("Copied to the Vault.".into());
-                    if leaving.try_get_untracked().is_some() {
-                        advance("vault");
-                    }
+                    state.toast.set(format!("{name} moved to Vault"));
                 }
-                Err(e) => {
-                    state.toast.set(tidy(&e));
-                    leaving.try_set("");
-                }
+                Err(e) => state.toast.set(format!("{name} not moved. {}", tidy(&e))),
             }
         });
     };
@@ -474,7 +467,7 @@ pub fn Review(state: State) -> impl IntoView {
                     </button>
                     <button
                         class="big safe"
-                        class:chosen=move || matches!(leaving.get(), "vault" | "wait")
+                        class:chosen=move || leaving.get() == "vault"
                         data-test="review-vault"
                         on:click=move |_| vault()
                     >

@@ -609,7 +609,7 @@ pub fn Gallery(state: State) -> impl IntoView {
                 "Favorites" => ("No favorites yet", "Star a clip and it will show up here."),
                 "Vault" => (
                     "The Vault is empty",
-                    "Copy a clip to the Vault to keep it safe.",
+                    "Move a clip to the Vault to keep it safe.",
                 ),
                 _ if filter.get() != "All" => (
                     "Nothing here yet",

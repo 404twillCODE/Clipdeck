@@ -436,9 +436,21 @@ pub fn Inspector(
             action: action.into(),
             value,
         };
+        let name =
+            current.with_untracked(|c| c.as_ref().map(|e| stem(&e.path)).unwrap_or_default());
         // Release the file before it is moved.
         if action == "delete" {
             current.set(None);
+        }
+        if action == "vault" {
+            // On to the next clip, or back to the list after the last one.
+            let list = queue.get_untracked();
+            let next = list
+                .iter()
+                .position(|e| e.id == change.id)
+                .and_then(|at| list.get(at + 1).cloned());
+            mode.set("Player");
+            current.set(next);
         }
         if matches!(action, "clipboard" | "reveal" | "download") && remote.get_untracked() {
             status.set("Getting the video from the other computer...".into());
@@ -453,13 +465,16 @@ pub fn Inspector(
                         "tag" => "Tag added.".into(),
                         "game" => "Game set.".into(),
                         "marker" => "Marker added.".into(),
-                        "vault" => "Copied to the Vault.".into(),
+                        "vault" => format!("{name} moved to Vault"),
                         "clipboard" => "File copied.".into(),
                         "reveal" => String::new(),
                         "download" => tidy(&v.as_string().unwrap_or_default()),
                         _ => tidy(&v.as_string().unwrap_or_default()),
                     });
                     refresh.run(());
+                }
+                Err(e) if action == "vault" => {
+                    status.set(format!("{name} not moved. {}", tidy(&e)))
                 }
                 Err(e) => status.set(tidy(&e)),
             }

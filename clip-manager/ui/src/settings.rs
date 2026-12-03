@@ -318,7 +318,7 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                     </div>
                     <div class="panel" hidden=on("Clips and folders")>
                         <h3>"Vault"</h3>
-                        <p class="muted">"The Vault keeps a second copy of the clips you choose."</p>
+                        <p class="muted">"Clips you send to the Vault are moved there."</p>
                         <Vault state=state />
                     </div>
                     <div class="panel" hidden=on("Recording and OBS")>

@@ -3,6 +3,18 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 1.3.0 (2026-12-03)
+
+**Vault now moves the clip** instead of copying it, so it no longer takes up space twice. Undo
+brings it back. Clips you vaulted before still have both files until you press Vault on them again.
+Clips in the Vault are kept whole and cannot be trimmed there.
+
+**Vault takes you to the next clip** at once, and says which clip it moved.
+
+**Notifications fade after a few seconds.**
+
+**The pictures in Trim can no longer be selected or dragged by accident.**
+
 ## 1.2.8 (2026-12-03)
 
 **A proper right-click menu on clips.** Play, Trim, Favorite, Copy file, Show in folder, Rename

@@ -46,7 +46,7 @@ fn Toast(state: State) -> impl IntoView {
                         state.toast.set(String::new());
                     }
                 },
-                std::time::Duration::from_secs(6),
+                std::time::Duration::from_secs(4),
             );
         }
     });

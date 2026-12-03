@@ -44,39 +44,98 @@ fn rename_when_free(a: &Path, b: &Path) -> Result<()> {
     }
     rename_without_replace(a, b).context("The video is in use. Try again.")
 }
-fn vault(source: &Path, dir: &Path) -> Result<PathBuf> {
-    let mut input = clip_core::exclusive(source)?;
-    let digest = clip_core::fingerprint(&mut input, false)?;
+/// Moves a video without ever replacing one already at `to`; an `AlreadyExists` error says the
+/// name is taken. On one drive this is instant: the file gets its new name before it loses the
+/// old one. Across drives it is copied, and the original goes only once the copy reads the same.
+/// Answers with the identity of the file now at `to`, read before the original goes, so that
+/// something peeking at the new file cannot leave the move unrecorded.
+fn move_video(from: &Path, to: &Path) -> Result<String> {
+    // Whatever is still writing or playing it gets a moment to finish.
+    let mut opened = clip_core::exclusive(from);
+    for _ in 0..20 {
+        if opened.is_ok() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(150));
+        opened = clip_core::exclusive(from);
+    }
+    let held = opened.context("The video is in use. Try again.")?;
+    let identity = clip_core::journal::identity(&held)?;
+    drop(held);
+    match fs::hard_link(from, to) {
+        Ok(()) => {
+            let mut removed = fs::remove_file(from);
+            for _ in 0..20 {
+                if removed.is_ok() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(150));
+                removed = fs::remove_file(from);
+            }
+            if removed.is_err() {
+                // The original stays, so the new name is taken away again.
+                fs::remove_file(to)?;
+            }
+            removed.context("The video is in use. Try again.")?;
+            Ok(identity)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e.into()),
+        // Another drive, or one without such links.
+        Err(_) => copy_then_remove(from, to),
+    }
+}
+fn copy_then_remove(from: &Path, to: &Path) -> Result<String> {
+    let mut input = clip_core::exclusive(from)?;
     let mut stage = tempfile::Builder::new()
         .prefix(".clip-manager-")
         .suffix(".partial")
-        .tempfile_in(dir)?;
+        .tempfile_in(to.parent().context("Missing folder")?)?;
     std::io::copy(&mut input, &mut stage)?;
     stage.flush()?;
     stage.as_file().sync_all()?;
-    ensure!(
-        clip_core::fingerprint(stage.as_file_mut(), false)? == digest,
-        "Vault copy failed verification"
-    );
-    let original = source
-        .file_stem()
-        .context("Missing filename")?
+    drop(input);
+    let identity = clip_core::journal::identity(stage.as_file())?;
+    stage.persist_noclobber(to).map_err(|e| e.error)?;
+    // Compares every byte of both before the original is removed.
+    if let Err(e) = clip_core::journal::finish_move(from, to, true) {
+        let _ = fs::remove_file(to);
+        return Err(e);
+    }
+    Ok(identity)
+}
+fn file_identity(p: &Path) -> Result<String> {
+    clip_core::journal::identity(&clip_core::exclusive(p)?)
+}
+/// Moves a clip into the Vault folder and says where it is now.
+fn into_vault(p: &Path, dir: &Path, existing: Option<&Path>) -> Result<(PathBuf, String)> {
+    // A copy made by an earlier version: if it is still the same video, the original goes.
+    if let Some(copy) = existing.filter(|c| c.is_file()) {
+        let identity = file_identity(copy)?;
+        clip_core::journal::finish_move(p, copy, true)
+            .context("The Vault already holds a different version of this clip")?;
+        return Ok((copy.to_owned(), identity));
+    }
+    let stem = p.file_stem().context("Missing filename")?.to_string_lossy();
+    let ext = p
+        .extension()
+        .context("Missing extension")?
         .to_string_lossy();
-    let ext = source.extension().unwrap().to_string_lossy();
-    for n in 1.. {
+    for n in 1..1000 {
         let name = if n == 1 {
-            format!("{original}.{ext}")
+            format!("{stem}.{ext}")
         } else {
-            format!("{original} ({n}).{ext}")
+            format!("{stem} ({n}).{ext}")
         };
         let dest = dir.join(name);
-        match stage.persist_noclobber(&dest) {
-            Ok(_) => return Ok(dest),
-            Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => stage = e.file,
-            Err(e) => return Err(e.error.into()),
+        if dest.exists() {
+            continue;
         }
+        // Checked before the move: everything that records it needs the name as text.
+        dest.to_str().context("Invalid path")?;
+        let identity = move_video(p, &dest)?;
+        return Ok((dest, identity));
     }
-    unreachable!()
+    anyhow::bail!("Too many clips with this name in the Vault")
 }
 pub(crate) fn apply(
     data: &Path,
@@ -102,6 +161,12 @@ pub(crate) fn apply(
                     .to_string();
                 let root = Path::new(&library).canonicalize()?;
                 ensure!(p.starts_with(&root), "Outside library");
+                let vaulted: bool = tx.query_row(
+                    "SELECT coalesce(vault_path=path,0) FROM clips WHERE id=?",
+                    [id],
+                    |r| r.get(0),
+                )?;
+                ensure!(!vaulted, "This clip is in the Vault. Undo that first.");
                 let dir = root.join(value);
                 fs::create_dir_all(&dir)?;
                 ensure!(
@@ -121,6 +186,10 @@ pub(crate) fn apply(
                 params![dest.to_str(), id],
             )?;
             tx.execute(
+                "UPDATE clips SET vault_path=?1 WHERE id=?2 AND vault_path=?3",
+                params![dest.to_str(), id, key],
+            )?;
+            tx.execute(
                 "INSERT INTO history(clip,kind,original,result) VALUES (?,'rename',?,?)",
                 params![id, key, dest.to_str()],
             )?;
@@ -131,27 +200,35 @@ pub(crate) fn apply(
                 "Set a Vault folder in Sorting options and preview it first"
             );
             let dir = PathBuf::from(vault_dir).canonicalize()?;
-            ensure!(p.parent() != Some(dir.as_path()), "Already inside Vault");
+            ensure!(!p.starts_with(&dir), "Already inside Vault");
             let existing: Option<String> =
                 tx.query_row("SELECT vault_path FROM clips WHERE id=?", [id], |r| {
                     r.get(0)
                 })?;
-            ensure!(
-                !existing.as_ref().is_some_and(|v| Path::new(v).exists()),
-                "This clip already has a Vault copy"
-            );
-            let dest = vault(p, &dir)?;
-            tx.execute(
-                "UPDATE clips SET vault_path=? WHERE id=?",
-                params![dest.to_str(), id],
-            )?;
-            let mut copy = clip_core::exclusive(&dest)?;
-            let identity = clip_core::journal::identity(&copy)?;
-            let digest = clip_core::fingerprint(&mut copy, false)?;
-            tx.execute(
-                "INSERT INTO history(clip,kind,original,result) VALUES (?,'vault',?,?)",
-                params![id, key, serde_json::to_string(&(dest, identity, digest))?],
-            )?;
+            let (dest, identity) = into_vault(p, &dir, existing.as_deref().map(Path::new))?;
+            let now = dest.to_str().context("Invalid path")?;
+            let recorded = tx
+                .execute(
+                    "UPDATE clips SET path=?1, vault_path=?1 WHERE id=?2",
+                    params![now, id],
+                )
+                .and_then(|_| {
+                    tx.execute(
+                        "UPDATE identities SET file_key=? WHERE clip=?",
+                        params![identity, id],
+                    )
+                })
+                .and_then(|_| {
+                    tx.execute(
+                        "INSERT INTO history(clip,kind,original,result) VALUES (?,'vault_move',?,?)",
+                        params![id, key, now],
+                    )
+                });
+            if let Err(e) = recorded {
+                // Not written down, so the clip goes back where the library expects it.
+                move_video(&dest, p)?;
+                return Err(e.into());
+            }
         }
         "tag" => {
             ensure!(!value.trim().is_empty(), "Enter a tag");
@@ -205,12 +282,20 @@ pub(crate) fn apply(
         }
         // Removes the file for good. A Vault copy is a separate backup and stays.
         "delete" => {
+            if value == "bulk" {
+                let vaulted: bool = tx.query_row(
+                    "SELECT coalesce(vault_path=path,0) FROM clips WHERE id=?",
+                    [id],
+                    |r| r.get(0),
+                )?;
+                ensure!(!vaulted, "Vault clips are deleted one at a time");
+            }
             // One click on a group must not wipe backups along with originals.
             if value == "bulk" && !vault_dir.is_empty() {
                 let vault = PathBuf::from(vault_dir).canonicalize()?;
                 ensure!(
                     !p.starts_with(vault),
-                    "Vault copies are deleted one at a time"
+                    "Vault clips are deleted one at a time"
                 );
             }
             // Never remove a different file that has since taken this name.
@@ -356,7 +441,7 @@ fn undo_in(data: &Path, root: &Path) -> Result<String> {
             .context("Missing parent")?
             .canonicalize()?
             .starts_with(root)
-            && (matches!(kind.as_str(), "vault" | "capture") || !dest.exists()),
+            && (matches!(kind.as_str(), "vault" | "vault_move" | "capture") || !dest.exists()),
         "Original path is occupied or unavailable"
     );
     match kind.as_str() {
@@ -370,6 +455,36 @@ fn undo_in(data: &Path, root: &Path) -> Result<String> {
             );
             rename_without_replace(&p, &dest)?;
             tx.execute("UPDATE clips SET path=? WHERE id=?", params![original, id])?;
+            tx.execute(
+                "UPDATE clips SET vault_path=?1 WHERE id=?2 AND vault_path=?3",
+                params![original, id, result],
+            )?;
+        }
+        "vault_move" => {
+            let raw: String = tx.query_row(
+                "SELECT path FROM clips WHERE id=? AND vault_path=path",
+                [id],
+                |r| r.get(0),
+            )?;
+            let mut target = dest.clone();
+            let stem = dest.file_stem().unwrap_or_default().to_string_lossy();
+            let ext = dest.extension().unwrap_or_default().to_string_lossy();
+            for n in 1..1000 {
+                if !target.exists() {
+                    break;
+                }
+                target = dest.with_file_name(format!("{stem} (restored {n}).{ext}"));
+            }
+            let back = target.to_str().context("Invalid path")?;
+            let identity = move_video(Path::new(&raw), &target)?;
+            tx.execute(
+                "UPDATE clips SET path=?, vault_path=NULL WHERE id=?",
+                params![back, id],
+            )?;
+            tx.execute(
+                "UPDATE identities SET file_key=? WHERE clip=?",
+                params![identity, id],
+            )?;
         }
         "capture" => {
             let (digest,source,file_id):(String,String,String)=tx.query_row(
@@ -411,11 +526,19 @@ fn undo_in(data: &Path, root: &Path) -> Result<String> {
         "vault" => {
             let (copy, identity, digest): (PathBuf, String, String) =
                 serde_json::from_str(&result)?;
-            let recorded: String =
-                tx.query_row("SELECT vault_path FROM clips WHERE id=?", [id], |r| {
-                    r.get(0)
+            let (recorded, now): (Option<String>, String) =
+                tx.query_row("SELECT vault_path, path FROM clips WHERE id=?", [id], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
                 })?;
-            ensure!(Path::new(&recorded) == copy, "Vault location changed");
+            if recorded.is_none() || Path::new(&now) == copy {
+                tx.execute("UPDATE history SET undone=1 WHERE id=?", [op])?;
+                tx.commit()?;
+                return Ok("That Vault copy is already part of the clip.".into());
+            }
+            ensure!(
+                recorded.is_some_and(|r| Path::new(&r) == copy),
+                "Vault location changed"
+            );
             let mut file = clip_core::exclusive(&copy)?;
             ensure!(
                 clip_core::journal::identity(&file)? == identity
@@ -475,6 +598,60 @@ mod tests {
     }
 
     #[test]
+    fn vault_move_keeps_an_earlier_copy_and_never_replaces() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path().join("vault");
+        fs::create_dir(&dir)?;
+        let p = temp.path().join("a.mp4");
+        // A different video already has the name, so the clip gets the next one.
+        fs::write(dir.join("a.mp4"), b"other")?;
+        fs::write(&p, b"mine")?;
+        assert_eq!(into_vault(&p, &dir, None)?.0, dir.join("a (2).mp4"));
+        assert_eq!(fs::read(dir.join("a.mp4"))?, b"other");
+        // An old copy that no longer matches keeps both files.
+        fs::write(&p, b"mine")?;
+        assert!(into_vault(&p, &dir, Some(&dir.join("a.mp4"))).is_err() && p.exists());
+        // One that does match lets the original go.
+        assert_eq!(
+            into_vault(&p, &dir, Some(&dir.join("a (2).mp4")))?.0,
+            dir.join("a (2).mp4")
+        );
+        assert!(!p.exists());
+        // The way used between drives.
+        fs::write(&p, b"far")?;
+        copy_then_remove(&p, &dir.join("far.mp4"))?;
+        assert!(!p.exists() && fs::read(dir.join("far.mp4"))? == b"far");
+        Ok(())
+    }
+
+    #[test]
+    fn vault_undo_survives_a_rename_and_a_reused_name() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().canonicalize()?;
+        let (library, dir) = (root.join("library"), root.join("outside"));
+        fs::create_dir(&library)?;
+        fs::create_dir(&dir)?;
+        let p = library.join("005.mp4");
+        fs::write(&p, b"mine")?;
+        let db = clip_core::open_db(&root.join("library.sqlite"))?;
+        db.execute(
+            "INSERT INTO clips(source,path,digest) VALUES (?1,?1,'x')",
+            [p.to_str()],
+        )?;
+        let id = db.last_insert_rowid();
+        apply(&root, &p, id, "vault", "", dir.to_str().unwrap())?;
+        assert!(apply(&root, &dir.join("005.mp4"), id, "delete", "bulk", "").is_err());
+        apply(&root, &dir.join("005.mp4"), id, "rename", "better", "")?;
+        // The sorter has used the freed name since.
+        fs::write(&p, b"newer")?;
+        undo_in(&root, &library)?;
+        assert_eq!(fs::read(&p)?, b"newer");
+        assert_eq!(fs::read(library.join("005 (restored 1).mp4"))?, b"mine");
+        assert!(!dir.join("better.mp4").exists());
+        Ok(())
+    }
+
+    #[test]
     fn restore_capture_without_reimporting() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let root = tmp.path().canonicalize()?;
@@ -513,8 +690,16 @@ mod tests {
         fs::create_dir(&vault_dir)?;
         apply(&root, &p, id, "vault", "", vault_dir.to_str().unwrap())?;
         apply(&root, &p, id, "tag", "funny", "")?;
-        apply(&root, &p, id, "delete", "", "")?;
-        assert!(!p.exists() && vault_dir.join("gone.mp4").exists());
+        apply(
+            &root,
+            &vault_dir.join("gone.mp4").canonicalize()?,
+            id,
+            "delete",
+            "",
+            "",
+        )?;
+        // The clip is now the Vault file, so deleting it removes that one.
+        assert!(!p.exists() && !vault_dir.join("gone.mp4").exists());
         for table in ["clips WHERE path<>''", "tags", "history"] {
             let sql = format!("SELECT count(*) FROM {table}");
             let left: i64 = db.query_row(&sql, [], |r| r.get(0))?;
@@ -536,8 +721,10 @@ mod tests {
         let other_id = db.last_insert_rowid();
         db.execute("INSERT INTO identities VALUES (?,'0:0:0')", [other_id])?;
         assert!(apply(&root, &other, other_id, "delete", "", "").is_err() && other.exists());
-        // A bulk delete leaves Vault copies alone.
-        let kept = vault_dir.join("gone.mp4").canonicalize()?;
+        // A bulk delete leaves Vault clips alone.
+        let kept = vault_dir.join("kept.mp4");
+        fs::write(&kept, b"vaulted")?;
+        let kept = kept.canonicalize()?;
         let dir = vault_dir.to_str().unwrap();
         assert!(apply(&root, &kept, other_id, "delete", "bulk", dir).is_err() && kept.exists());
         Ok(())
@@ -558,6 +745,7 @@ mod tests {
         fs::create_dir(&vault_dir)?;
         apply(&root, &p, id, "vault", "", vault_dir.to_str().unwrap())?;
         assert_eq!(fs::read(vault_dir.join("fixture.mp4"))?, b"fixture");
+        assert!(!p.exists(), "Vault must move, not copy");
         undo_in(&root, &root)?;
         assert!(!vault_dir.join("fixture.mp4").exists());
         assert!(p.exists());

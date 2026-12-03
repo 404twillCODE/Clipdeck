@@ -26,10 +26,14 @@ pub(crate) fn root(state: &Session) -> Result<PathBuf> {
 }
 pub(crate) fn selected(state: &Session, id: i64) -> Result<PathBuf> {
     let db = clip_core::open_db(&state.data.join("library.sqlite"))?;
-    let raw: String = db.query_row("SELECT path FROM clips WHERE id=?", [id], |row| row.get(0))?;
+    let (raw, vaulted): (String, bool) = db.query_row(
+        "SELECT path, coalesce(vault_path=path,0) FROM clips WHERE id=?",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
     let p = PathBuf::from(raw).canonicalize()?;
     ensure!(
-        p.starts_with(root(state)?) && clip_core::video(&p),
+        (vaulted || p.starts_with(root(state)?)) && clip_core::video(&p),
         "Clip is outside this library"
     );
     Ok(p)
@@ -78,7 +82,7 @@ pub fn browse(state: State<Session>, query: String, view: String) -> Result<Vec<
     (|| -> Result<_>{
         let db=clip_core::open_db(&state.data.join("library.sqlite"))?;
         let mut q=db.prepare(&native("SELECT id,path,favorite,coalesce(details.day,''),coalesce(details.game,''),coalesce(details.duration,0)
-            FROM clips LEFT JOIN details ON details.clip=clips.id WHERE instr(path,?1)=1 AND NOT EXISTS (SELECT 1 FROM history WHERE clip=clips.id AND kind='recycle' AND undone=0) AND (instr(lower(path),lower(?2))>0 OR instr(lower(coalesce(details.game,'')),lower(?2))>0 OR EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND instr(lower(tag),lower(?2))>0)) AND CASE ?3 WHEN 'Favorites' THEN favorite=1 WHEN 'Vault' THEN vault_path IS NOT NULL OR instr(lower(path),'\\vault\\')>0 WHEN 'New' THEN source<>path AND NOT EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND tag IN('reviewed','seen')) WHEN 'Clips' THEN instr(lower(path),'clips\\')>0 WHEN 'Recordings' THEN instr(lower(path),'recordings\\')>0 WHEN 'Duplicates' THEN digest IN(SELECT digest FROM clips GROUP BY digest HAVING count(*)>1) ELSE (?4='' OR instr(lower(path),?4)=1) END ORDER BY CASE WHEN ?3='By game' THEN details.game END, details.day DESC, id DESC"))?;
+            FROM clips LEFT JOIN details ON details.clip=clips.id WHERE (instr(path,?1)=1 OR vault_path=path) AND NOT EXISTS (SELECT 1 FROM history WHERE clip=clips.id AND kind='recycle' AND undone=0) AND (instr(lower(path),lower(?2))>0 OR instr(lower(coalesce(details.game,'')),lower(?2))>0 OR EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND instr(lower(tag),lower(?2))>0)) AND CASE ?3 WHEN 'Favorites' THEN favorite=1 WHEN 'Vault' THEN vault_path IS NOT NULL OR instr(lower(path),'\\vault\\')>0 WHEN 'New' THEN source<>path AND NOT EXISTS(SELECT 1 FROM tags WHERE clip_id=clips.id AND tag IN('reviewed','seen')) WHEN 'Clips' THEN instr(lower(path),'clips\\')>0 WHEN 'Recordings' THEN instr(lower(path),'recordings\\')>0 WHEN 'Duplicates' THEN digest IN(SELECT digest FROM clips GROUP BY digest HAVING count(*)>1) ELSE (?4='' OR instr(lower(path),?4)=1) END ORDER BY CASE WHEN ?3='By game' THEN details.game END, details.day DESC, id DESC"))?;
         let prefix=folder_prefix(&root(&state)?);
         let rows=q.query_map(params![prefix,query,view,folder_of(&state,&view)],|r|Ok(Entry{id:r.get(0)?,path:r.get(1)?,favorite:r.get(2)?,day:r.get(3)?,game:r.get(4)?,seconds:r.get(5)?}))?.collect::<Result<Vec<_>,_>>()?;
         Ok(rows)

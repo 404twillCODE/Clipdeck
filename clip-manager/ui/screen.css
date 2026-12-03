@@ -272,6 +272,10 @@ button.seg[aria-pressed="true"] { background: var(--hover); color: var(--text); 
 .trim { display: grid; gap: 10px; margin-top: 12px; padding: 14px; border-radius: 16px; background: var(--surface); }
 .trim-track { position: relative; height: 72px; overflow: hidden; border-radius: 10px; background: var(--raised); cursor: pointer; }
 .filmstrip { display: flex; height: 100%; }
+.trim-track { user-select: none; -webkit-user-select: none; }
+.filmstrip img { pointer-events: none; -webkit-user-drag: none; }
+/* Pictures are not things to drag out or highlight. */
+img { -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
 .filmstrip img { flex: 1; min-width: 0; height: 100%; object-fit: cover; }
 .trim-shade { position: absolute; top: 0; bottom: 0; background: rgb(0 0 0 / 68%); pointer-events: none; }
 .trim-region { position: absolute; top: 0; bottom: 0; border-block: 4px solid var(--amber); pointer-events: none; }
