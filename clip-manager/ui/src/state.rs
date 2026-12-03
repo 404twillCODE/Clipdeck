@@ -62,6 +62,10 @@ pub struct State {
     pub update: RwSignal<Option<String>>,
     /// True until the first screen has something to draw.
     pub opening: RwSignal<bool>,
+    /// The right-click menu on a clip, while it is open.
+    pub menu: RwSignal<crate::menu::Open>,
+    /// Set when the viewer should open ready to rename.
+    pub rename: RwSignal<bool>,
 }
 
 impl State {
@@ -92,6 +96,8 @@ impl State {
             wanted_game: RwSignal::new(String::new()),
             update: RwSignal::new(None),
             opening: RwSignal::new(true),
+            menu: RwSignal::new(None),
+            rename: RwSignal::new(false),
         }
     }
 

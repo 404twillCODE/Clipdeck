@@ -326,6 +326,14 @@ button.primary.danger-fill, button.primary.danger-fill:hover:not(:disabled) { ba
 .whats-new-head { justify-content: space-between; }
 .whats-new-foot { flex-wrap: wrap; justify-content: space-between; }
 .whats-new-foot > .primary { margin-left: auto; }
+
+.menu-shade { position: fixed; inset: 0; z-index: 20; }
+.clip-menu { position: fixed; z-index: 21; width: 224px; display: grid; gap: 2px; padding: 6px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 18px 44px rgb(0 0 0 / 60%); }
+.clip-menu-name { padding: 6px 10px; font-size: 12px; opacity: 0.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.clip-menu button { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 34px; padding: 0 10px; border-radius: 9px; background: transparent; font-size: 14px; }
+.clip-menu button:hover { background: rgb(255 255 255 / 8%); }
+.clip-menu button.danger:hover { background: rgb(230 70 70 / 18%); }
+.clip-menu hr { width: 100%; margin: 3px 0; border: 0; border-top: 1px solid var(--line); }
 .notes { overflow-y: auto; display: grid; gap: 6px; font-size: 14px; line-height: 1.5; }
 .notes h4 { margin: 10px 0 0; font-size: 14px; color: var(--amber); }
 .notes p, .notes ul { margin: 0; }

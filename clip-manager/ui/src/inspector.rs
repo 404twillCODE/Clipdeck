@@ -84,6 +84,7 @@ pub fn Inspector(
     status: RwSignal<String>,
     refresh: Callback<()>,
     remote: ReadSignal<bool>,
+    rename: RwSignal<bool>,
     searching: ReadSignal<bool>,
 ) -> impl IntoView {
     let id = Memo::new(move |_| current.with(|c| c.as_ref().map_or(0, |e| e.id)));
@@ -272,7 +273,8 @@ pub fn Inspector(
             current.with_untracked(|c| c.as_ref().map_or_else(String::new, |e| e.game.clone())),
         );
         confirm_delete.set(false);
-        renaming.set(false);
+        renaming.set(rename.get_untracked());
+        rename.set(false);
         sharing.set(false);
         url.set(String::new());
         audio.set(Vec::new());

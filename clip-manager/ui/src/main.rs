@@ -6,6 +6,7 @@ mod games_page;
 mod home;
 mod icons;
 mod inspector;
+mod menu;
 mod mixer;
 mod options;
 mod review;
@@ -82,6 +83,7 @@ fn Opening() -> impl IntoView {
 fn App() -> impl IntoView {
     gallery::find_media_base();
     let state = State::new();
+    menu::no_browser_menu();
     let section = RwSignal::new("Clips and folders");
     let screen = state.screen;
     let listener = window_event_listener(
@@ -170,9 +172,11 @@ fn App() -> impl IntoView {
                         status=state.toast
                         refresh=refresh
                         remote=state.remote.read_only()
+                        rename=state.rename
                         searching=state.searching.read_only()
                     />
                 </Show>
+                <menu::ClipMenu state=state />
                 <updates::Prompt state=state />
                 <updates::WhatsNew state=state />
                 <Toast state=state />

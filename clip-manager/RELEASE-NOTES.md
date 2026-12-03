@@ -3,6 +3,8 @@
 `Clipdeck_..._aarch64.dmg` for a Mac with Apple silicon (`Clipdeck_..._x64.dmg` for an Intel Mac),
 or `Clipdeck_..._amd64.AppImage` for Linux (`Clipdeck_..._amd64.deb` for Ubuntu and Debian).
 
+**A proper right-click menu on clips** (1.2.8), with Delete.
+
 **New clips show up sooner** (1.2.7).
 
 **What's new shows one update at a time** (1.2.6) and can always be closed.

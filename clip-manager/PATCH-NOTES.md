@@ -3,6 +3,11 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 1.2.8 (2026-12-03)
+
+**A proper right-click menu on clips.** Play, Trim, Favorite, Copy file, Show in folder, Rename
+and Delete. Delete asks for a second press.
+
 ## 1.2.7 (2026-12-03)
 
 **New clips show up sooner.** On Windows a small clip is sorted in about a second instead of

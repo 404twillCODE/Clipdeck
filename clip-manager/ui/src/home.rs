@@ -37,9 +37,11 @@ fn remember(list: &[Entry]) {
 fn Card(state: State, entry: Entry, list: Vec<Entry>) -> impl IntoView {
     let name = file_name(&entry.path);
     let opened = entry.clone();
+    let pointed = entry.clone();
     view! {
         <button
             class="card"
+            on:contextmenu=move |e| crate::menu::open(state.menu, &e, &pointed)
             title=name.clone()
             on:click=move |_| {
                 state.queue.set(list.clone());

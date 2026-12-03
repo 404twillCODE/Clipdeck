@@ -418,6 +418,24 @@
       await until(async () => !(await fs(long)).exists, "Deleted straight after opening a long clip");
     });
 
+    await step("right-click menu: opens, closes, deletes on a second press", async () => {
+      const spare = at(dirOf(original), "Menu spare.mp4");
+      await T("selftest_ffmpeg", { args: ["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30", "-t", "1", "-c:v", "libopenh264", spare] });
+      await T("index_library"); await click("refresh");
+      const tile = () => $$(".tile .open").find(b => b.title === "Menu spare.mp4");
+      await until(tile, "Spare clip listed");
+      const right = () => tile().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }));
+      right(); await until(() => !!$(test("clip-menu")), "Menu opens");
+      for (const item of ["play", "trim", "favorite", "copy", "reveal", "rename", "delete"]) assert($(test("menu-" + item)), "Menu has " + item);
+      await shot("menu");
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      await until(() => !$(test("clip-menu")), "Escape closes the menu");
+      right(); await click("menu-delete");
+      assert((await fs(spare)).exists, "One press does not delete");
+      await click("menu-delete");
+      await until(async () => !(await fs(spare)).exists && !tile(), "Deleted from the menu");
+    });
+
     await step("connection page and settings still respond", async () => {
       await click("link-status"); await until(() => !!$(".computer.mine h3")?.textContent, "This computer");
       await shot("computers");

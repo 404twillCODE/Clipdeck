@@ -255,12 +255,15 @@ fn Tile(
     mode: RwSignal<&'static str>,
     queue: RwSignal<Vec<Entry>>,
     around: Memo<Vec<Entry>>,
+    menu: RwSignal<crate::menu::Open>,
 ) -> impl IntoView {
     let id = entry.id;
     let name = file_name(&entry.path);
     let opened = entry.clone();
+    let pointed = entry.clone();
     view! {
         <article
+            on:contextmenu=move |e| crate::menu::open(menu, &e, &pointed)
             class="tile"
             class:picked=move || batch.with(|v| v.contains(&id))
             class:active=move || current.with(|c| c.as_ref().is_some_and(|c| c.id == id))
@@ -786,6 +789,7 @@ pub fn Gallery(state: State) -> impl IntoView {
                                                     mode=mode
                                                     queue=state.queue
                                                     around=shown
+                                                    menu=state.menu
                                                 />
                                             }
                                         })
