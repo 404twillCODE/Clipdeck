@@ -173,10 +173,11 @@ fn heading(v: &Version) -> String {
     }
 }
 
-/// Once after an update: what changed.
+/// Once after an update: what changed, one version at a time, newest first.
 #[component]
 pub fn WhatsNew(state: State) -> impl IntoView {
     let news = RwSignal::new(Vec::<Version>::new());
+    let at = RwSignal::new(0usize);
     spawn_local(async move {
         if let Ok(value) = call("whats_new").await {
             if let Ok(found) = serde_wasm_bindgen::from_value::<News>(value) {
@@ -184,29 +185,44 @@ pub fn WhatsNew(state: State) -> impl IntoView {
             }
         }
     });
-    let close = move |_| {
+    let close = move || {
         news.set(Vec::new());
         spawn_local(async move {
             let _ = call("notes_seen").await;
         });
     };
+    let count = move || news.with(Vec::len);
+    let page = move || news.with(|all| all.get(at.get()).cloned());
+    let escape = window_event_listener(leptos::ev::keydown, move |event| {
+        if event.key() == "Escape" && news.with_untracked(|all| !all.is_empty()) {
+            close();
+        }
+    });
+    on_cleanup(move || escape.remove());
     view! {
-        <Show when=move || !news.with(Vec::is_empty) && !state.opening.get()>
+        <Show when=move || count() != 0 && !state.opening.get()>
             <div class="whats-new" role="dialog" aria-label="What is new" data-test="whats-new">
-                <h3>"What's new in Clipdeck"</h3>
-                <div class="notes">
-                    <For
-                        each=move || news.get()
-                        key=|v| v.version.clone()
-                        children=|v| {
-                            view! {
-                                <h4>{heading(&v)}</h4>
-                                {written(&v.text)}
-                            }
-                        }
-                    />
+                <div class="whats-new-head">
+                    <h3>"What's new in Clipdeck"</h3>
+                    <button class="quiet" aria-label="Close" data-test="whats-new-close"
+                        on:click=move |_| close()>"X"</button>
                 </div>
-                <button class="primary" data-test="whats-new-ok" on:click=close>"Got it"</button>
+                {move || page().map(|v| view! {
+                    <h4 data-test="whats-new-version">{heading(&v)}</h4>
+                    <div class="notes">{written(&v.text)}</div>
+                })}
+                <div class="whats-new-foot">
+                    <div class="pager" hidden=move || { count() < 2 }>
+                        <button data-test="whats-new-newer" disabled=move || at.get() == 0
+                            on:click=move |_| at.update(|n| *n = n.saturating_sub(1))>"Newer"</button>
+                        <span class="muted" data-test="whats-new-count">
+                            {move || format!("{} of {}", at.get() + 1, count())}
+                        </span>
+                        <button data-test="whats-new-older" disabled=move || { at.get() + 1 >= count() }
+                            on:click=move |_| at.update(|n| *n += 1)>"Older"</button>
+                    </div>
+                    <button class="primary" data-test="whats-new-ok" on:click=move |_| close()>"Got it"</button>
+                </div>
             </div>
         </Show>
     }

@@ -3,6 +3,8 @@
 `Clipdeck_..._aarch64.dmg` for a Mac with Apple silicon (`Clipdeck_..._x64.dmg` for an Intel Mac),
 or `Clipdeck_..._amd64.AppImage` for Linux (`Clipdeck_..._amd64.deb` for Ubuntu and Debian).
 
+**What's new shows one update at a time** (1.2.6) and can always be closed.
+
 **Long videos show hours** (1.2.5) in the player, as 1:26:40.2 rather than 86:40.2.
 
 **MKV clips play on Mac** (1.2.4). Opening one makes a temporary MP4 copy for the player; your clip is

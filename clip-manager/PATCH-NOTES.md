@@ -3,6 +3,12 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 1.2.6 (2026-12-03)
+
+**What's new is easier to read.** One update at a time, with Newer and Older buttons.
+
+**It can always be closed.** The button could end up below the window. Escape and X close it too.
+
 ## 1.2.5 (2026-12-02)
 
 **Long videos show hours.** The player showed an hour and a half as 86:40.2. It now reads
