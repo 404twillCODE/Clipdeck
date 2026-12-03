@@ -87,7 +87,13 @@ pub fn duration(seconds: i64) -> String {
 
 pub fn clock(seconds: f64) -> String {
     let tenths = (seconds.max(0.0) * 10.0).floor() as u64;
-    format!("{}:{:02}.{}", tenths / 600, tenths / 10 % 60, tenths % 10)
+    let (seconds, tenth) = (tenths / 10, tenths % 10);
+    if seconds >= 3600 {
+        let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+        format!("{h}:{m:02}:{s:02}.{tenth}")
+    } else {
+        format!("{}:{:02}.{tenth}", seconds / 60, seconds % 60)
+    }
 }
 
 /// Turns `2026-11-27` into `27 November 2026`, leaving other labels alone.
@@ -133,5 +139,7 @@ mod tests {
         assert_eq!(day_label("Summit Rally"), "Summit Rally");
         assert_eq!(duration(3723), "1:02:03");
         assert_eq!(clock(61.25), "1:01.2");
+        assert_eq!(clock(3599.9), "59:59.9");
+        assert_eq!(clock(5200.2), "1:26:40.2");
     }
 }

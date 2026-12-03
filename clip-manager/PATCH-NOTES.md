@@ -3,6 +3,11 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 1.2.5 (2026-12-02)
+
+**Long videos show hours.** The player showed an hour and a half as 86:40.2. It now reads
+1:26:40.2, on Windows, Mac and Linux.
+
 ## 1.2.4 (2026-12-02)
 
 **MKV clips play on Mac.** The Mac's web view cannot play MKV, which is what OBS records by
