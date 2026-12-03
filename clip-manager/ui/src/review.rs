@@ -338,9 +338,57 @@ pub fn Review(state: State) -> impl IntoView {
                         format!("{}%", done() * 100 / total().max(1))
                     }></span>
                 </div>
-                <div class="review-count muted">
-                    {move || format!("{} of {}", done() + 1, total())}
-                    <button class="quiet" on:click=seen_all>"Mark the rest as seen"</button>
+                <div class="review-tools">
+                    <button
+                        class="round"
+                        data-test="review-sound"
+                        aria-label=move || if muted.get() { "Sound off" } else { "Sound on" }
+                        title="Sound (M)"
+                        on:click=move |_| muted.update(|m| *m = !*m)
+                    >
+                        {move || {
+                            if muted.get() {
+                                view! { <Icon name="muted" /> }.into_any()
+                            } else {
+                                view! { <Icon name="volume" /> }.into_any()
+                            }
+                        }}
+                    </button>
+                    <button
+                        class="round star"
+                        aria-label="Favorite"
+                        title="Favorite"
+                        aria-pressed=move || favorite.get().to_string()
+                        on:click=move |_| toggle_favorite()
+                    >
+                        <Icon name="star" />
+                    </button>
+                    <button
+                        class="round"
+                        data-test="review-trim"
+                        aria-label="Edit"
+                        title="Edit (T)"
+                        on:click=move |_| open_in("Editor")
+                    >
+                        <Icon name="trim" />
+                    </button>
+                    <button
+                        class="round"
+                        data-test="review-share"
+                        aria-label="Share"
+                        title="Share"
+                        on:click=move |_| sharing.set(true)
+                    >
+                        <Icon name="share" />
+                    </button>
+                    <button
+                        class="round"
+                        aria-label="More"
+                        title="Open with all controls"
+                        on:click=move |_| open_in("Player")
+                    >
+                        <Icon name="more" />
+                    </button>
                 </div>
                 <div
                     class="review-card"
@@ -367,14 +415,6 @@ pub fn Review(state: State) -> impl IntoView {
                                 let old = stem(&entry.path);
                                 view! {
                                     <div class="review-in">
-                                        <video
-                                            id="review-player"
-                                            autoplay
-                                            loop
-                                            controls
-                                            src=url
-                                            prop:muted=move || muted.get()
-                                        ></video>
                                         <div class="review-title">
                                             <div>
                                                 <Show
@@ -413,46 +453,25 @@ pub fn Review(state: State) -> impl IntoView {
                                                         }
                                                     />
                                                 </Show>
-                                                <span class="muted">{facts}</span>
+                                                <span class="muted review-count">
+                                                    {move || {
+                                                        format!("{facts} · {} of {}", done() + 1, total())
+                                                    }}
+                                                </span>
                                             </div>
                                         </div>
+                                        <video
+                                            id="review-player"
+                                            autoplay
+                                            loop
+                                            controls
+                                            src=url
+                                            prop:muted=move || muted.get()
+                                        ></video>
                                     </div>
                                 }
                             })
                     }}
-                </div>
-                <div class="review-tools">
-                    <button data-test="review-sound" on:click=move |_| muted.update(|m| *m = !*m)>
-                        {move || {
-                            if muted.get() {
-                                view! { <Icon name="muted" /> "Sound off" }.into_any()
-                            } else {
-                                view! { <Icon name="volume" /> "Sound on" }.into_any()
-                            }
-                        }}
-                        <kbd>"M"</kbd>
-                    </button>
-                    <button data-test="review-trim" on:click=move |_| open_in("Editor")>
-                        <Icon name="trim" />
-                        "Trim"
-                        <kbd>"T"</kbd>
-                    </button>
-                    <button data-test="review-share" on:click=move |_| sharing.set(true)>
-                        <Icon name="share" />
-                        "Share"
-                    </button>
-                    <button
-                        class="star"
-                        aria-pressed=move || favorite.get().to_string()
-                        on:click=move |_| toggle_favorite()
-                    >
-                        <Icon name="star" />
-                        "Favorite"
-                    </button>
-                    <button class="quiet" on:click=move |_| open_in("Player")>
-                        <Icon name="full" />
-                        "Open"
-                    </button>
                 </div>
                 <div class="review-actions">
                     <button
@@ -486,9 +505,12 @@ pub fn Review(state: State) -> impl IntoView {
                         <kbd>"K"</kbd>
                     </button>
                 </div>
-                <button class="quiet" hidden=move || position.get() == 0 on:click=move |_| back()>
-                    "Go back one (Z)"
-                </button>
+                <div class="review-foot">
+                    <button class="quiet" hidden=move || position.get() == 0 on:click=move |_| back()>
+                        "Go back one (Z)"
+                    </button>
+                    <button class="quiet" on:click=seen_all>"Mark the rest as seen"</button>
+                </div>
             </Show>
             <Show when=move || loaded.get() && current.with(Option::is_none)>
                 <div class="empty done">

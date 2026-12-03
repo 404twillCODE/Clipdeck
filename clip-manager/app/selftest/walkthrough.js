@@ -262,8 +262,8 @@
       await click("play"); await until(() => player().paused, "Pause button");
       await click("play"); await until(() => !player().paused, "Play button");
       await click("play"); await until(() => player().paused, "Paused again");
-      await click("speed-1.5"); await until(() => player().playbackRate === 1.5, "Playback speed");
-      await click("speed-1");
+      await click("speed"); await until(() => player().playbackRate === 1.5, "Playback speed");
+      for (let i = 0; i < 4; i++) await click("speed");
     });
 
     await soft("black bars are left out at a wide window", async () => {

@@ -3,6 +3,8 @@
 `Clipdeck_..._aarch64.dmg` for a Mac with Apple silicon (`Clipdeck_..._x64.dmg` for an Intel Mac),
 or `Clipdeck_..._amd64.AppImage` for Linux (`Clipdeck_..._amd64.deb` for Ubuntu and Debian).
 
+**A bigger Review screen and a cleaner player** (1.4.0).
+
 **Vault moves clips instead of copying them** (1.3.0).
 
 **A proper right-click menu on clips** (1.2.8), with Delete.

@@ -215,9 +215,9 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  await click("play");
  await until(()=>evaluate("document.querySelector('#clip-player').paused"),"Paused again");
  const choose=(name,value)=>evaluate("(()=>{const el="+q("[data-test='"+name+"']")+";el.value="+JSON.stringify(value)+";el.dispatchEvent(new Event('change',{bubbles:true}));})()");
- await click("speed-1.5");
+ await click("speed");
  await until(()=>evaluate("document.querySelector('#clip-player').playbackRate===1.5"),"Playback speed");
- await click("speed-1");
+ for (let i = 0; i < 4; i++) await click("speed");
  await send("Emulation.setDeviceMetricsOverride",{width:1600,height:720,deviceScaleFactor:1,mobile:false});
  await evaluate("window.dispatchEvent(new Event('resize'))");
  // The black bars are left out: the video is drawn larger than it would fit whole.

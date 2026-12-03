@@ -797,15 +797,6 @@ pub fn Inspector(
             <div class="viewer-body" class:with-side=move || mode.get() == "Details">
                 <div class="viewer-main">
                     <div class="stage-row">
-                    <button
-                        class="step"
-                        data-test="prev-clip"
-                        aria-label="Previous clip"
-                        title="Previous clip (Up arrow)"
-                        on:click=move |_| neighbour(-1)
-                    >
-                        <Icon name="left" />
-                    </button>
                     <div
                         class="player"
                         class:idle=move || idle.get()
@@ -867,149 +858,155 @@ pub fn Inspector(
                             ></video>
                         </div>
                         <div class="controls">
-                            <input
-                                type="range"
-                                class="scrubber"
-                                aria-label="Position"
-                                min="0"
-                                step="0.001"
-                                max=move || length.get().to_string()
-                                prop:value=move || time.get().to_string()
-                                on:input=move |e| {
-                                    if let Ok(v) = event_target_value(&e).parse() {
-                                        previewing.set(false);
-                                        seek(v)
-                                    }
-                                }
-                            />
-                            <div class="control-row">
-                                <button
-                                    class="icon-button"
-                                    data-test="play"
-                                    aria-label=move || if playing.get() { "Pause" } else { "Play" }
-                                    title="Play or pause (Space)"
-                                    on:click=move |_| toggle()
-                                >
-                                    <Show
-                                        when=move || playing.get()
-                                        fallback=|| view! { <Icon name="play" /> }
-                                    >
-                                        <Icon name="pause" />
-                                    </Show>
-                                </button>
-                                <button
-                                    class="quiet"
-                                    title="Back 5 seconds (J)"
-                                    on:click=move |_| skip(-5.0)
-                                >
-                                    "-5s"
-                                </button>
-                                <button
-                                    class="quiet"
-                                    title="Forward 5 seconds (L)"
-                                    on:click=move |_| skip(5.0)
-                                >
-                                    "+5s"
-                                </button>
-                                <button
-                                    class="icon-button"
-                                    title="Previous frame (,)"
-                                    on:click=move |_| step(-1.0)
-                                >
-                                    <Icon name="back" />
-                                </button>
-                                <button
-                                    class="icon-button"
-                                    title="Next frame (.)"
-                                    on:click=move |_| step(1.0)
-                                >
-                                    <Icon name="forward" />
-                                </button>
-                                <span class="time">
-                                    {move || {
-                                        format!("{} / {}", clock(time.get()), clock(length.get()))
-                                    }}
-                                </span>
-                                <span class="grow"></span>
-                                <div class="seg-group" role="group" aria-label="Speed">
-                                    {SPEEDS
-                                        .map(|value| {
-                                            view! {
-                                                <button
-                                                    class="seg"
-                                                    data-test=format!("speed-{value}")
-                                                    aria-pressed=move || {
-                                                        (speed.get() == value).to_string()
-                                                    }
-                                                    on:click=move |_| set_speed(value.to_owned())
-                                                >
-                                                    {format!("{value}x")}
-                                                </button>
-                                            }
-                                        })}
-                                </div>
-                                <button
-                                    class="icon-button"
-                                    title="Mute"
-                                    disabled=move || !audio.with(Vec::is_empty)
-                                    on:click=move |_| muted.update(|m| *m = !*m)
-                                >
-                                    <Show
-                                        when=move || muted.get()
-                                        fallback=|| view! { <Icon name="volume" /> }
-                                    >
-                                        <Icon name="muted" />
-                                    </Show>
-                                </button>
+                            <div class="timeline">
+                                <span class="time">{move || clock(time.get())}</span>
                                 <input
                                     type="range"
-                                    class="volume"
-                                    aria-label="Volume"
+                                    class="scrubber"
+                                    aria-label="Position"
                                     min="0"
-                                    max="1"
-                                    step="0.05"
-                                    prop:value=move || volume.get().to_string()
+                                    step="0.001"
+                                    max=move || length.get().to_string()
+                                    prop:value=move || time.get().to_string()
                                     on:input=move |e| {
-                                        if let (Some(v), Ok(level)) = (
-                                            video.get_untracked(),
-                                            event_target_value(&e).parse::<f64>(),
-                                        ) {
-                                            volume.set(level);
-                                            muted.set(false);
-                                            v.set_volume(level);
+                                        if let Ok(v) = event_target_value(&e).parse() {
+                                            previewing.set(false);
+                                            seek(v)
                                         }
                                     }
                                 />
-                                <button
-                                    class="quiet"
-                                    aria-pressed=move || looping.get().to_string()
-                                    on:click=move |_| looping.update(|l| *l = !*l)
-                                >
-                                    "Loop"
-                                </button>
-                                <button class="quiet" data-test="mix" on:click=mix>
-                                    "Audio tracks"
-                                </button>
-                                <button
-                                    class="icon-button"
-                                    title="Full screen (F)"
-                                    on:click=move |_| fullscreen()
-                                >
-                                    <Icon name="full" />
-                                </button>
+                                <span class="time">{move || clock(length.get())}</span>
+                            </div>
+                            <div class="control-row">
+                                <div class="pill">
+                                    <button
+                                        class="icon-button"
+                                        title="Mute"
+                                        aria-label="Mute"
+                                        disabled=move || !audio.with(Vec::is_empty)
+                                        on:click=move |_| muted.update(|m| *m = !*m)
+                                    >
+                                        <Show
+                                            when=move || muted.get()
+                                            fallback=|| view! { <Icon name="volume" /> }
+                                        >
+                                            <Icon name="muted" />
+                                        </Show>
+                                    </button>
+                                    <input
+                                        type="range"
+                                        class="volume"
+                                        aria-label="Volume"
+                                        min="0"
+                                        max="1"
+                                        step="0.05"
+                                        prop:value=move || volume.get().to_string()
+                                        on:input=move |e| {
+                                            if let (Some(v), Ok(level)) = (
+                                                video.get_untracked(),
+                                                event_target_value(&e).parse::<f64>(),
+                                            ) {
+                                                volume.set(level);
+                                                muted.set(false);
+                                                v.set_volume(level);
+                                            }
+                                        }
+                                    />
+                                </div>
+                                <div class="transport">
+                                    <button
+                                        class="icon-button"
+                                        data-test="prev-clip"
+                                        title="Previous clip (Up arrow)"
+                                        aria-label="Previous clip"
+                                        on:click=move |_| neighbour(-1)
+                                    >
+                                        <Icon name="previous" />
+                                    </button>
+                                    <button
+                                        class="icon-button"
+                                        title="Back 5 seconds (J)"
+                                        aria-label="Back 5 seconds"
+                                        on:click=move |_| skip(-5.0)
+                                    >
+                                        <Icon name="back5" />
+                                    </button>
+                                    <button
+                                        class="play-big"
+                                        data-test="play"
+                                        aria-label=move || if playing.get() { "Pause" } else { "Play" }
+                                        title="Play or pause (Space)"
+                                        on:click=move |_| toggle()
+                                    >
+                                        <Show
+                                            when=move || playing.get()
+                                            fallback=|| view! { <Icon name="play" /> }
+                                        >
+                                            <Icon name="pause" />
+                                        </Show>
+                                    </button>
+                                    <button
+                                        class="icon-button"
+                                        title="Forward 5 seconds (L)"
+                                        aria-label="Forward 5 seconds"
+                                        on:click=move |_| skip(5.0)
+                                    >
+                                        <Icon name="forward5" />
+                                    </button>
+                                    <button
+                                        class="icon-button"
+                                        data-test="next-clip"
+                                        title="Next clip (Down arrow)"
+                                        aria-label="Next clip"
+                                        on:click=move |_| neighbour(1)
+                                    >
+                                        <Icon name="next" />
+                                    </button>
+                                </div>
+                                <div class="pill end">
+                                    <button
+                                        class="quiet speed"
+                                        data-test="speed"
+                                        title="Playback speed"
+                                        on:click=move |_| {
+                                            let now = speed.get_untracked();
+                                            let at = SPEEDS.iter().position(|s| *s == now).unwrap_or(2);
+                                            set_speed(SPEEDS[(at + 1) % SPEEDS.len()].to_owned())
+                                        }
+                                    >
+                                        {move || format!("{}x", speed.get())}
+                                    </button>
+                                    <button
+                                        class="icon-button"
+                                        title="Loop"
+                                        aria-label="Loop"
+                                        aria-pressed=move || looping.get().to_string()
+                                        on:click=move |_| looping.update(|l| *l = !*l)
+                                    >
+                                        <Icon name="loop" />
+                                    </button>
+                                    <button
+                                        class="icon-button"
+                                        data-test="mix"
+                                        title="Audio tracks"
+                                        aria-label="Audio tracks"
+                                        on:click=mix
+                                    >
+                                        <Icon name="tracks" />
+                                    </button>
+                                    <button
+                                        class="icon-button"
+                                        title="Full screen (F)"
+                                        aria-label="Full screen"
+                                        on:click=move |_| fullscreen()
+                                    >
+                                        <Icon name="full" />
+                                    </button>
+                                </div>
                             </div>
                             <crate::mixer::Mixer paths=audio.read_only() />
                         </div>
                     </div>
-                    <button
-                        class="step"
-                        data-test="next-clip"
-                        aria-label="Next clip"
-                        title="Next clip (Down arrow)"
-                        on:click=move |_| neighbour(1)
-                    >
-                        <Icon name="right" />
-                    </button>
                     </div>
                     <div class="nearby" hidden=move || mode.get() == "Editor">
                         <For

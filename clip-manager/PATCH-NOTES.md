@@ -3,6 +3,12 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 1.4.0 (2026-12-03)
+
+**A new look for watching clips.** Review shows the video much bigger, with Delete, Vault and Keep
+under it. The player has one timeline with previous, skip, play and next in the middle, and full
+screen has a floating bar. Speed is one button that cycles; frame stepping stays on the , and . keys.
+
 ## 1.3.0 (2026-12-03)
 
 **Vault now moves the clip** instead of copying it, so it no longer takes up space twice. Undo
