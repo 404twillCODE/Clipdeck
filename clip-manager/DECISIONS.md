@@ -18,7 +18,7 @@
 
 ## Current limits
 
-Name: Clipdeck, chosen by the user (earlier working names were Clip Manager and SpliceWren). An unrelated Apple app is called Clip Deck. The logo is three neon-outline cards with a play mark; every icon is drawn by `app/icons/make-icons.py`.
+Name: Clipdeck, chosen by the user (earlier working names were Clip Manager and SpliceWren). An unrelated Apple app is called Clip Deck. The logo is two angled corners, orange and purple, around a play mark, chosen by the user on 2026-12-04; every icon is drawn by `app/icons/make-icons.py`.
 
 ## Desktop refresh
 

@@ -3,6 +3,8 @@
 `Clipdeck_..._aarch64.dmg` for a Mac with Apple silicon (`Clipdeck_..._x64.dmg` for an Intel Mac),
 or `Clipdeck_..._amd64.AppImage` for Linux (`Clipdeck_..._amd64.deb` for Ubuntu and Debian).
 
+**A new logo** (2.1.0).
+
 **Tabbing out keeps your game** (2.0.1).
 
 **A whole new look** (2.0.0). One click now selects a clip; double-click to watch.

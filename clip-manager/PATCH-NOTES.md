@@ -3,6 +3,10 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.1.0 (2026-12-04)
+
+**A new logo** to match the new look: an orange corner and a purple corner around a play mark.
+
 ## 2.0.1 (2026-12-03)
 
 **Tabbing out keeps your game.** While a game Clipdeck is sure of is running (one it knows, one you

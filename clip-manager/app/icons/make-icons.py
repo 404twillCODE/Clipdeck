@@ -1,8 +1,8 @@
-"""Draw every Clipdeck icon from one design: three neon-outline cards and a play mark.
+"""Draw every Clipdeck icon from one design: two angled corners around a play mark.
 
 Run `python make-icons.py` after changing the design. Needs Pillow and Microsoft Edge.
-On a Mac, `python3 make-icons.py --mac` draws only the Mac icons (icon.icns and icon.png)
-with Edge or Google Chrome, leaving the Windows files as they are.
+`--mac` draws only the Mac icons (icon.icns and icon.png) with Edge or Google Chrome,
+leaving the Windows files as they are. Without `--mac` they are drawn along with the rest.
 """
 import os
 import subprocess
@@ -14,24 +14,23 @@ from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
 SITE = HERE.parents[2] / "website" / "assets"
-INK = "#14141F"
-ORANGE, TEAL, CREAM = "#E4572E", "#17A398", "#F5F1E8"
+INK = "#0B0C0F"
+ORANGE, PURPLE, WHITE = "#FF5A1F", "#7C3AED", "#F4F5F7"
+# The tile, with its top right and bottom left corners cut.
+TILE = "M0 0H82L100 18V100H18L0 82Z"
 
 
 def mark(stroke):
-    return f"""<g fill="{INK}" stroke-width="{stroke}" stroke-linejoin="round">
-    <rect x="17" y="27" width="36" height="52" rx="8" stroke="{ORANGE}" transform="rotate(-19 35 53)"/>
-    <rect x="47" y="27" width="36" height="52" rx="8" stroke="{TEAL}" transform="rotate(19 65 53)"/>
-    <rect x="31" y="19" width="38" height="58" rx="8" stroke="{CREAM}"/>
-  </g>
-  <path d="M44 38L60 48L44 58Z" fill="{CREAM}" stroke="{CREAM}" stroke-width="{stroke * 0.6:g}" stroke-linejoin="round"/>"""
+    return f"""<path d="M14 52V14H52" fill="none" stroke="{ORANGE}" stroke-width="{stroke}"/>
+  <path d="M86 48V86H48" fill="none" stroke="{PURPLE}" stroke-width="{stroke}"/>
+  <path d="M36 30L72 50L36 70Z" fill="{WHITE}"/>"""
 
 
-def svg(stroke, zoom=1.0):
+def svg(stroke, zoom):
     # `zoom` fills more of the tile, for sizes where every pixel counts.
     place = f"translate(50 50) scale({zoom}) translate(-50 -50)"
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <rect width="100" height="100" rx="22" fill="{INK}"/>
+  <path d="{TILE}" fill="{INK}"/>
   <g transform="{place}">
   {mark(stroke)}
   </g>
@@ -39,8 +38,8 @@ def svg(stroke, zoom=1.0):
 """
 
 
-FULL = svg(5, 1.04)
-SMALL = svg(7.5, 1.14)
+FULL = svg(10, 0.82)
+SMALL = svg(12, 0.92)
 
 
 def edge():
@@ -100,6 +99,12 @@ def mac():
         compact = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
         compact.alpha_composite(shrink(small, 896), (64, 64))
         canvas.resize((512, 512), Image.LANCZOS).save(HERE / "icon.png")
+        if sys.platform != "darwin":
+            # No `iconutil` here: Pillow writes the same file.
+            sizes = [compact.resize((n, n), Image.LANCZOS) for n in (16, 32)]
+            sizes += [canvas.resize((n, n), Image.LANCZOS) for n in (64, 128, 256, 512)]
+            canvas.save(HERE / "icon.icns", append_images=sizes)
+            return
         iconset = work / "icon.iconset"
         iconset.mkdir()
         for size in (16, 32, 128, 256, 512):
@@ -115,6 +120,7 @@ def main():
     if "--mac" in sys.argv:
         mac()
         return
+    mac()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         work = Path(folder)
         full = render(FULL, work, "full")
