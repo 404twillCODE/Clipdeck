@@ -3,6 +3,19 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.0.0 (2026-12-03)
+
+**A whole new look**, with one Home showing your new clips, library and Vault.
+
+What moved:
+- **One click selects a clip** and shows a bar of actions. **Double-click** to watch.
+- The top bar has no section names. Use **See all** on Home for the library and Vault.
+- **Games** is a button in the library, and the library's folders run along the top.
+- **Sort them** on Home starts sorting. The new-clip count left the top bar.
+- Right-click has Play, Edit, Copy, Vault and Delete as icons.
+
+Also: the player's timeline shows pictures from the clip, and sorting shows what is up next.
+
 ## 1.5.0 (2026-12-03)
 
 **A real editor.** Press Edit to trim the ends, split, take pieces out and zoom in. **Save clip**

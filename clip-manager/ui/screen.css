@@ -695,3 +695,19 @@ input:not([type="checkbox"]):not([type="range"]), select, textarea { border-radi
 .clip-menu .menu-icons { flex-wrap: wrap; }
 /* Room for the pictures from the start, so the video does not resize when they arrive. */
 .controls .timeline .track { height: 48px; }
+
+/* Right-click D: the five main actions in one row. Only an armed Delete takes its own. */
+.clip-menu .menu-icons button { flex: 1 1 0; min-width: 42px; padding: 0; }
+.clip-menu .menu-icons button.danger.sure { flex: 1 0 100%; padding: 0 8px; }
+
+/* Angular everywhere: no circles or soft corners left over from the old look. */
+button.play-big, button.play-big:hover:not(:disabled) { border-radius: 0; border: 0; background: var(--accent); color: var(--accent-ink); }
+button.play-big { clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); }
+button.play-big:hover:not(:disabled) { filter: brightness(1.12); }
+button.round, .icon-button, .pill, .link-pill, .computer, .game-tile, .card-box, .settings-card, .wizard-card, .category, .game-now, .add-computer { border-radius: 0; }
+.link-pill, .link-pill.on { background: var(--surface); border-color: transparent; text-transform: uppercase; }
+.computer.mine, .computer.on { border-color: var(--accent); }
+
+/* The Vault is marked by its purple line. */
+.library:has([data-test="view-Vault"][aria-pressed="true"]) .folders { border-bottom: 3px solid var(--vault); }
+.titlebar .icon-button, .update-pill, .link-pill, .note, .roles button, .marked, .palette-box, .palette-input, .panel, .folder-list li, .rule, .output, .action-list, .whats-new, .update-ask, button.near { border-radius: 0; }
