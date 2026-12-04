@@ -114,6 +114,18 @@ pub fn Home(state: State) -> impl IntoView {
             if let Ok(all) = all {
                 if recent.get_untracked() != all {
                     remember(&all[..all.len().min(200)]);
+                    // The action bar never stays on a clip that has gone.
+                    if state.screen.get_untracked() == "Home"
+                        && state.picked.with_untracked(|p| {
+                            p.as_ref().is_some_and(|p| {
+                                !all.iter()
+                                    .chain(kept.iter())
+                                    .any(|e| e.id == p.id && e.path == p.path)
+                            })
+                        })
+                    {
+                        state.picked.set(None);
+                    }
                     recent.set(all);
                 }
                 loaded.set(true);

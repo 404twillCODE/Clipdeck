@@ -229,17 +229,6 @@ pub fn TitleBar(state: State, section: RwSignal<&'static str>) -> impl IntoView 
     let screen = state.screen;
     let ready = move || !matches!(screen.get(), "Setup" | "Welcome");
     // The number on Review: clips nobody has looked at yet.
-    Effect::new(move |_| {
-        state.revision.track();
-        if !ready() {
-            return;
-        }
-        spawn_local(async move {
-            if let Ok(new) = crate::home::clips("New").await {
-                state.waiting.try_set(new.len());
-            }
-        });
-    });
     let link = move || {
         let health = state.health.get();
         let text = health.get(2).cloned().unwrap_or_default();

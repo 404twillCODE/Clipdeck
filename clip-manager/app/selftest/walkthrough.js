@@ -254,6 +254,19 @@
       await until(() => !!$(test("action-bar")), "One click brings up the action bar");
       assert(!$(".inspector"), "One click does not open the clip");
       await shot("action-bar");
+      const files = await one("SELECT count(*) FROM clips WHERE path<>''");
+      $(test("action-bar")).querySelector("[data-test=bar-close], .icon-button").click();
+      await until(() => !$(test("action-bar")), "The bar closes");
+      $(".tile .open").click();
+      await until(() => !!$(test("action-bar")), "The bar again");
+      // The second half of a double click must not reach Delete.
+      $(test("bar-delete")).click(); $(test("bar-delete")).click();
+      await delay(100);
+      assert(!has(test("action-bar"), "forever"), "A press as the bar appears does nothing");
+      await delay(600);
+      $(test("bar-delete")).click(); $(test("bar-delete")).click();
+      await delay(500);
+      assert((await one("SELECT count(*) FROM clips WHERE path<>''")) === files, "Two quick presses delete nothing");
       key($(test("action-bar")), "Escape");
       await until(() => !$(test("action-bar")), "Escape closes the action bar");
     });
@@ -378,7 +391,7 @@
       const el = $(test("game-Training Circuit")); el.value = "Practice Track"; key(el, "Enter");
       await until(async () => (await one("SELECT count(*) FROM details WHERE game='Practice Track'")) === 4, "Game renamed everywhere");
       await shot("games");
-      await click("nav-Home"); await click("all-games");
+      await click("nav-Home"); await click("nav-Library"); await click("all-games");
       await until(() => !!$(test("games-Practice Track")), "Games page lists the game");
       await shot("games-page");
     });

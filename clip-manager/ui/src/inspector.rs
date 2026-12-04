@@ -281,7 +281,7 @@ pub fn Inspector(
         }
         let ask = move || {
             // Flicking through clips must not make pictures for every one of them.
-            if !still_open(chosen) || asked_strip.try_get_value() == Some(now) {
+            if !still_open(chosen) || asked_strip.try_get_value().is_none_or(|a| a == now) {
                 return;
             }
             asked_strip.set_value(now);
@@ -291,7 +291,8 @@ pub fn Inspector(
                     serde_wasm_bindgen::from_value::<Vec<String>>(v).map_err(|e| e.to_string())
                 });
                 if let Ok(frames) = frames {
-                    if still_open(chosen) {
+                    // Not the pictures of a file that has since been trimmed.
+                    if still_open(chosen) && asked_strip.try_get_value() == Some(now) {
                         strip.set(frames);
                     }
                 }

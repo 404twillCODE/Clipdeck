@@ -138,7 +138,12 @@ pub fn ClipMenu(state: State) -> impl IntoView {
                         </button>
                         <button role="menuitem" class="danger" class:sure=sure data-test="menu-delete"
                             aria-label="Delete" title="Delete"
-                            on:click=move |_| if sure.get_untracked() { remove(state, id) } else { sure.set(true) }>
+                            on:click=move |e| {
+                                if e.detail() > 1 {
+                                    return;
+                                }
+                                if sure.get_untracked() { remove(state, id) } else { sure.set(true) }
+                            }>
                             <Icon name="trash" />
                             {move || sure.get().then_some("Delete forever?")}
                         </button>
@@ -174,10 +179,18 @@ pub fn ActionBar(state: State) -> impl IntoView {
         state.tab.track();
         state.picked.set(None);
     });
+    // A double click on a clip must never reach a button that has just appeared under the
+    // pointer, and the two presses that delete must be two separate ones.
+    let appeared = StoredValue::new(0.0f64);
+    let asked_at = StoredValue::new(0.0f64);
     Effect::new(move |_| {
         state.picked.track();
         sure.set(false);
+        appeared.set_value(js_sys::Date::now());
     });
+    let meant = move |event: &web_sys::MouseEvent| {
+        event.detail() <= 1 && js_sys::Date::now() - appeared.get_value() > 500.0
+    };
     let escape = window_event_listener(leptos::ev::keydown, move |event| {
         if event.key() == "Escape"
             && state.menu.with_untracked(Option::is_none)
@@ -213,15 +226,26 @@ pub fn ActionBar(state: State) -> impl IntoView {
                     <button data-test="bar-rename" on:click=move |_| view(state, c.clone(), "Player", true)>
                         <Icon name="edit" />"Rename"
                     </button>
-                    <button data-test="bar-favorite" aria-pressed=favorite.to_string() on:click=move |_| star(state, id)>
+                    <button data-test="bar-favorite" aria-pressed=favorite.to_string() on:click=move |e| { if meant(&e) { star(state, id) } }>
                         <Icon name="star" />"Favorite"
                     </button>
                     <span class="grow"></span>
-                    <button class="vault" data-test="bar-vault" on:click=move |_| manage(state, id, "vault", "Moved to Vault.")>
+                    <button class="vault" data-test="bar-vault" on:click=move |e| { if meant(&e) { manage(state, id, "vault", "Moved to Vault.") } }>
                         <Icon name="vault" />"Vault"
                     </button>
                     <button class="danger" data-test="bar-delete"
-                        on:click=move |_| if sure.get_untracked() { remove(state, id) } else { sure.set(true) }>
+                        on:blur=move |_| sure.set(false)
+                        on:click=move |e| {
+                            if !meant(&e) {
+                                return;
+                            }
+                            if !sure.get_untracked() {
+                                sure.set(true);
+                                asked_at.set_value(js_sys::Date::now());
+                            } else if js_sys::Date::now() - asked_at.get_value() >= 600.0 {
+                                remove(state, id)
+                            }
+                        }>
                         <Icon name="trash" />
                         {move || if sure.get() { "Delete forever?" } else { "Delete" }}
                     </button>

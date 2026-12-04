@@ -685,3 +685,13 @@ input:not([type="checkbox"]):not([type="range"]), select, textarea { border-radi
 .inspector.editing .editing-tag { display: block; color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
 .inspector.editing .inspector-head :is([data-test="favorite"], [data-test="delete"], button.vault, [data-test="share"]) { display: none; }
 .inspector.editing .inspector-head [data-test="mode-Details"] { margin-left: auto; }
+
+/* The action bar floats, so nothing moves under the pointer when it appears, and it
+   lets the second half of a double click through to the clip. */
+.action-bar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; animation: bar-wait 0.5s; }
+@keyframes bar-wait { from, to { pointer-events: none; } }
+.content:has(> .action-bar) :is(.page, .scroll-grid) { padding-bottom: 96px; }
+.content:has(> .action-bar) ~ .toast, body:has(.action-bar) .toast { bottom: 96px; }
+.clip-menu .menu-icons { flex-wrap: wrap; }
+/* Room for the pictures from the start, so the video does not resize when they arrive. */
+.controls .timeline .track { height: 48px; }

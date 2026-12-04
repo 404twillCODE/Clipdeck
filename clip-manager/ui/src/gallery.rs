@@ -307,7 +307,21 @@ fn Tile(
             <button
                 class="open"
                 title=name.clone()
-                on:click=move |_| picked.set(Some(clicked.clone()))
+                // While clips are ticked, a click ticks: one bar at a time.
+                on:click=move |_| {
+                    if batch.with_untracked(Vec::is_empty) {
+                        picked.set(Some(clicked.clone()))
+                    } else {
+                        batch
+                            .update(|v| {
+                                if v.contains(&id) {
+                                    v.retain(|n| *n != id)
+                                } else {
+                                    v.push(id)
+                                }
+                            })
+                    }
+                }
                 on:dblclick=move |_| watch(opened.clone())
                 on:keydown=move |e| {
                     if e.key() == "Enter" {
@@ -374,6 +388,14 @@ pub fn Gallery(state: State) -> impl IntoView {
                         game.set(String::new());
                     }
                     batch.update(|ids| ids.retain(|id| found.iter().any(|e| e.id == *id)));
+                    // The action bar never stays on a clip that has gone.
+                    if state.picked.with_untracked(|p| {
+                        p.as_ref().is_some_and(|p| {
+                            !found.iter().any(|e| e.id == p.id && e.path == p.path)
+                        })
+                    }) {
+                        state.picked.set(None);
+                    }
                     items.set(found);
                 }
                 Err(e) => status.set(e),
