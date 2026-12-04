@@ -3,6 +3,7 @@ mod actions;
 mod agent;
 mod analyze;
 mod art;
+mod cuts;
 mod desktop;
 mod edit;
 mod library;

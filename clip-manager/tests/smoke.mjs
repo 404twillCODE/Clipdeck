@@ -181,9 +181,8 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  await click("review-sound");
  const reviewing=await evaluate("document.querySelector('[data-test=review-rename]').textContent");
  await click("review-trim");
- await until(()=>evaluate("!!document.querySelector('.inspector.editing .trim-lengths')"),"Trim from review");
+ await until(()=>evaluate("!!document.querySelector('.inspector.editing .trim')"),"Trim from review");
  await until(()=>evaluate("document.querySelector('#clip-player')?.readyState>=1"),"Clip to trim");
- assert.equal(await evaluate("document.querySelectorAll('.trim-lengths .chip').length"),1,"A short clip offers no shorter lengths");
  await click("close-inspector");
  await until(()=>evaluate("document.querySelector('[data-test=review-rename]')?.textContent==="+JSON.stringify(reviewing)),"Back to the same clip");
  await until(()=>evaluate("document.querySelector('#review-player')?.readyState>=1"),"Review plays again");
@@ -264,7 +263,7 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  await input("[data-test=trim-start]","0.5");await input("[data-test=trim-end]","2.5");
  await until(()=>has(".trim .selection","0:02.0"),"Trim handles");
  await until(()=>evaluate("document.querySelectorAll('.filmstrip img').length>=10"),"Timeline frames");
- await evaluate("Array.from(document.querySelectorAll('.trim button')).find(b=>b.textContent.includes('Play selection')).click()");
+ await click("play-cut");
  await until(()=>evaluate("(()=>{const v=document.querySelector('#clip-player');return v.paused&&v.currentTime>=2.4})()"),"Selection stops at its end");
  await screenshot("editor");
  await click("mix");await until(()=>evaluate("document.querySelectorAll('audio').length===2"),"Two independent audio tracks");
@@ -335,7 +334,7 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  await until(()=>evaluate("Array.from(document.querySelectorAll('.tile .open')).some(b=>b.title==='Obs shaped.mkv')"),"MKV listed");
  await evaluate("Array.from(document.querySelectorAll('.tile .open')).find(b=>b.title==='Obs shaped.mkv').click()");
  await until(()=>evaluate("document.querySelector('#clip-player')?.duration>59"),"MKV plays");
- await click("mode-Editor");await click("keep-5");await click("save-trim");await delay(800);await click("save-trim");
+ await click("mode-Editor");await evaluate("(()=>{const e=document.querySelector('[data-test=trim-start]');e.value=document.querySelector('#clip-player').duration-5;e.dispatchEvent(new Event('input',{bubbles:true}))})()");await click("save-trim");await delay(800);await click("save-trim");
  await until(()=>evaluate("/Trimmed to [5-8] seconds/.test(document.querySelector('.toast')?.textContent||'')"),"MKV trimmed to about five seconds");
  await until(()=>evaluate("document.querySelector('#clip-player')?.duration<8.5"),"Player shows the short MKV");
  console.log("OBS shaped MKV, last 5 seconds kept:",await evaluate("document.querySelector('.toast span').textContent"));

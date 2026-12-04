@@ -40,3 +40,7 @@ Versions before 1.0, and the earlier SpliceWren apps, do not follow this and can
   is what the caller was looking at; a clip that no longer has it is refused.
   `export_clip` still makes a separate copy. `rename_game` (`from`, `to`), and the `game`
   action of `manage`.
+- 1.5.0: `trim_clip` and `export_clip` take `pieces` (a list of `[start, end]` to keep) and `zoom`
+  (`x`, `y`, `w`, `h` as fractions of the picture, or null). Without `pieces`, `start` and `end` are
+  used. Callers send `start` and `end` too only for one piece with no zoom, which older versions
+  can do; they refuse anything else.

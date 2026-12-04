@@ -1,5 +1,6 @@
 mod activity;
 mod computers;
+mod editor;
 mod forms;
 mod gallery;
 mod games_page;

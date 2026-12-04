@@ -1,11 +1,13 @@
-//! Trimming replaces the clip: the part kept takes the original's name and place, with its
-//! tags and favorite. Streams are copied, never re-encoded, so nothing loses quality.
+//! Saving an edit replaces the clip: the result takes the original's name and place, with its
+//! tags and favorite. A trim of the ends copies the streams, so nothing loses quality; cutting
+//! out the middle or zooming re-encodes (see `cuts`).
 //!
 //! The order matters. The new file is written and flushed to disk and checked, the swap
 //! is noted in the database before it happens, and the original is removed last. A crash
 //! or power cut at any point leaves either the original or the finished trim.
 use super::*;
 use clip_media::Quiet;
+use cuts::Edit;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::process::Command;
 
@@ -68,7 +70,13 @@ fn describe(probe: &Path, video: &Path) -> Result<Contents> {
 }
 
 /// Cuts `start..end` into `output`, copying every stream as it is.
-fn cut(ffmpeg: &Path, input: &Path, output: &Path, start: f64, end: f64) -> Result<()> {
+fn cut(
+    ffmpeg: &Path,
+    input: &Path,
+    output: &Path,
+    (start, end): (f64, f64),
+    ticket: u64,
+) -> Result<()> {
     let mut cmd = Command::new(ffmpeg);
     cmd.quiet()
         .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"])
@@ -83,15 +91,10 @@ fn cut(ffmpeg: &Path, input: &Path, output: &Path, start: f64, end: f64) -> Resu
     {
         cmd.args(["-movflags", "+faststart"]);
     }
-    let result = cmd.arg(output).output()?;
-    ensure!(
-        result.status.success(),
-        "Trimming failed: {}",
-        String::from_utf8_lossy(&result.stderr)
-            .chars()
-            .take(600)
-            .collect::<String>()
-    );
+    cmd.args(["-progress", "pipe:1"]).arg(output);
+    if let Some(said) = edit::watch_ffmpeg(cmd, ticket)? {
+        anyhow::bail!("Trimming failed: {said}");
+    }
     Ok(())
 }
 
@@ -162,16 +165,14 @@ struct Job {
     path: PathBuf,
     vault: Option<PathBuf>,
     id: i64,
+    /// For Stop: see `edit::ticket`.
+    ticket: u64,
 }
 
 /// `seen` is the length the person was looking at when they chose what to keep.
-fn replace(job: &Job, start: f64, end: f64, seen: f64) -> Result<String> {
+fn replace(job: &Job, edit: &Edit, seen: f64) -> Result<String> {
     let Job { data, path, id, .. } = job;
     let (id, path) = (*id, path.as_path());
-    ensure!(
-        start.is_finite() && end.is_finite() && start >= 0.0 && end - start >= 0.1,
-        "End must follow start"
-    );
     ensure!(
         !job.vault.as_ref().is_some_and(|v| path.starts_with(v)),
         "Clips in the Vault are kept whole. Trim a clip before moving it there."
@@ -182,11 +183,13 @@ fn replace(job: &Job, start: f64, end: f64, seen: f64) -> Result<String> {
         (before.seconds - seen).abs() < 0.5,
         "This clip changed since you opened it. Open it again."
     );
+    edit.check(before.seconds)?;
+    let plain = edit.is_plain();
+    let (start, end) = (edit.pieces[0].0, edit.pieces[0].1.min(before.seconds));
     ensure!(
-        start < before.seconds && (start > 0.05 || end < before.seconds - 0.05),
+        !plain || start > 0.05 || end < before.seconds - 0.05,
         "Move an end first: the whole clip is selected"
     );
-    let end = end.min(before.seconds);
     let mut db = clip_core::open_db(&data.join("library.sqlite"))?;
     let started_as = identity(path)?;
     // Never replace a different file that has since taken this name.
@@ -206,17 +209,50 @@ fn replace(job: &Job, start: f64, end: f64, seen: f64) -> Result<String> {
         .tempdir_in(folder)?;
     let extension = extension_for(path);
     let fresh = work.path().join(format!("trim.{extension}"));
-    cut(&job.ffmpeg, path, &fresh, start, end)?;
-    let after = describe(&job.probe, &fresh)?;
-    // A copy may start earlier, on the keyframe before the cut, but never ends short.
-    ensure!(
-        after.seconds >= end - start - 0.15 && after.seconds <= end + 0.5,
-        "The trimmed video did not come out the right length, so nothing was changed"
-    );
-    ensure!(
-        after.streams == before.streams,
-        "The trimmed video would have lost a track, so nothing was changed"
-    );
+    let after = if plain {
+        cut(&job.ffmpeg, path, &fresh, (start, end), job.ticket)?;
+        let after = describe(&job.probe, &fresh)?;
+        // A copy may start earlier, on the keyframe before the cut, but never ends short.
+        ensure!(
+            after.seconds >= end - start - 0.15 && after.seconds <= end + 0.5,
+            "The trimmed video did not come out the right length, so nothing was changed"
+        );
+        ensure!(
+            after.streams == before.streams,
+            "The trimmed video would have lost a track, so nothing was changed"
+        );
+        after
+    } else {
+        let source = cuts::source(&job.probe, path)?;
+        ensure!(
+            source.other == 0,
+            "This video has extra tracks that cutting or zooming would lose. Trim the ends only."
+        );
+        ensure!(
+            !source.deep,
+            "Cutting or zooming would lower this video's colour depth. Trim the ends only."
+        );
+        cuts::join(&job.ffmpeg, &source, path, &fresh, edit, job.ticket)?;
+        let after = describe(&job.probe, &fresh)?;
+        let wanted: f64 = edit
+            .pieces
+            .iter()
+            .map(|&(a, b)| b.min(before.seconds) - a)
+            .sum();
+        let slack = 0.3 + 0.05 * edit.pieces.len() as f64;
+        ensure!(
+            (after.seconds - wanted).abs() <= slack,
+            "The new video did not come out the right length, so nothing was changed"
+        );
+        let made = cuts::source(&job.probe, &fresh)?;
+        ensure!(
+            made.audio == source.audio
+                && made.width == source.width / 2 * 2
+                && made.height == source.height / 2 * 2,
+            "The new video would have lost a track, so nothing was changed"
+        );
+        after
+    };
     let modified = fs::metadata(path)?.modified()?;
     {
         let file = fs::File::options().write(true).open(&fresh)?;
@@ -245,6 +281,8 @@ fn replace(job: &Job, start: f64, end: f64, seen: f64) -> Result<String> {
         path.file_name().context("Missing name")?.to_string_lossy()
     ));
     ensure!(!aside.exists(), "An earlier trim left {}", aside.display());
+    // The last moment Stop can leave everything as it was.
+    ensure!(!edit::stopped(job.ticket), "Cancelled");
     let mut swap = Swap {
         clip: id,
         original: path.to_owned(),
@@ -287,17 +325,29 @@ fn replace(job: &Job, start: f64, end: f64, seen: f64) -> Result<String> {
             "UPDATE details SET duration=? WHERE clip=?",
             params![after.seconds.round().max(1.0) as i64, id],
         )?;
-        // Markers move with the picture; ones that were cut off go.
-        let first = (start * 1000.0) as i64;
-        let last = (end * 1000.0) as i64;
-        tx.execute(
-            "DELETE FROM markers WHERE clip_id=? AND (time_ms<? OR time_ms>?)",
-            params![id, first, last],
-        )?;
-        tx.execute(
-            "UPDATE markers SET time_ms=time_ms-? WHERE clip_id=?",
-            params![first, id],
-        )?;
+        // Markers move with the picture; ones that were cut out go.
+        let markers: Vec<(i64, i64)> = {
+            let mut q = tx.prepare("SELECT rowid,time_ms FROM markers WHERE clip_id=?")?;
+            let rows = q.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        // Moving one marker onto another's old time must not trip over it.
+        for &(row, time) in &markers {
+            match edit.moved(time as f64 / 1000.0) {
+                Some(_) => {
+                    tx.execute("UPDATE markers SET time_ms=-1-time_ms WHERE rowid=?", [row])?
+                }
+                None => tx.execute("DELETE FROM markers WHERE rowid=?", [row])?,
+            };
+        }
+        for &(row, time) in &markers {
+            if let Some(now) = edit.moved(time as f64 / 1000.0) {
+                tx.execute(
+                    "UPDATE markers SET time_ms=? WHERE rowid=?",
+                    params![(now * 1000.0).round() as i64, row],
+                )?;
+            }
+        }
         // Undo must not reach back past a trim: its Vault copy is now the only full one.
         tx.execute("DELETE FROM history WHERE clip=?", [id])?;
         tx.execute("UPDATE trims SET done=1 WHERE clip=?", [id])?;
@@ -313,9 +363,10 @@ fn replace(job: &Job, start: f64, end: f64, seen: f64) -> Result<String> {
         );
     }
     recorded?;
-    desktop::record(data, &format!("Trimmed {}", swap.destination.display()));
+    let done = if plain { "Trimmed" } else { "Saved" };
+    desktop::record(data, &format!("{done} {}", swap.destination.display()));
     // Say how long it really is: a copy has to begin on a keyframe.
-    Ok(format!("Trimmed to {:.0} seconds.", after.seconds))
+    Ok(format!("{done} to {:.0} seconds.", after.seconds))
 }
 
 #[tauri::command]
@@ -323,13 +374,15 @@ pub async fn trim_clip(
     app: tauri::AppHandle,
     state: State<'_, Session>,
     id: i64,
-    start: f64,
-    end: f64,
+    pieces: Vec<(f64, f64)>,
+    zoom: Option<cuts::Zoom>,
     length: f64,
 ) -> Result<String, String> {
-    // One at a time: two trims of one clip must not overlap.
-    static ONE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-    let _permit = ONE.acquire().await.map_err(|e| e.to_string())?;
+    // One at a time, and not beside an export: they share the progress and Stop.
+    let ticket = edit::ticket();
+    let _permit = edit::QUEUE.acquire().await.map_err(|e| e.to_string())?;
+    edit::fresh_progress();
+    let wanted = Edit { pieces, zoom };
     let media = app
         .path()
         .resource_dir()
@@ -350,8 +403,9 @@ pub async fn trim_clip(
         path: library::selected(&state, id).map_err(|e| e.to_string())?,
         vault,
         id,
+        ticket,
     };
-    tauri::async_runtime::spawn_blocking(move || replace(&job, start, end, length))
+    tauri::async_runtime::spawn_blocking(move || replace(&job, &wanted, length))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("{e:#}"))
@@ -403,7 +457,80 @@ mod tests {
             path,
             vault: None,
             id: 1,
+            ticket: edit::ticket(),
         })
+    }
+
+    fn ends(start: f64, end: f64) -> Edit {
+        Edit {
+            pieces: vec![(start, end)],
+            zoom: None,
+        }
+    }
+
+    #[test]
+    fn cutting_out_the_middle_and_zooming_keep_every_track() -> Result<()> {
+        for (name, pieces, zoom, expected, marker) in [
+            ("clip.mp4", vec![(0.0, 1.0), (3.0, 6.0)], None, 4.0, 2000),
+            ("clip.mkv", vec![(1.0, 2.0), (3.5, 5.0)], None, 2.5, 1500),
+            (
+                "clip.mp4",
+                vec![(0.0, 6.0)],
+                Some(cuts::Zoom {
+                    x: 0.25,
+                    y: 0.25,
+                    w: 0.5,
+                    h: 0.5,
+                }),
+                6.0,
+                4000,
+            ),
+        ] {
+            let temp = tempfile::tempdir()?;
+            let job = job(temp.path(), name)?;
+            let seen = describe(&job.probe, &job.path)?;
+            replace(&job, &Edit { pieces, zoom }, seen.seconds)?;
+            let now = describe(&job.probe, &job.path)?;
+            assert!((now.seconds - expected).abs() < 0.4, "{}", now.seconds);
+            let after = cuts::source(&job.probe, &job.path)?;
+            assert_eq!((after.audio, after.width, after.height), (2, 128, 96));
+            let db = clip_core::open_db(&job.data.join("library.sqlite"))?;
+            let kept: i64 = db.query_row("SELECT max(time_ms) FROM markers", [], |r| r.get(0))?;
+            assert_eq!(kept, marker);
+            assert!(leftovers(&job.data)?.is_empty());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_re_encode_changes_nothing() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut job = job(temp.path(), "clip.mp4")?;
+        let before = fs::read(&job.path)?;
+        job.ffmpeg = job.data.join("no-such-ffmpeg");
+        let edit = Edit {
+            pieces: vec![(0.0, 1.0), (3.0, 6.0)],
+            zoom: None,
+        };
+        assert!(replace(&job, &edit, 6.0).is_err());
+        assert_eq!(fs::read(&job.path)?, before);
+        assert!(leftovers(&job.data)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_stopped_save_changes_nothing() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut job = job(temp.path(), "clip.mp4")?;
+        let before = fs::read(&job.path)?;
+        // A ticket from before a press of Stop.
+        job.ticket = u64::MAX;
+        for pieces in [vec![(1.0, 3.0)], vec![(0.0, 1.0), (3.0, 6.0)]] {
+            assert!(replace(&job, &Edit { pieces, zoom: None }, 6.0).is_err());
+        }
+        assert_eq!(fs::read(&job.path)?, before);
+        assert!(leftovers(&job.data)?.is_empty());
+        Ok(())
     }
 
     fn leftovers(folder: &Path) -> Result<Vec<String>> {
@@ -419,7 +546,7 @@ mod tests {
             let temp = tempfile::tempdir()?;
             let job = job(temp.path(), name)?;
             let seen = describe(&job.probe, &job.path)?;
-            replace(&job, 2.0, 5.0, seen.seconds)?;
+            replace(&job, &ends(2.0, 5.0), seen.seconds)?;
             let now = describe(&job.probe, &job.path)?;
             assert!(now.seconds < 4.5, "{}", now.seconds);
             assert_eq!(now.streams, seen.streams, "every track stays as it was");
@@ -459,7 +586,7 @@ mod tests {
             (1.0, 3.0, 30.0),
         ] {
             assert!(
-                replace(&job, start, end, seen).is_err(),
+                replace(&job, &ends(start, end), seen).is_err(),
                 "{start} {end} {seen}"
             );
         }
@@ -473,11 +600,11 @@ mod tests {
         let mut job = job(temp.path(), "clip.mp4")?;
         let before = fs::read(&job.path)?;
         job.vault = Some(job.data.clone());
-        assert!(replace(&job, 1.0, 3.0, 6.0).is_err());
+        assert!(replace(&job, &ends(1.0, 3.0), 6.0).is_err());
         job.vault = None;
         clip_core::open_db(&job.data.join("library.sqlite"))?
             .execute("INSERT INTO identities VALUES (1,'another file')", [])?;
-        assert!(replace(&job, 1.0, 3.0, 6.0).is_err());
+        assert!(replace(&job, &ends(1.0, 3.0), 6.0).is_err());
         assert_eq!(fs::read(&job.path)?, before);
         Ok(())
     }

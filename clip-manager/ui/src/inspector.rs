@@ -1,50 +1,18 @@
 //! The selected clip, filling the window: watching, trimming and details.
 use super::*;
+use crate::editor::{Cuts, Editor, MIN_PIECE};
 use crate::gallery::{file_url, Change, Entry, Id, Play, Poster};
 use crate::icons::Icon;
 use crate::util::{clock, day_label, duration, request, stem, tidy};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
-struct Export {
-    id: i64,
-    start: f64,
-    end: f64,
-    mode: String,
-}
-#[derive(Serialize)]
 struct ExportStatus {
     cancel: bool,
 }
 /// Clips shown under the player, either side of the open one.
 const NEAR: usize = 3;
-/// Shortest selection the trim handles allow, in seconds.
-const MIN_TRIM: f64 = 0.1;
 const SPEEDS: [&str; 5] = ["0.25", "0.5", "1", "1.5", "2"];
-
-/// The one-press lengths offered for a clip: only ones shorter than it, and at most the
-/// six longest, so a long recording is offered minutes rather than seconds.
-fn lengths(total: f64) -> Vec<(u32, String)> {
-    const CHOICES: [u32; 10] = [5, 10, 20, 30, 60, 120, 300, 600, 1200, 1800];
-    let fitting: Vec<u32> = CHOICES
-        .into_iter()
-        .filter(|&seconds| f64::from(seconds) + 0.5 < total)
-        .collect();
-    let mut found = vec![(0, "Whole clip".to_owned())];
-    found.extend(
-        fitting[fitting.len().saturating_sub(6)..]
-            .iter()
-            .map(|&seconds| {
-                let label = match seconds {
-                    60 => "Last minute".to_owned(),
-                    s if s < 60 => format!("Last {s} seconds"),
-                    s => format!("Last {} minutes", s / 60),
-                };
-                (seconds, label)
-            }),
-    );
-    found
-}
 
 /// Where the picture sits inside the video, leaving out black bars.
 #[derive(Clone, Copy, Deserialize)]
@@ -55,8 +23,9 @@ struct Area {
     h: f64,
 }
 
-/// Size and position for the video element so the picture, without its bars, fits the stage.
-fn placement(stage: (f64, f64), video: (f64, f64), area: Option<Area>) -> String {
+/// Where the video element sits on the stage so that the picture, without its bars, fits it:
+/// left, top, and how many screen pixels one video pixel takes.
+fn picture(stage: (f64, f64), video: (f64, f64), area: Option<Area>) -> Option<(f64, f64, f64)> {
     let area = area.unwrap_or(Area {
         x: 0.0,
         y: 0.0,
@@ -64,16 +33,25 @@ fn placement(stage: (f64, f64), video: (f64, f64), area: Option<Area>) -> String
         h: video.1,
     });
     if stage.0 <= 0.0 || stage.1 <= 0.0 || area.w <= 0.0 || area.h <= 0.0 {
-        return "width:100%;height:100%".to_owned();
+        return None;
     }
     let scale = (stage.0 / area.w).min(stage.1 / area.h);
-    format!(
-        "width:{:.1}px;height:{:.1}px;left:{:.1}px;top:{:.1}px",
-        video.0 * scale,
-        video.1 * scale,
+    Some((
         (stage.0 - area.w * scale) / 2.0 - area.x * scale,
         (stage.1 - area.h * scale) / 2.0 - area.y * scale,
-    )
+        scale,
+    ))
+}
+
+fn placement(stage: (f64, f64), video: (f64, f64), area: Option<Area>) -> String {
+    match picture(stage, video, area) {
+        Some((left, top, scale)) => format!(
+            "width:{:.1}px;height:{:.1}px;left:{left:.1}px;top:{top:.1}px",
+            video.0 * scale,
+            video.1 * scale,
+        ),
+        None => "width:100%;height:100%".to_owned(),
+    }
 }
 
 #[component]
@@ -103,8 +81,10 @@ pub fn Inspector(
     let muted = RwSignal::new(false);
     let time = RwSignal::new(0.0f64);
     let length = RwSignal::new(0.0f64);
-    let start = RwSignal::new(0.0f64);
-    let end = RwSignal::new(0.0f64);
+    let cuts = Cuts::new();
+    let (start, end) = (cuts.start, cuts.end);
+    // How far a save or export is; empty when neither is running.
+    let working = RwSignal::new(String::new());
 
     let new_name = RwSignal::new(String::new());
     // Deleting cannot be undone, so the button asks for a second click.
@@ -149,8 +129,6 @@ pub fn Inspector(
     let natural = RwSignal::new((0.0f64, 0.0f64));
     let room = RwSignal::new((0.0f64, 0.0f64));
     let strip = RwSignal::new(Vec::<String>::new());
-    // Playing just the trim selection stops at its end.
-    let previewing = RwSignal::new(false);
     let stage = NodeRef::<leptos::html::Div>::new();
     let measure = move || {
         if let Some(el) = stage.try_get_untracked().flatten() {
@@ -282,12 +260,10 @@ pub fn Inspector(
         playing.set(false);
         time.set(0.0);
         length.set(0.0);
-        start.set(0.0);
-        end.set(0.0);
+        cuts.reset(0.0);
         area.set(None);
         natural.set((0.0, 0.0));
         strip.set(Vec::new());
-        previewing.set(false);
         speed.set("1".into());
         spawn_local(async move {
             match request(
@@ -342,12 +318,20 @@ pub fn Inspector(
             status.set("Frame rate unavailable.".into());
         }
     };
-    let play_selection = move || {
-        if let Some(v) = video.get_untracked() {
-            seek(start.get_untracked());
-            previewing.set(true);
-            let _ = v.play();
+    // In the editor, Play runs through what is kept: from the start again once at its end.
+    let play_cut = move || {
+        let Some(v) = video.get_untracked() else {
+            return;
+        };
+        if !v.paused() {
+            let _ = v.pause();
+            return;
         }
+        let at = v.current_time();
+        if at < start.get_untracked() - 0.05 || at >= end.get_untracked() - 0.05 {
+            seek(start.get_untracked());
+        }
+        let _ = v.play();
     };
     let set_speed = move |value: String| {
         if let (Some(v), Ok(rate)) = (video.get_untracked(), value.parse::<f64>()) {
@@ -398,22 +382,14 @@ pub fn Inspector(
         }
     };
     let set_start = move |value: f64| {
-        let limit = (end.get_untracked() - MIN_TRIM).max(0.0);
+        let limit = (end.get_untracked() - MIN_PIECE).max(0.0);
         start.set(value.clamp(0.0, limit));
     };
     let set_end = move |value: f64| {
-        let floor = start.get_untracked() + MIN_TRIM;
+        let floor = start.get_untracked() + MIN_PIECE;
         let top = length.get_untracked();
         end.set(value.clamp(floor.min(top), top));
     };
-    let percent = move |value: f64| {
-        if length.get() > 0.0 {
-            value / length.get() * 100.0
-        } else {
-            0.0
-        }
-    };
-
     let mix = move |_| {
         let chosen = id.get_untracked();
         status.set("Preparing audio tracks...".into());
@@ -496,25 +472,45 @@ pub fn Inspector(
             }
         });
     };
-    let export = move |kind: &'static str| {
-        let args = Export {
-            id: id.get_untracked(),
-            start: start.get_untracked(),
-            end: end.get_untracked(),
-            mode: kind.into(),
-        };
-        status.set("Exporting...".into());
-        spawn_local(async move {
-            match request("export_clip", args).await {
-                Ok(v) => {
-                    status.set(tidy(&v.as_string().unwrap_or_default()));
-                    refresh.run(());
-                }
-                Err(e) => status.set(tidy(&e)),
+    // Saving and exporting take a while on long clips: say how far they are.
+    let watch_progress = move || {
+        working.set("Working...".into());
+        let tick = set_interval_with_handle(
+            move || {
+                spawn_local(async move {
+                    if let Ok(v) = request("export_status", ExportStatus { cancel: false }).await {
+                        if working.try_with_untracked(|w| !w.is_empty()) == Some(true) {
+                            working.try_set(tidy(&v.as_string().unwrap_or_default()));
+                        }
+                    }
+                });
+            },
+            std::time::Duration::from_millis(700),
+        )
+        .ok();
+        move || {
+            if let Some(tick) = tick {
+                tick.clear();
             }
+            working.try_set(String::new());
+        }
+    };
+    let export = move |kind: &'static str| {
+        let mut args = cuts.request(id.get_untracked());
+        args["mode"] = kind.into();
+        status.set("Exporting...".into());
+        let done = watch_progress();
+        spawn_local(async move {
+            let result = request("export_clip", args).await;
+            done();
+            status.set(match result {
+                Ok(v) => tidy(&v.as_string().unwrap_or_default()),
+                Err(e) => tidy(&e),
+            });
+            refresh.run(());
         });
     };
-    let trim = move || {
+    let save = move || {
         if trimming.get_untracked() {
             return;
         }
@@ -527,43 +523,111 @@ pub fn Inspector(
             return;
         }
         confirm_trim.set(false);
-        let args = serde_json::json!({
-            "id": id.get_untracked(),
-            "start": start.get_untracked(),
-            "end": end.get_untracked(),
-            // What was on screen, so a clip changed elsewhere is not cut by old marks.
-            "length": length.get_untracked(),
-        });
+        let mut args = cuts.request(id.get_untracked());
+        // What was on screen, so a clip changed elsewhere is not cut by old marks.
+        args["length"] = length.get_untracked().into();
         trimming.set(true);
-        previewing.set(false);
         // Let go of the file before it is replaced.
         url.set(String::new());
         audio.set(Vec::new());
-        status.set("Trimming...".into());
+        status.set("Saving...".into());
+        let saving = id.get_untracked();
+        let done = watch_progress();
         spawn_local(async move {
             let result = request("trim_clip", args).await;
+            done();
             status.set(match &result {
-                Ok(v) => v.as_string().unwrap_or_else(|| "Trimmed.".into()),
+                Ok(v) => v.as_string().unwrap_or_else(|| "Saved.".into()),
+                // What an older library computer says to cuts and zoom.
+                Err(e)
+                    if remote.try_get_untracked() == Some(true)
+                        && e.contains("End must follow start") =>
+                {
+                    "Update Clipdeck on the computer that keeps your clips to save that.".into()
+                }
                 Err(e) => tidy(e),
             });
             trimming.try_set(false);
+            crate::gallery::files_changed();
+            refresh.run(());
+            // Another clip may be open by now: leave it, and any edit on it, alone.
+            if !still_open(saving) {
+                return;
+            }
             if result.is_ok() {
                 mode.try_set("Player");
                 // The seconds change with it; do not load the same new file twice.
             }
             // Loads whatever is there now: the new clip, or the untouched original.
-            crate::gallery::files_changed();
             version.try_update(|v| *v += 1);
-            refresh.run(());
         });
     };
-    let progress = move |cancel: bool| {
+    let stop = move || {
         spawn_local(async move {
-            match request("export_status", ExportStatus { cancel }).await {
-                Ok(v) => status.set(tidy(&v.as_string().unwrap_or_default())),
-                Err(e) => status.set(e),
+            let _ = request("export_status", ExportStatus { cancel: true }).await;
+        });
+    };
+    // Cancel forgets the edit and goes back to watching.
+    let close_editor = move || {
+        cuts.reset(length.get_untracked());
+        confirm_trim.set(false);
+        mode.set("Player");
+    };
+    // Dragging on the picture moves the zoom.
+    let move_zoom = move |e: web_sys::PointerEvent| {
+        if mode.get_untracked() != "Editor" || e.buttons() & 1 == 0 {
+            return;
+        }
+        let (Some(el), Some((left, top, scale))) = (
+            stage.get_untracked(),
+            picture(
+                room.get_untracked(),
+                natural.get_untracked(),
+                area.get_untracked(),
+            ),
+        ) else {
+            return;
+        };
+        let bounds = el.get_bounding_client_rect();
+        let size = natural.get_untracked();
+        let x = (f64::from(e.client_x()) - bounds.left() - left) / (size.0 * scale);
+        let y = (f64::from(e.client_y()) - bounds.top() - top) / (size.1 * scale);
+        // The black bars that are hidden stay out of the zoom where it can.
+        let (from, to) = match area.get_untracked() {
+            Some(a) => (
+                (a.x / size.0, a.y / size.1),
+                ((a.x + a.w) / size.0, (a.y + a.h) / size.1),
+            ),
+            None => ((0.0, 0.0), (1.0, 1.0)),
+        };
+        let held = |at: f64, low: f64, high: f64, half: f64| {
+            if high - low > half * 2.0 {
+                at.clamp(low + half, high - half)
+            } else {
+                ((low + high) / 2.0).clamp(half, 1.0 - half)
+            }
+        };
+        cuts.zoom.update(|z| {
+            if let Some(z) = z {
+                // Held inside the picture, so a drag back moves it at once.
+                let half = 0.5 / z.times;
+                z.x = held(x, from.0, to.0, half);
+                z.y = held(y, from.1, to.1, half);
             }
         });
+    };
+    let zoom_style = move || {
+        let zoom = cuts.zoom.get()?;
+        let (left, top, scale) = picture(room.get(), natural.get(), area.get())?;
+        let size = natural.get();
+        let (x, y, w, h) = zoom.rect();
+        Some(format!(
+            "left:{:.1}px;top:{:.1}px;width:{:.1}px;height:{:.1}px",
+            left + x * size.0 * scale,
+            top + y * size.1 * scale,
+            w * size.0 * scale,
+            h * size.1 * scale,
+        ))
     };
 
     let keys = window_event_listener(leptos::ev::keydown, move |e| {
@@ -602,6 +666,23 @@ pub fn Inspector(
             || (crate::util::mac() && e.meta_key())
         {
             return;
+        }
+        if mode.get_untracked() == "Editor" {
+            let busy = !working.with_untracked(String::is_empty) || trimming.get_untracked();
+            match e.key().as_str() {
+                "s" | "S" if !busy => cuts.split(time.get_untracked()),
+                "x" | "X" if !busy => cuts.toggle_piece(time.get_untracked()),
+                "z" | "Z" if !busy => cuts.back(),
+                " " | "k" | "K" => play_cut(),
+                _ => {}
+            }
+            if matches!(
+                e.key().as_str(),
+                "s" | "S" | "x" | "X" | "z" | "Z" | " " | "k" | "K"
+            ) {
+                e.prevent_default();
+                return;
+            }
         }
         match e.key().as_str() {
             " " | "k" | "K" => toggle(),
@@ -648,17 +729,6 @@ pub fn Inspector(
         manage(action, String::new())
     });
     let close_share = Callback::new(move |()| sharing.set(false));
-    let keep_last = move |seconds: f64| {
-        let total = length.get_untracked();
-        let from = if seconds <= 0.0 {
-            0.0
-        } else {
-            (total - seconds).max(0.0)
-        };
-        end.set(total);
-        start.set(from);
-        seek(from);
-    };
     let title = move || entry().map(|e| stem(&e.path)).unwrap_or_default();
     let facts = move || {
         entry()
@@ -787,7 +857,7 @@ pub fn Inspector(
                     }
                 >
                     <Icon name="trim" />
-                    "Trim"
+                    "Edit"
                 </button>
                 <button class="primary" data-test="share" on:click=move |_| sharing.set(true)>
                     <Icon name="share" />
@@ -807,8 +877,25 @@ pub fn Inspector(
                         <div
                             class="stage"
                             node_ref=stage
-                            on:click=move |_| toggle()
-                            on:dblclick=move |_| fullscreen()
+                            on:click=move |_| {
+                                if mode.get_untracked() != "Editor" {
+                                    toggle()
+                                } else if cuts.zoom.with_untracked(Option::is_none) {
+                                    play_cut()
+                                }
+                            }
+                            on:pointerdown=move |e| {
+                                if cuts.zoom.with_untracked(Option::is_some) {
+                                    cuts.remember();
+                                    move_zoom(e)
+                                }
+                            }
+                            on:pointermove=move_zoom
+                            on:dblclick=move |_| {
+                                if mode.get_untracked() != "Editor" {
+                                    fullscreen()
+                                }
+                            }
                         >
                             <video
                                 id="clip-player"
@@ -822,8 +909,7 @@ pub fn Inspector(
                                 on:loadedmetadata=move |_| {
                                     if let Some(v) = video.get_untracked() {
                                         length.set(v.duration());
-                                        start.set(0.0);
-                                        end.set(v.duration());
+                                        cuts.reset(v.duration());
                                         natural
                                             .set((
                                                 f64::from(v.video_width()),
@@ -836,11 +922,13 @@ pub fn Inspector(
                                 on:timeupdate=move |_| {
                                     if let Some(v) = video.get_untracked() {
                                         time.set(v.current_time());
-                                        if previewing.get_untracked()
-                                            && v.current_time() >= end.get_untracked()
-                                        {
-                                            previewing.set(false);
-                                            let _ = v.pause();
+                                        // The editor plays only what is kept.
+                                        if mode.get_untracked() == "Editor" && !v.paused() {
+                                            if v.current_time() >= end.get_untracked() {
+                                                let _ = v.pause();
+                                            } else if let Some(to) = cuts.skip_from(v.current_time()) {
+                                                v.set_current_time(to);
+                                            }
                                         }
                                     }
                                     sync()
@@ -856,6 +944,11 @@ pub fn Inspector(
                                 on:seeking=move |_| sync()
                                 on:ratechange=move |_| sync()
                             ></video>
+                            {move || {
+                                zoom_style()
+                                    .filter(|_| mode.get() == "Editor")
+                                    .map(|style| view! { <div class="zoom-box" style=style></div> })
+                            }}
                         </div>
                         <div class="controls">
                             <div class="timeline">
@@ -870,7 +963,6 @@ pub fn Inspector(
                                     prop:value=move || time.get().to_string()
                                     on:input=move |e| {
                                         if let Ok(v) = event_target_value(&e).parse() {
-                                            previewing.set(false);
                                             seek(v)
                                         }
                                     }
@@ -1031,158 +1123,23 @@ pub fn Inspector(
                     </div>
 
                     <div class="trim" hidden=move || mode.get() != "Editor">
-                        <div class="trim-lengths">
-                            <span class="muted">"Keep the"</span>
-                            <For
-                                each=move || lengths(length.get())
-                                key=|(seconds, _)| *seconds
-                                children=move |(seconds, label)| {
-                                    view! {
-                                        <button
-                                            class="chip"
-                                            data-test=format!("keep-{seconds}")
-                                            on:click=move |_| keep_last(f64::from(seconds))
-                                        >
-                                            {label}
-                                        </button>
-                                    }
-                                }
-                            />
-                            <span class="selection time">
-                                {move || format!("{} kept", clock(end.get() - start.get()))}
-                            </span>
-                        </div>
-                        <div
-                            class="trim-track"
-                            on:click=move |e| {
-                                use wasm_bindgen::JsCast;
-                                if let Some(track) = e
-                                    .current_target()
-                                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-                                {
-                                    let bounds = track.get_bounding_client_rect();
-                                    let part = (f64::from(e.client_x()) - bounds.left())
-                                        / bounds.width();
-                                    previewing.set(false);
-                                    seek(part * length.get_untracked());
-                                }
-                            }
-                        >
-                            <div class="filmstrip">
-                                {move || {
-                                    strip
-                                        .get()
-                                        .into_iter()
-                                        .map(|src| view! { <img alt="" src=src /> })
-                                        .collect_view()
-                                }}
-                            </div>
-                            <div
-                                class="trim-shade"
-                                style:left="0"
-                                style:width=move || format!("{}%", percent(start.get()))
-                            ></div>
-                            <div
-                                class="trim-shade"
-                                style:right="0"
-                                style:width=move || format!("{}%", 100.0 - percent(end.get()))
-                            ></div>
-                            <div
-                                class="trim-region"
-                                style:left=move || format!("{}%", percent(start.get()))
-                                style:width=move || {
-                                    format!("{}%", percent(end.get() - start.get()))
-                                }
-                            ></div>
-                            <div
-                                class="playhead"
-                                style:left=move || format!("{}%", percent(time.get()))
-                            ></div>
-                            <input
-                                type="range"
-                                data-test="trim-start"
-                                aria-label="Trim start"
-                                min="0"
-                                step="0.001"
-                                max=move || length.get().to_string()
-                                prop:value=move || start.get().to_string()
-                                on:input=move |e| {
-                                    if let Ok(v) = event_target_value(&e).parse() {
-                                        set_start(v);
-                                        seek(start.get_untracked());
-                                    }
-                                }
-                            />
-                            <input
-                                type="range"
-                                data-test="trim-end"
-                                aria-label="Trim end"
-                                min="0"
-                                step="0.001"
-                                max=move || length.get().to_string()
-                                prop:value=move || end.get().to_string()
-                                on:input=move |e| {
-                                    if let Ok(v) = event_target_value(&e).parse() {
-                                        set_end(v);
-                                        seek(end.get_untracked());
-                                    }
-                                }
-                            />
-                        </div>
-                        <div class="row">
-                            <span class="muted">
-                                "Drag either yellow end. A trim can start a few seconds early, on the nearest earlier keyframe."
-                            </span>
-                            <span class="grow"></span>
-                            <button on:click=move |_| play_selection()>
-                                <Icon name="play" />
-                                "Play selection"
-                            </button>
-                            <button
-                                class="primary"
-                                data-test="save-trim"
-                                class:danger-fill=move || confirm_trim.get()
-                                on:click=move |_| trim()
-                                on:blur=move |_| confirm_trim.set(false)
-                            >
-                                {move || {
-                                    if confirm_trim.get() {
-                                        "Replace the clip with this part?"
-                                    } else {
-                                        "Trim clip"
-                                    }
-                                }}
-                            </button>
-                        </div>
-                        <details>
-                            <summary>"Exact cut and other formats"</summary>
-                            <div class="row">
-                                <span class="muted">"Separate copies, saved in Exports:"</span>
-                                <button
-                                    data-test="save-copy"
-                                    on:click=move |_| export("trim")
-                                >
-                                    "Selection"
-                                </button>
-                                <button
-                                    title="Re-encodes so the cut lands on the exact frame"
-                                    on:click=move |_| export("precise")
-                                >
-                                    "Exact cut"
-                                </button>
-                                <button on:click=move |_| export("remux")>"MP4"</button>
-                                <button on:click=move |_| export("vertical")>"Vertical 9:16"</button>
-                                <button on:click=move |_| export("gif")>"GIF"</button>
-                                <button on:click=move |_| export("webm")>"WebM"</button>
-                                <span class="grow"></span>
-                                <button class="quiet" on:click=move |_| progress(false)>
-                                    "Progress"
-                                </button>
-                                <button class="quiet" on:click=move |_| progress(true)>
-                                    "Cancel export"
-                                </button>
-                            </div>
-                        </details>
+                        <Editor
+                            cuts=cuts
+                            time=time
+                            length=length
+                            playing=playing
+                            strip=strip
+                            confirm=confirm_trim
+                            working=working
+                            seek=Callback::new(seek)
+                            play=Callback::new(move |()| play_cut())
+                            set_start=Callback::new(set_start)
+                            set_end=Callback::new(set_end)
+                            save=Callback::new(move |()| save())
+                            export=Callback::new(export)
+                            stop=Callback::new(move |()| stop())
+                            close=Callback::new(move |()| close_editor())
+                        />
                     </div>
                 </div>
                 <div class="stack side" hidden=move || mode.get() != "Details">
@@ -1270,22 +1227,5 @@ pub fn Inspector(
                 />
             </Show>
         </aside>
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_lengths_shorter_than_the_clip_are_offered() {
-        let seconds = |total| lengths(total).into_iter().map(|l| l.0).collect::<Vec<_>>();
-        assert_eq!(seconds(3.0), [0]);
-        assert_eq!(seconds(45.0), [0, 5, 10, 20, 30]);
-        // A clip of exactly a minute is not offered its own last minute.
-        assert_eq!(seconds(60.0), [0, 5, 10, 20, 30]);
-        assert_eq!(seconds(90.0), [0, 5, 10, 20, 30, 60]);
-        assert_eq!(seconds(7200.0), [0, 60, 120, 300, 600, 1200, 1800]);
-        assert_eq!(lengths(90.0).last().unwrap().1, "Last minute");
     }
 }

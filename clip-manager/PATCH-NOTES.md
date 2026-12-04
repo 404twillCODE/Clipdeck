@@ -3,6 +3,12 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 1.5.0 (2026-12-03)
+
+**A real editor.** Press Edit to trim the ends, split, take pieces out and zoom in. **Save clip**
+replaces the clip itself after a second press; **Export as…** makes a separate copy instead.
+Cutting out the middle or zooming re-encodes the video; trimming only the ends does not.
+
 ## 1.4.0 (2026-12-03)
 
 **A new look for watching clips.** Review shows the video much bigger, with Delete, Vault and Keep

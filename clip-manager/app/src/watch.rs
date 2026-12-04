@@ -436,6 +436,7 @@ fn monitor(
                             0.0,
                             0.0,
                             "remux",
+                            edit::ticket(),
                         )?;
                         db.execute(
                             "INSERT OR IGNORE INTO renditions VALUES (?,?)",

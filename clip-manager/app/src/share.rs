@@ -183,8 +183,8 @@ fn dispatch(app: &tauri::AppHandle, command: &str, args: &Value) -> Result<Value
             app.clone(),
             state(),
             id()?,
-            number("start"),
-            number("end"),
+            pieces(args),
+            zoom(args)?,
             text("mode"),
         ))?),
         "export_status" => out(edit::export_status(flag("cancel"))),
@@ -196,8 +196,8 @@ fn dispatch(app: &tauri::AppHandle, command: &str, args: &Value) -> Result<Value
             app.clone(),
             state(),
             id()?,
-            number("start"),
-            number("end"),
+            pieces(args),
+            zoom(args)?,
             number("length"),
         ))?),
         "rename_game" => out(names::rename_game(state(), text("from"), text("to"))?),
@@ -214,6 +214,23 @@ fn dispatch(app: &tauri::AppHandle, command: &str, args: &Value) -> Result<Value
         "version" => out(version(&state().data).map_err(|e| e.to_string())?),
         _ => Err(UNSUPPORTED.into()),
     }
+}
+
+/// The pieces to keep. Computers on an older version send one `start` and `end`.
+fn pieces(args: &Value) -> Vec<(f64, f64)> {
+    match args.get("pieces") {
+        // Sent but unreadable: nothing is kept, which is refused.
+        Some(pieces) => serde_json::from_value(pieces.clone()).unwrap_or_default(),
+        None => vec![(
+            args["start"].as_f64().unwrap_or_default(),
+            args["end"].as_f64().unwrap_or_default(),
+        )],
+    }
+}
+
+/// An unreadable zoom is refused rather than ignored: ignoring it would save something else.
+fn zoom(args: &Value) -> Result<Option<cuts::Zoom>, String> {
+    serde_json::from_value(args["zoom"].clone()).map_err(|e| e.to_string())
 }
 
 /// Changes whenever the library does, so the other PC knows when to refresh.

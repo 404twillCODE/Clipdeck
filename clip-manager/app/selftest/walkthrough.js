@@ -220,9 +220,8 @@
       await click("review-sound"); await until(() => $("#review-player").muted, "Mute"); await click("review-sound");
       const reviewing = text(test("review-rename"));
       await click("review-trim");
-      await until(() => !!$(".inspector.editing .trim-lengths"), "Trim from review");
+      await until(() => !!$(".inspector.editing .trim"), "Trim from review");
       await until(() => player()?.readyState >= 1, "Clip to trim");
-      assert($$(".trim-lengths .chip").length === 1, "A short clip offers no shorter lengths");
       await click("close-inspector");
       await until(() => text(test("review-rename")) === reviewing, "Back to the same clip");
       await until(() => $("#review-player")?.readyState >= 1, "Review plays again");
@@ -332,7 +331,7 @@
       input(test("trim-start"), "0.5"); input(test("trim-end"), "2.5");
       await until(() => has(".trim .selection", "0:02.0"), "Trim handles");
       await until(() => $$(".filmstrip img").length >= 10, "Timeline frames", 60000);
-      $$(".trim button").find(b => b.textContent.includes("Play selection")).click();
+      await click("play-cut");
       await until(() => { const v = player(); return v.paused && v.currentTime >= 2.4; }, "Selection stops at its end");
       await shot("editor");
       await click("mix"); await until(() => $$("audio").length === 2, "Two independent audio tracks");
@@ -396,6 +395,29 @@
       await click("close-inspector");
     });
 
+    await step("cuts out the middle, zooms and saves over the clip", async () => {
+      $(test("close-inspector"))?.click(); await click("nav-Library"); await click("view-All");
+      const piece = at(dirOf(original), "Cut me.mp4");
+      await makeClip(piece, 6);
+      await exec("INSERT INTO clips(source,path,digest) VALUES(" + lit(piece) + "," + lit(piece) + ",'fictional');" +
+        "INSERT INTO details VALUES((SELECT id FROM clips WHERE path=" + lit(piece) + "),'2026-11-27','Summit Rally',6)");
+      await click("refresh");
+      await until(() => $$(".tile .open").some(b => b.title === "Cut me.mp4"), "Clip to cut");
+      $$(".tile .open").find(b => b.title === "Cut me.mp4").click();
+      await until(() => player()?.readyState >= 1, "Clip loaded");
+      await click("mode-Editor");
+      const go = async seconds => { player().pause(); player().currentTime = seconds; await delay(500); };
+      await go(2); await click("split"); await go(4); await click("split"); await go(3); await click("remove-piece");
+      await until(() => has(".trim .selection", "0:04.0"), "Middle removed");
+      await click("zoom"); await until(() => !!$(".zoom-box"), "Zoom shown");
+      await shot("editor-cut");
+      await click("save-trim"); await delay(800); await click("save-trim");
+      await until(() => /Saved to [3-5] seconds/.test($(".toast")?.textContent || ""), "Saved without the middle", 60000);
+      await until(() => player()?.duration > 3.5 && player().duration < 4.6, "Player shows the cut clip");
+      await click("delete"); await click("delete");
+      await until(async () => !(await fs(piece)).exists, "Cut clip deleted");
+    });
+
     await step("OBS-shaped MKV: plays, trims, deletes", async () => {
       const long = at(dirOf(original), "Obs shaped.mkv");
       await T("selftest_ffmpeg", { args: ["-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=60", "-f", "lavfi", "-i", "sine=frequency=300", "-f", "lavfi", "-i", "sine=frequency=600",
@@ -411,7 +433,7 @@
         $(test("close-inspector"))?.click();
         return;
       }
-      await click("mode-Editor"); await click("keep-5"); await click("save-trim"); await delay(800); await click("save-trim");
+      await click("mode-Editor"); input(test("trim-start"), String(player().duration - 5)); await click("save-trim"); await delay(800); await click("save-trim");
       await until(() => /Trimmed to [5-8] seconds/.test($(".toast")?.textContent || ""), "MKV trimmed to about five seconds");
       await until(() => player()?.duration < 8.5, "Player shows the short MKV");
       await click("delete"); await click("delete");

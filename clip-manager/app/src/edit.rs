@@ -1,13 +1,78 @@
 use super::*;
 use clip_media::Quiet;
 use std::process::{Command, Stdio};
-static QUEUE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-static CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(crate) static QUEUE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+/// Counts presses of Stop. A job notes the count when it is asked for, so a press made
+/// while it waits its turn still stops it.
+static STOPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static PROGRESS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Taken when a job is asked for, before it waits its turn.
+pub(crate) fn ticket() -> u64 {
+    STOPS.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Whether Stop has been pressed since the ticket was taken.
+pub(crate) fn stopped(ticket: u64) -> bool {
+    ticket != STOPS.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// A new job starts with nothing done.
+pub(crate) fn fresh_progress() {
+    PROGRESS.store(0, std::sync::atomic::Ordering::Release);
+}
+
+/// Runs FFmpeg started with `-progress pipe:1`, noting how far it is and stopping it on
+/// Cancel. `Some` holds what it said when it failed.
+pub(crate) fn watch_ffmpeg(mut cmd: Command, ticket: u64) -> Result<Option<String>> {
+    ensure!(!stopped(ticket), "Cancelled");
+    use std::io::{BufRead, Read, Seek};
+    let mut errors = tempfile::tempfile()?;
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(errors.try_clone()?);
+    let mut child = cmd.spawn().context("Could not launch bundled FFmpeg")?;
+    let stream = child.stdout.take().context("No progress from FFmpeg")?;
+    let reader = thread::spawn(move || {
+        for line in std::io::BufReader::new(stream)
+            .lines()
+            .map_while(Result::ok)
+        {
+            if let Some(n) = line
+                .strip_prefix("out_time_us=")
+                .and_then(|t| t.parse().ok())
+            {
+                PROGRESS.store(n, std::sync::atomic::Ordering::Release);
+            }
+        }
+    });
+    let status = loop {
+        if stopped(ticket) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = reader.join();
+            anyhow::bail!("Cancelled");
+        }
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        thread::sleep(Duration::from_millis(150));
+    };
+    let _ = reader.join();
+    if status.success() {
+        return Ok(None);
+    }
+    errors.rewind()?;
+    let mut said = String::new();
+    // The end of the log says why; it need not be tidy text.
+    let mut bytes = Vec::new();
+    errors.take(1600).read_to_end(&mut bytes)?;
+    said.push_str(&String::from_utf8_lossy(&bytes));
+    Ok(Some(said))
+}
 #[tauri::command]
 pub fn export_status(cancel: bool) -> String {
     if cancel {
-        CANCEL.store(true, std::sync::atomic::Ordering::Release);
+        STOPS.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     }
     format!(
         "Processed {:.1} seconds",
@@ -19,34 +84,36 @@ pub async fn export_clip(
     app: tauri::AppHandle,
     state: State<'_, Session>,
     id: i64,
-    start: f64,
-    end: f64,
+    pieces: Vec<(f64, f64)>,
+    zoom: Option<cuts::Zoom>,
     mode: String,
 ) -> Result<String, String> {
+    let ticket = ticket();
     let _permit = QUEUE.acquire().await.map_err(|e| e.to_string())?;
-    CANCEL.store(false, std::sync::atomic::Ordering::Release);
-    PROGRESS.store(0, std::sync::atomic::Ordering::Release);
+    fresh_progress();
+    let wanted = cuts::Edit { pieces, zoom };
     let input = library::selected(&state, id).map_err(|e| e.to_string())?;
     let dir = library::root(&state)
         .map_err(|e| e.to_string())?
         .join("Exports");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let ffmpeg = app
+    let media = app
         .path()
         .resource_dir()
         .map_err(|e| e.to_string())?
-        .join("media")
-        .join(clip_media::program("ffmpeg"));
+        .join("media");
+    let ffmpeg = media.join(clip_media::program("ffmpeg"));
+    let probe = media.join(clip_media::program("ffprobe"));
     let data = state.data.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let run = || render(&ffmpeg, &input, &dir, start, end, &mode);
+        let run = || export(&ffmpeg, &probe, &input, &dir, &wanted, &mode, ticket);
         desktop::record(
             &data,
             &format!("Starting {mode} export of {}", input.display()),
         );
         let outcome = match std::panic::catch_unwind(run) {
             Ok(result) => result,
-            Err(_) if !CANCEL.load(std::sync::atomic::Ordering::Acquire) => {
+            Err(_) if !stopped(ticket) => {
                 desktop::record(&data, "Export worker panicked. Restarting once.");
                 run()
             }
@@ -62,6 +129,34 @@ pub async fn export_clip(
     .map_err(|e| e.to_string())?
     .map_err(|e| format!("{e:#}"))
 }
+fn export(
+    ffmpeg: &Path,
+    probe: &Path,
+    input: &Path,
+    dir: &Path,
+    wanted: &cuts::Edit,
+    mode: &str,
+    ticket: u64,
+) -> Result<String> {
+    // The pieces are in the video's own time; its length is checked by FFmpeg itself.
+    wanted.check(f64::MAX)?;
+    if wanted.is_plain() {
+        let (start, end) = wanted.pieces[0];
+        return render(ffmpeg, input, dir, start, end, mode, ticket);
+    }
+    // Join first, under the clip's own name, then make the chosen format from that.
+    let work = tempfile::Builder::new()
+        // Never indexed, so a half-written video here is not taken for a clip.
+        .prefix(&format!("{}export-", trim::WORK))
+        .tempdir_in(dir)?;
+    let name = input.file_stem().context("Missing name")?;
+    let joined = work.path().join(name).with_extension("mp4");
+    let source = cuts::source(probe, input)?;
+    cuts::join(ffmpeg, &source, input, &joined, wanted, ticket)?;
+    let mode = if mode == "trim" { "remux" } else { mode };
+    render(ffmpeg, &joined, dir, 0.0, wanted.seconds(), mode, ticket)
+}
+
 pub(crate) fn render(
     ffmpeg: &Path,
     input: &Path,
@@ -69,6 +164,7 @@ pub(crate) fn render(
     start: f64,
     end: f64,
     mode: &str,
+    ticket: u64,
 ) -> Result<String> {
     ensure!(
         matches!(
@@ -159,41 +255,8 @@ pub(crate) fn render(
         }
         cmd.args(["-progress", "pipe:1", "-f", container])
             .arg(&stage);
-        use std::io::{BufRead, Read, Seek};
-        let mut errors = tempfile::tempfile()?;
-        cmd.stdout(Stdio::piped()).stderr(errors.try_clone()?);
-        let mut child = cmd.spawn().context("Could not launch bundled FFmpeg")?;
-        let stream = child.stdout.take().unwrap();
-        let reader = thread::spawn(move || {
-            for line in std::io::BufReader::new(stream)
-                .lines()
-                .map_while(Result::ok)
-            {
-                if let Some(n) = line
-                    .strip_prefix("out_time_us=")
-                    .and_then(|t| t.parse().ok())
-                {
-                    PROGRESS.store(n, std::sync::atomic::Ordering::Release);
-                }
-            }
-        });
-        let status = loop {
-            if CANCEL.load(std::sync::atomic::Ordering::Acquire) {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = reader.join();
-                anyhow::bail!("Export cancelled");
-            }
-            if let Some(status) = child.try_wait()? {
-                break status;
-            }
-            thread::sleep(Duration::from_millis(150));
-        };
-        let _ = reader.join();
-        if !status.success() {
-            errors.rewind()?;
-            last.clear();
-            errors.take(1600).read_to_string(&mut last)?;
+        if let Some(said) = watch_ffmpeg(cmd, ticket)? {
+            last = said;
             continue;
         }
         let stem = input.file_stem().unwrap_or_default().to_string_lossy();
@@ -250,7 +313,7 @@ mod tests {
             String::from_utf8_lossy(&result.stderr)
         );
         for mode in ["remux", "trim", "precise"] {
-            render(&ffmpeg, &video, temp.path(), 0.0, 1.0, mode)?;
+            render(&ffmpeg, &video, temp.path(), 0.0, 1.0, mode, ticket())?;
             ensure!(
                 temp.path()
                     .join(format!("input {mode}.mp4"))

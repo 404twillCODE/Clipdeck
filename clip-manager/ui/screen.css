@@ -268,15 +268,11 @@ img { -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
 .filmstrip img { flex: 1; min-width: 0; height: 100%; object-fit: cover; }
 .trim-shade { position: absolute; top: 0; bottom: 0; background: rgb(0 0 0 / 68%); pointer-events: none; }
 .trim-region { position: absolute; top: 0; bottom: 0; border-block: 4px solid var(--amber); pointer-events: none; }
-.trim-lengths { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.trim-lengths .selection { margin-left: auto; font-size: 18px; font-weight: 800; color: var(--amber); }
 .playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); pointer-events: none; }
 .trim-track input[type="range"] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; background: transparent; pointer-events: none; }
 .trim-track input[type="range"]::-webkit-slider-thumb { appearance: none; width: 20px; height: 72px; border-radius: 8px; background: var(--amber); cursor: ew-resize; pointer-events: auto; }
-.trim-fields { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .point { display: flex; align-items: center; gap: 4px; }
 .point strong { min-width: 56px; text-align: center; font-variant-numeric: tabular-nums; }
-.trim-fields .selection { margin-left: auto; }
 
 /* Going through new clips */
 .review-tools .star[aria-pressed="true"] { color: var(--amber); }
@@ -540,3 +536,16 @@ button.play-big .icon { width: 24px; height: 24px; fill: currentColor; }
 @media (max-width: 760px) { .pill .volume { display: none; } }
 /* Our own full screen must also cover the title bar. */
 .viewer:has(.faux-full) { z-index: 60; }
+
+/* Editor: the video, the tools, one timeline, then Save. */
+.viewer.editing .controls .timeline, .viewer.editing .controls .control-row { display: none; }
+.viewer.editing .stage { touch-action: none; }
+.edit-bar, .edit-foot, .edit-facts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.edit-bar .grow, .edit-foot .grow { flex: 1; }
+.edit-bar button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.edit-bar .zoom-amount { width: 110px; }
+.edit-facts { justify-content: space-between; }
+.edit-facts .selection { font-size: 18px; font-weight: 800; color: var(--amber); }
+.cut-out { position: absolute; top: 0; bottom: 0; box-sizing: border-box; background: rgb(0 0 0 / 68%); border: 2px dashed var(--muted); pointer-events: none; }
+.split-line { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: var(--amber); pointer-events: none; }
+.zoom-box { position: absolute; box-sizing: border-box; border: 2px dashed var(--amber); box-shadow: 0 0 0 4000px rgb(0 0 0 / 45%); pointer-events: none; }
