@@ -3,6 +3,11 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.0.1 (2026-12-03)
+
+**Tabbing out keeps your game.** While a game Clipdeck is sure of is running (one it knows, one you
+named, or one installed by Steam, Epic and the like), another program no longer takes its place.
+
 ## 2.0.0 (2026-12-03)
 
 **A whole new look**, with one Home showing your new clips, library and Vault.

@@ -55,6 +55,45 @@ const VAGUE: [&str; 7] = [
     "crash",
 ];
 
+/// Folders that game stores install into.
+const GAME_FOLDERS: [&str; 7] = [
+    "/steamapps/common/",
+    "/epic games/",
+    "/riot games/",
+    "/xboxgames/",
+    "/ea games/",
+    "/gog galaxy/games/",
+    "/ubisoft game launcher/games/",
+];
+/// Things in those folders that are not games.
+const NOT_IN_GAME_FOLDERS: [&str; 8] = [
+    "launcher",
+    "riot client",
+    "wallpaper_engine",
+    "redistributable",
+    // Tools that stores sell, which run beside a game.
+    "lossless scaling",
+    "borderless gaming",
+    "crosshair",
+    "soundpad",
+];
+
+/// Whether there is good reason to think a program is a game, beyond it not being a
+/// program we know is something else.
+fn surely_game(exe: &Path, choices: &Choices) -> bool {
+    let key = key_of(exe);
+    if choices.games.contains_key(&key)
+        || KNOWN.iter().any(|(known, _)| *known == key)
+        || key.starts_with("fivem")
+        || key.ends_with("-shipping")
+    {
+        return true;
+    }
+    let path = exe.to_string_lossy().to_lowercase().replace('\\', "/");
+    GAME_FOLDERS.iter().any(|folder| path.contains(folder))
+        && !NOT_IN_GAME_FOLDERS.iter().any(|part| path.contains(part))
+}
+
 /// A name that can safely be part of a file name.
 pub fn tidy_name(name: &str) -> String {
     let cleaned: String = name
@@ -276,6 +315,15 @@ impl Tracker {
         match game {
             Some((process, exe)) => {
                 if self.held.as_ref().is_some_and(|h| h.process == process) {
+                    return;
+                }
+                // Tabbing to a program we know nothing about must not take over from a
+                // game that is still running.
+                if self.held.as_ref().is_some_and(|h| {
+                    alive(h.process)
+                        && surely_game(&h.exe, &self.choices)
+                        && !surely_game(&exe, &self.choices)
+                }) {
                     return;
                 }
                 let stem = exe.file_stem().unwrap_or_default().to_string_lossy();
@@ -511,6 +559,21 @@ mod tests {
         assert_eq!(held(&t), "Counter-Strike 2");
         t.observe(front(2, "chrome"), |process| process != 3);
         assert_eq!(held(&t), "");
+    }
+
+    #[test]
+    fn an_unknown_program_does_not_take_over_from_a_running_game() {
+        let mut t = Tracker::default();
+        t.observe(front(1, "cs2"), |_| true);
+        t.observe(front(2, "SomeNewApp"), |_| true);
+        assert_eq!(held(&t), "Counter-Strike 2");
+        // A game from a store's folder is believed.
+        let stored = PathBuf::from("/x/SteamLibrary/steamapps/common/Hades/Hades");
+        t.observe(Some((3, stored)), |_| true);
+        assert_eq!(held(&t), "Hades");
+        // Once the game has closed, whatever is in front may be one.
+        t.observe(front(2, "SomeNewApp"), |process| process != 3);
+        assert_eq!(held(&t), "SomeNewApp");
     }
 
     #[test]
