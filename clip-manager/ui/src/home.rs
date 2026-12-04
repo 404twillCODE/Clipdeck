@@ -45,16 +45,27 @@ fn see_all(state: State, view: &'static str) {
 #[component]
 fn Card(state: State, entry: Entry, list: Vec<Entry>, new: bool) -> impl IntoView {
     let name = file_name(&entry.path);
-    let opened = entry.clone();
-    let pointed = entry.clone();
+    let (opened, entered) = (entry.clone(), entry.clone());
+    let (pointed, clicked) = (entry.clone(), entry.clone());
+    let (around, again) = (list.clone(), list);
+    let id = entry.id;
     view! {
         <button
             class="card"
+            class:picked=move || state.picked.with(|p| p.as_ref().is_some_and(|p| p.id == id))
             on:contextmenu=move |e| crate::menu::open(state.menu, &e, &pointed)
             title=name.clone()
-            on:click=move |_| {
-                state.queue.set(list.clone());
+            on:click=move |_| state.picked.set(Some(clicked.clone()))
+            on:dblclick=move |_| {
+                state.queue.set(around.clone());
                 state.show(opened.clone(), "Player")
+            }
+            on:keydown=move |e| {
+                if e.key() == "Enter" {
+                    e.prevent_default();
+                    state.queue.set(again.clone());
+                    state.show(entered.clone(), "Player")
+                }
             }
         >
             <Poster id=entry.id seconds=entry.seconds favorite=entry.favorite />

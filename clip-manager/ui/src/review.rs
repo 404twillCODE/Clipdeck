@@ -473,6 +473,25 @@ pub fn Review(state: State) -> impl IntoView {
                             })
                     }}
                 </div>
+                <aside class="up-next" aria-label="Up next">
+                    <h3>"Up next"</h3>
+                    {move || {
+                        let after = position.get() + 1;
+                        queue
+                            .with(|q| q.iter().skip(after).take(4).cloned().collect::<Vec<_>>())
+                            .into_iter()
+                            .map(|e| {
+                                view! {
+                                    <crate::gallery::Poster
+                                        id=e.id
+                                        seconds=e.seconds
+                                        favorite=e.favorite
+                                    />
+                                }
+                            })
+                            .collect_view()
+                    }}
+                </aside>
                 <div class="review-actions">
                     <button
                         class="big bin"

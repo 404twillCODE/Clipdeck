@@ -256,16 +256,27 @@ fn Tile(
     queue: RwSignal<Vec<Entry>>,
     around: Memo<Vec<Entry>>,
     menu: RwSignal<crate::menu::Open>,
+    picked: RwSignal<Option<Entry>>,
 ) -> impl IntoView {
     let id = entry.id;
     let name = file_name(&entry.path);
-    let opened = entry.clone();
-    let pointed = entry.clone();
+    let (opened, entered) = (entry.clone(), entry.clone());
+    let (pointed, clicked) = (entry.clone(), entry.clone());
+    let watch = move |entry: Entry| {
+        queue.set(around.get_untracked());
+        mode.set("Player");
+        picked.set(None);
+        current.set(Some(entry))
+    };
+    let again = watch;
     view! {
         <article
             on:contextmenu=move |e| crate::menu::open(menu, &e, &pointed)
             class="tile"
-            class:picked=move || batch.with(|v| v.contains(&id))
+            class:picked=move || {
+                batch.with(|v| v.contains(&id))
+                    || picked.with(|p| p.as_ref().is_some_and(|p| p.id == id))
+            }
             class:active=move || current.with(|c| c.as_ref().is_some_and(|c| c.id == id))
             draggable="true"
             on:dragstart=move |e| {
@@ -296,10 +307,13 @@ fn Tile(
             <button
                 class="open"
                 title=name.clone()
-                on:click=move |_| {
-                    queue.set(around.get_untracked());
-                    mode.set("Player");
-                    current.set(Some(opened.clone()))
+                on:click=move |_| picked.set(Some(clicked.clone()))
+                on:dblclick=move |_| watch(opened.clone())
+                on:keydown=move |e| {
+                    if e.key() == "Enter" {
+                        e.prevent_default();
+                        again(entered.clone())
+                    }
                 }
             >
                 <Poster id=id seconds=entry.seconds favorite=entry.favorite />
@@ -508,8 +522,11 @@ pub fn Gallery(state: State) -> impl IntoView {
     let bulk_value = RwSignal::new(String::new());
     let confirm_delete = RwSignal::new(false);
     Effect::new(move |_| {
-        batch.track();
+        batch.with(Vec::is_empty);
         confirm_delete.set(false);
+        if !batch.with_untracked(Vec::is_empty) {
+            state.picked.set(None);
+        }
     });
     let working = RwSignal::new(false);
     let bulk = move |action: &'static str| {
@@ -665,6 +682,9 @@ pub fn Gallery(state: State) -> impl IntoView {
             </aside>
             <section class="browser" class:selecting=move || !batch.with(Vec::is_empty)>
                 <header class="toolbar">
+                    <button class="chip" data-test="back-home" on:click=move |_| state.screen.set("Home")>
+                        "Home"
+                    </button>
                     <h2>
                         {move || {
                             let tab = filter.get();
@@ -797,6 +817,7 @@ pub fn Gallery(state: State) -> impl IntoView {
                                                     queue=state.queue
                                                     around=shown
                                                     menu=state.menu
+                                                    picked=state.picked
                                                 />
                                             }
                                         })

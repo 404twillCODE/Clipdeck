@@ -318,7 +318,7 @@ button.primary.danger-fill, button.primary.danger-fill:hover:not(:disabled) { ba
 .whats-new-foot > .primary { margin-left: auto; }
 
 .menu-shade { position: fixed; inset: 0; z-index: 20; }
-.clip-menu { position: fixed; z-index: 21; width: 224px; display: grid; gap: 2px; padding: 6px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 18px 44px rgb(0 0 0 / 60%); }
+.clip-menu { position: fixed; z-index: 21; width: 292px; display: grid; gap: 2px; padding: 6px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-strong); box-shadow: 0 18px 44px rgb(0 0 0 / 60%); }
 .clip-menu-name { padding: 6px 10px; font-size: 12px; opacity: 0.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .clip-menu button { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 34px; padding: 0 10px; border-radius: 9px; background: transparent; font-size: 14px; }
 .clip-menu button:hover { background: rgb(255 255 255 / 8%); }
@@ -594,3 +594,94 @@ button.card .tile-game { padding: 9px 0 0; text-transform: uppercase; font-size:
 .tile, .poster, .folders button, .chip, .badge { border-radius: 0; }
 button.danger { background: var(--delete); color: #fff; }
 button.danger:hover:not(:disabled) { background: #a92424; }
+
+.action-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 20px; background: var(--surface); border-top: 3px solid var(--accent); overflow-x: auto; }
+.action-bar button { min-height: 48px; text-transform: uppercase; }
+.action-bar .grow { flex: 1; }
+.action-name { display: grid; width: 190px; flex: none; }
+.action-name strong, .action-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.action-name strong { text-transform: uppercase; }
+button.vault, button.vault:hover:not(:disabled) { background: var(--vault); color: #fff; }
+button.vault:hover:not(:disabled) { filter: brightness(1.12); }
+button.card.picked .poster { outline: 3px solid var(--accent); outline-offset: -3px; }
+.tile.picked { outline: 2px solid var(--accent); }
+.clip-menu .menu-icons { display: flex; gap: 4px; padding: 4px; }
+.clip-menu .menu-icons button { flex: 1 1 52px; justify-content: center; width: auto; min-width: 48px; min-height: 46px; padding: 0 8px; background: var(--raised); }
+.clip-menu .menu-icons button.go { background: var(--accent); color: var(--accent-ink); }
+.clip-menu .menu-icons button.vault { background: var(--vault); color: #fff; }
+.clip-menu .menu-icons button.danger { background: var(--delete); color: #fff; }
+.clip-menu .menu-icons button.danger.sure { flex-basis: 160px; }
+@media (max-width: 1150px) { .action-name { display: none; } .action-bar button { min-height: 44px; padding: 0 10px; } }
+
+/* See all: views run along the top instead of down the side. */
+.library { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.folders { flex-direction: row; gap: 6px; overflow-x: auto; padding: 8px 24px; border-right: 0; border-bottom: 1px solid var(--line); }
+.folders button { min-height: 34px; background: var(--surface); text-transform: uppercase; font-size: 13px; }
+.folders button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.folders button[data-test="view-Vault"][aria-pressed="true"] { background: var(--vault); color: #fff; }
+.folder-mark { display: none; }
+.chip { border-radius: 0; border-color: transparent; background: var(--surface); text-transform: uppercase; }
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.tile-name, .tile-game { text-transform: uppercase; }
+.bulk { left: 0; right: 0; bottom: 0; translate: none; justify-content: center; padding: 12px 20px; border-radius: 0; background: var(--surface); border-top: 3px solid var(--accent); }
+
+/* Sorting: Delete red, Vault purple, Keep orange, and what comes next on the right. */
+.review-actions button.big { border-radius: 0; border: 0; text-transform: uppercase; }
+.review-actions button.bin { background: var(--delete); color: #fff; }
+.review-actions button.bin:hover:not(:disabled), .review-actions button.bin.chosen { background: #b32828; color: #fff; box-shadow: none; }
+.review-actions button.safe { background: var(--vault); color: #fff; }
+.review-actions button.safe:hover:not(:disabled), .review-actions button.safe.chosen { background: #8d4ff5; color: #fff; box-shadow: none; }
+.review-card video { border-radius: 0; box-shadow: none; }
+.up-next { display: none; }
+@media (min-width: 1150px) {
+  .review { padding-right: 300px; }
+  .up-next { position: absolute; right: 20px; top: 24px; width: 256px; display: grid; gap: 10px; }
+  .up-next h3 { font-size: 13px; color: var(--muted); }
+  .up-next .poster { aspect-ratio: 16 / 9; }
+  .up-next .poster video { display: none; }
+}
+
+/* Player: the timeline is the clip's own pictures. */
+.stage { border-radius: 0; }
+.controls .timeline .track { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; height: 24px; }
+.controls .timeline .frames { display: none; }
+.controls .timeline .track .scrubber { position: relative; width: 100%; }
+.controls .timeline.pictured .track { height: 48px; }
+.controls .timeline.pictured .frames { display: flex; position: absolute; inset: 0; overflow: hidden; }
+.controls .timeline.pictured .frames img { flex: 1; min-width: 0; height: 100%; object-fit: cover; pointer-events: none; }
+.controls .timeline.pictured .scrubber { height: 48px; margin: 0; appearance: none; background: transparent; }
+.controls .timeline.pictured .scrubber::-webkit-slider-runnable-track { height: 48px; background: transparent; }
+.controls .timeline.pictured .scrubber::-webkit-slider-thumb { appearance: none; width: 5px; height: 56px; margin-top: -4px; background: var(--accent); box-shadow: 0 0 0 1px #000; cursor: ew-resize; }
+.viewer.editing .controls .timeline { display: none; }
+.idle-line { display: none; }
+.player:fullscreen.idle .idle-line, .player.faux-full.idle .idle-line { display: block; position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; height: 5px; background: rgb(0 0 0 / 55%); }
+.idle-line span { display: block; height: 100%; background: var(--accent); }
+.player:fullscreen .controls, .player.faux-full .controls { border-radius: 0; background: rgb(11 12 15 / 90%); width: calc(100% - 48px); }
+.inspector-head button:not(.icon-button):not(.clip-name) { text-transform: uppercase; }
+.clip-name { text-transform: uppercase; }
+.nearby .poster, .near { border-radius: 0; }
+
+/* Editor, settings, setup and the boxes that open over them. */
+.trim { border-radius: 0; }
+.trim-track, .trim-track input[type="range"]::-webkit-slider-thumb { border-radius: 0; }
+.trim-region { border-color: var(--accent); }
+.trim-track input[type="range"]::-webkit-slider-thumb { background: var(--accent); }
+button.trim-toggle { background: var(--raised); color: var(--text); }
+button.trim-toggle:hover:not(:disabled) { background: var(--hover); }
+button.trim-toggle[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.settings { grid-template-columns: 240px minmax(0, 760px); }
+.settings-tabs button { text-transform: uppercase; border-radius: 0; }
+.settings-tabs button[aria-pressed="true"] { background: var(--surface); box-shadow: inset 4px 0 0 var(--accent); }
+.dialog { border-radius: 0; border: 0; border-top: 3px solid var(--accent); }
+.toast { border-radius: 0; }
+.clip-menu, .search-results { border-radius: 0; }
+.clip-menu button, .result, .game-button { border-radius: 0; }
+input:not([type="checkbox"]):not([type="range"]), select, textarea { border-radius: 0; }
+.opening strong { text-transform: uppercase; }
+
+.shelf-head .rule { padding: 0; margin: 0; border: 0; border-radius: 0; min-height: 0; background: var(--line); }
+/* The editor's top row is only about the edit. */
+.editing-tag { display: none; }
+.inspector.editing .editing-tag { display: block; color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
+.inspector.editing .inspector-head :is([data-test="favorite"], [data-test="delete"], button.vault, [data-test="share"]) { display: none; }
+.inspector.editing .inspector-head [data-test="mode-Details"] { margin-left: auto; }

@@ -60,7 +60,7 @@ try {
   await until(() => evaluate("!!document.querySelector('.link-pill.on')"), "Connection status");
 
   // Open a clip that exists, by name.
-  await evaluate("Array.from(document.querySelectorAll('.tile .open')).find(b=>b.title==='Overtime.mp4').click()");
+  await evaluate("Array.from(document.querySelectorAll('.tile .open')).find(b=>b.title==='Overtime.mp4').dispatchEvent(new MouseEvent(`dblclick`,{bubbles:true}))");
   await until(() => evaluate("document.querySelector('#clip-player')?.readyState>=1"), "Video metadata from the other PC");
   assert((await evaluate("document.querySelector('#clip-player').src")).startsWith("http://clipdeck.localhost/clip/"));
   await until(() => evaluate("!document.querySelector('#clip-player').paused"), "Playback");

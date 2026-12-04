@@ -208,26 +208,6 @@ pub fn Inspector(
             let _ = request("window_fullscreen", serde_json::json!({ "on": false })).await;
         });
     });
-    let asked_strip = StoredValue::new((0i64, 0u32));
-    Effect::new(move |_| {
-        let chosen = id.get();
-        let now = (chosen, version.get());
-        if mode.get() != "Editor" || asked_strip.get_value() == now {
-            return;
-        }
-        asked_strip.set_value(now);
-        spawn_local(async move {
-            let frames = request("filmstrip", Id { id: chosen }).await.and_then(|v| {
-                serde_wasm_bindgen::from_value::<Vec<String>>(v).map_err(|e| e.to_string())
-            });
-            if let Ok(frames) = frames {
-                if still_open(chosen) {
-                    strip.set(frames);
-                }
-            }
-        });
-    });
-
     // Another computer trimming the open clip changes its length: load the new file.
     let seconds = Memo::new(move |_| current.with(|c| c.as_ref().map(|e| (e.id, e.seconds))));
     Effect::new(move |before: Option<Option<(i64, i64)>>| {
@@ -239,6 +219,7 @@ pub fn Inspector(
         }
         now
     });
+    let asked_strip = StoredValue::new((0i64, 0u32));
     // A different clip resets the player. Renaming the open clip only moves its file.
     let path = Memo::new(move |_| current.with(|c| c.as_ref().map(|e| e.path.clone())));
     Effect::new(move |_| {
@@ -264,6 +245,7 @@ pub fn Inspector(
         area.set(None);
         natural.set((0.0, 0.0));
         strip.set(Vec::new());
+        asked_strip.set_value((0, 0));
         speed.set("1".into());
         spawn_local(async move {
             match request(
@@ -288,6 +270,40 @@ pub fn Inspector(
             }
         });
     });
+    Effect::new(move |_| {
+        let chosen = id.get();
+        let now = (chosen, version.get());
+        let editing = mode.get() == "Editor";
+        // Opening again, or renaming, empties the strip above: ask for it afresh.
+        path.track();
+        if asked_strip.get_value() == now {
+            return;
+        }
+        let ask = move || {
+            // Flicking through clips must not make pictures for every one of them.
+            if !still_open(chosen) || asked_strip.try_get_value() == Some(now) {
+                return;
+            }
+            asked_strip.set_value(now);
+            strip.set(Vec::new());
+            spawn_local(async move {
+                let frames = request("filmstrip", Id { id: chosen }).await.and_then(|v| {
+                    serde_wasm_bindgen::from_value::<Vec<String>>(v).map_err(|e| e.to_string())
+                });
+                if let Ok(frames) = frames {
+                    if still_open(chosen) {
+                        strip.set(frames);
+                    }
+                }
+            });
+        };
+        if editing {
+            ask();
+        } else {
+            set_timeout(ask, std::time::Duration::from_millis(700));
+        }
+    });
+
     let sync = move || crate::mixer::sync(audio.get_untracked().len());
     let toggle = move || {
         if let Some(v) = video.get_untracked() {
@@ -766,6 +782,7 @@ pub fn Inspector(
                 >
                     <Icon name="arrow-back" />
                 </button>
+                <span class="editing-tag">"Editing"</span>
                 <div class="clip-title">
                     <Show
                         when=move || renaming.get()
@@ -818,7 +835,7 @@ pub fn Inspector(
                     <Icon name="star" />
                     "Favorite"
                 </button>
-                <button class="quiet" on:click=move |_| manage("vault", String::new())>
+                <button class="vault" on:click=move |_| manage("vault", String::new())>
                     <Icon name="vault" />
                     "Vault"
                 </button>
@@ -951,10 +968,25 @@ pub fn Inspector(
                                     .map(|style| view! { <div class="zoom-box" style=style></div> })
                             }}
                         </div>
+                        <div class="idle-line" aria-hidden="true">
+                            <span style:width=move || {
+                                format!("{}%", 100.0 * time.get() / length.get().max(0.001))
+                            }></span>
+                        </div>
                         <div class="controls">
-                            <div class="timeline">
+                            <div class="timeline" class:pictured=move || !strip.with(Vec::is_empty)>
                                 <span class="time">{move || clock(time.get())}</span>
-                                <input
+                                <span class="track">
+                                    <span class="frames" aria-hidden="true">
+                                        {move || {
+                                            strip
+                                                .get()
+                                                .into_iter()
+                                                .map(|src| view! { <img alt="" src=src /> })
+                                                .collect_view()
+                                        }}
+                                    </span>
+                                    <input
                                     type="range"
                                     class="scrubber"
                                     aria-label="Position"
@@ -968,6 +1000,7 @@ pub fn Inspector(
                                         }
                                     }
                                 />
+                                </span>
                                 <span class="time">{move || clock(length.get())}</span>
                             </div>
                             <div class="control-row">

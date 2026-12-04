@@ -66,6 +66,8 @@ pub struct State {
     pub menu: RwSignal<crate::menu::Open>,
     /// Set when the viewer should open ready to rename.
     pub rename: RwSignal<bool>,
+    /// The clip clicked once, which the action bar is about.
+    pub picked: RwSignal<Option<Entry>>,
 }
 
 impl State {
@@ -98,6 +100,7 @@ impl State {
             opening: RwSignal::new(true),
             menu: RwSignal::new(None),
             rename: RwSignal::new(false),
+            picked: RwSignal::new(None),
         }
     }
 
