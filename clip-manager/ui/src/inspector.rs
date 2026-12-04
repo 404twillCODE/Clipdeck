@@ -530,6 +530,7 @@ pub fn Inspector(
         // Let go of the file before it is replaced.
         url.set(String::new());
         audio.set(Vec::new());
+        playing.set(false);
         status.set("Saving...".into());
         let saving = id.get_untracked();
         let done = watch_progress();

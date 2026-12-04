@@ -280,10 +280,10 @@ img { -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
 .review-actions button { border: 2px solid transparent; }
 .review-actions button.bin { background: #2a141b; border-color: #ff6b6b; color: var(--danger); }
 .review-actions button.bin:hover:not(:disabled), .review-actions button.bin.chosen { background: #ff5c5c; border-color: #ff5c5c; color: #210508; box-shadow: 0 8px 26px rgb(255 92 92 / 40%); }
-.review-actions button.safe { background: #2b2413; border-color: var(--amber); color: #ffd57e; }
-.review-actions button.safe:hover:not(:disabled), .review-actions button.safe.chosen { background: var(--amber); color: #241b04; box-shadow: 0 8px 26px rgb(242 180 65 / 35%); }
-.review-actions button.keeper { background: #12312f; border-color: var(--teal); color: #8fe3d8; }
-.review-actions button.keeper:hover:not(:disabled), .review-actions button.keeper.chosen { background: var(--teal); color: #08201e; box-shadow: 0 8px 26px rgb(23 163 152 / 40%); }
+.review-actions button.safe { background: #12312f; border-color: var(--teal); color: #8fe3d8; }
+.review-actions button.safe:hover:not(:disabled), .review-actions button.safe.chosen { background: var(--teal); color: #08201e; box-shadow: 0 8px 26px rgb(23 163 152 / 40%); }
+.review-actions button.keeper { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.review-actions button.keeper:hover:not(:disabled), .review-actions button.keeper.chosen { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--accent-ink); box-shadow: 0 8px 26px rgb(228 87 46 / 45%); }
 .review { position: relative; }
 
 button.primary.danger-fill, button.primary.danger-fill:hover:not(:disabled) { background: #ff5c5c; color: #210508; }
@@ -503,17 +503,18 @@ details[open] > summary { margin-bottom: 12px; }
 
 /* Review: the video as large as the window allows, three choices under it. */
 .review { gap: 12px; }
-.progress, .review-card, .review-actions { width: min(1500px, 100%, calc((100vh - 340px) * 16 / 9)); min-width: min(480px, 100%); }
+.progress, .review-card, .review-actions { width: min(1500px, 100%, calc((100vh - 360px) * 16 / 9)); min-width: min(480px, 100%); }
 .progress { height: 4px; border-radius: 4px; background: var(--raised); overflow: hidden; }
 .progress span { display: block; height: 100%; background: var(--accent); }
 .review-card video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 18px; background: #000; object-fit: contain; box-shadow: 0 24px 60px rgb(0 0 0 / 55%); }
 .review-title { display: flex; min-height: 56px; padding: 0 240px 10px 0; }
 .review-title > div { display: grid; justify-items: start; min-width: 0; }
 .review-title button.clip-name { font-size: 22px; }
-.review-tools { position: relative; z-index: 1; display: flex; justify-content: flex-end; gap: 8px; width: min(1500px, 100%, calc((100vh - 340px) * 16 / 9)); min-width: min(480px, 100%); height: 44px; margin-bottom: -56px; }
+.review-tools { position: relative; z-index: 1; display: flex; justify-content: flex-end; gap: 8px; width: min(1500px, 100%, calc((100vh - 360px) * 16 / 9)); min-width: min(480px, 100%); height: 44px; margin-bottom: -56px; }
 .review-actions { display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 14px; }
 .review-actions button.big { min-height: 64px; font-size: 17px; border-radius: 16px; }
 .review-foot { display: flex; gap: 12px; }
+.review-title input:not([type="checkbox"]):not([type="range"]) { width: 420px; max-width: 100%; border: 2px solid var(--teal); font-size: 18px; font-weight: 700; }
 
 /* Player: one timeline, then volume, transport and options. */
 .controls .timeline { display: flex; align-items: center; gap: 12px; }
@@ -549,3 +550,5 @@ button.play-big .icon { width: 24px; height: 24px; fill: currentColor; }
 .cut-out { position: absolute; top: 0; bottom: 0; box-sizing: border-box; background: rgb(0 0 0 / 68%); border: 2px dashed var(--muted); pointer-events: none; }
 .split-line { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: var(--amber); pointer-events: none; }
 .zoom-box { position: absolute; box-sizing: border-box; border: 2px dashed var(--amber); box-shadow: 0 0 0 4000px rgb(0 0 0 / 45%); pointer-events: none; }
+/* Room for the "marked to delete" bar without scrolling. */
+.review:has(> .marked:not([hidden])) > :is(.progress, .review-tools, .review-card, .review-actions) { width: min(1500px, 100%, calc((100vh - 440px) * 16 / 9)); }

@@ -150,7 +150,10 @@ fn export(
         .prefix(&format!("{}export-", trim::WORK))
         .tempdir_in(dir)?;
     let name = input.file_stem().context("Missing name")?;
-    let joined = work.path().join(name).with_extension("mp4");
+    // Added to the name, not swapped for its last dot: "match 2.1" stays whole.
+    let mut file = name.to_os_string();
+    file.push(".mp4");
+    let joined = work.path().join(file);
     let source = cuts::source(probe, input)?;
     cuts::join(ffmpeg, &source, input, &joined, wanted, ticket)?;
     let mode = if mode == "trim" { "remux" } else { mode };
