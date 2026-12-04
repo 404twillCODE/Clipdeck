@@ -204,7 +204,7 @@
 
     await step("home, search and review", async () => {
       await click("nav-Home");
-      await until(() => !!$(".hero > img") && $$(".cards .card").length >= 3, "Home");
+      await until(() => !!$(".latest .poster img") && $$(".cards .card").length >= 3, "Home");
       await until(() => $$(".cards .poster img").every(i => i.complete), "Home cards");
       await shot("home");
       $(test("search-input")).focus(); input(test("search-input"), "Ridge");

@@ -6,8 +6,6 @@ use crate::state::State;
 use crate::util::{request, stem};
 use serde_json::json;
 
-const PAGES: [&str; 2] = ["Home", "Library"];
-
 #[derive(Clone, PartialEq)]
 enum Target {
     Clip(Entry),
@@ -230,14 +228,6 @@ fn Search(state: State, section: RwSignal<&'static str>) -> impl IntoView {
 pub fn TitleBar(state: State, section: RwSignal<&'static str>) -> impl IntoView {
     let screen = state.screen;
     let ready = move || !matches!(screen.get(), "Setup" | "Welcome");
-    // Going through new clips belongs to Home, and the list of games to the Library.
-    let current = move |name: &str| {
-        let shown = screen.get();
-        (shown == name
-            || (name == "Home" && shown == "Review")
-            || (name == "Library" && shown == "Games"))
-            .to_string()
-    };
     // The number on Review: clips nobody has looked at yet.
     Effect::new(move |_| {
         state.revision.track();
@@ -272,36 +262,19 @@ pub fn TitleBar(state: State, section: RwSignal<&'static str>) -> impl IntoView 
     view! {
         <header class="titlebar" data-tauri-drag-region="">
             <div class="bar-left" data-tauri-drag-region="">
-            <span class="wordmark" data-tauri-drag-region="">
-                <img class="brand" alt="" src="logo.svg" />
-                "Clipdeck"
-            </span>
-            <nav hidden=move || !ready()>
-                {PAGES
-                    .map(|name| {
-                        view! {
-                            <button
-                                data-test=format!("nav-{name}")
-                                aria-pressed=move || current(name)
-                                on:click=move |_| go_to(state, name)
-                            >
-                                {name}
-                                {(name == "Home")
-                                    .then(|| {
-                                        view! {
-                                            <span
-                                                class="count"
-                                                data-test="review-count"
-                                                hidden=move || state.waiting.get() == 0
-                                            >
-                                                {move || state.waiting.get()}
-                                            </span>
-                                        }
-                                    })}
-                            </button>
+                <button
+                    class="wordmark"
+                    data-test="nav-Home"
+                    aria-label="Home"
+                    on:click=move |_| {
+                        if ready() {
+                            go_to(state, "Home")
                         }
-                    })}
-            </nav>
+                    }
+                >
+                    <img class="brand" alt="" src="logo.svg" />
+                    "Clipdeck"
+                </button>
             </div>
             <div class="bar-middle" data-tauri-drag-region="">
             <Show when=ready>

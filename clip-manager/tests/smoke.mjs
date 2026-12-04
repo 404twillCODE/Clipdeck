@@ -160,7 +160,7 @@ await until(async()=>(await folder("horizontal"))?.endsWith(".Clips\\Horizontal"
  await screenshot("library");
  // Home shows the newest video large, and the sorted ones wait in Review.
  await click("nav-Home");
- await until(()=>evaluate("!!document.querySelector('.hero > img')&&document.querySelectorAll('.cards .card').length>=3"),"Home");
+ await until(()=>evaluate("!!document.querySelector('.latest .poster img')&&document.querySelectorAll('.cards .card').length>=3"),"Home");
  await until(()=>evaluate("Array.from(document.querySelectorAll('.cards .poster img')).every(i=>i.complete)"),"Home cards");
  await screenshot("home");
 const look=()=>evaluate("document.querySelector('[data-test=search-input]').focus()");

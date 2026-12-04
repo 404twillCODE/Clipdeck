@@ -1,27 +1,32 @@
+@font-face { font-family: "Chakra Petch"; font-weight: 100 500; font-display: block; src: url("fonts/ChakraPetch-Medium.ttf"); }
+@font-face { font-family: "Chakra Petch"; font-weight: 600; font-display: block; src: url("fonts/ChakraPetch-SemiBold.ttf"); }
+@font-face { font-family: "Chakra Petch"; font-weight: 700 900; font-display: block; src: url("fonts/ChakraPetch-Bold.ttf"); }
 :root {
   color-scheme: dark;
-  --bg: #0f0f18;
-  --rail: #14141f;
-  --surface: #1a1a2a;
-  --raised: #222236;
-  --hover: #2c2c44;
-  --line: #26263a;
-  --line-strong: #3a3a58;
-  --text: #f5f1e8;
-  --muted: #b6b4c8;
-  --faint: #918fa8;
-  --accent: #e4572e;
-  --accent-strong: #ff6b40;
-  --accent-ink: #14141f;
-  --accent-soft: rgb(228 87 46 / 20%);
-  --teal: #17a398;
+  --bg: #0b0c0f;
+  --rail: #0b0c0f;
+  --surface: #16181e;
+  --raised: #232630;
+  --hover: #2e323e;
+  --line: #222630;
+  --line-strong: #363b48;
+  --text: #f4f5f7;
+  --muted: #a6acb9;
+  --faint: #858c9b;
+  --accent: #ff5a1f;
+  --accent-strong: #ff7440;
+  --accent-ink: #160600;
+  --accent-soft: rgb(255 90 31 / 18%);
+  --teal: #7c3aed;
   --amber: #f2b441;
   --good: #2fd3bf;
   --danger: #ff9b9b;
-  --radius: 12px;
+  --radius: 3px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --spring: cubic-bezier(0.3, 1.3, 0.4, 1);
-  font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --vault: #7c3aed;
+  --delete: #8f1d1d;
+  font: 500 14px/1.45 "Chakra Petch", "Segoe UI", sans-serif;
   color: var(--text);
   background: var(--bg);
 }
@@ -29,7 +34,7 @@
 html, body { margin: 0; height: 100%; overflow: hidden; }
 [hidden] { display: none !important; }
 h1, h2, h3, p, dl, dd { margin: 0; }
-h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; font-family: "Chakra Petch", "Segoe UI", sans-serif; }
 h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.015em; }
 h3 { font-size: 15px; font-weight: 650; }
 .muted { color: var(--muted); }
@@ -97,7 +102,7 @@ label.check { display: flex; align-items: center; gap: 8px; }
 /* Shell */
 .workspace { display: grid; grid-template-rows: 60px minmax(0, 1fr); height: 100vh; }
 .titlebar { position: relative; z-index: 10; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 520px) minmax(0, 1fr); align-items: center; gap: 14px; padding-left: 18px; background: var(--rail); border-bottom: 1px solid var(--line); user-select: none; }
-.wordmark { display: flex; align-items: center; gap: 10px; font: 800 18px "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+.wordmark { display: flex; align-items: center; gap: 10px; font: 800 18px "Chakra Petch", "Segoe UI", sans-serif; }
 .brand { width: 32px; height: 32px; pointer-events: none; }
 .titlebar nav { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--bg); }
 .titlebar nav button { min-height: 32px; padding: 0 16px; border-radius: 9px; background: transparent; color: var(--muted); display: inline-flex; align-items: center; gap: 8px; }
@@ -552,3 +557,40 @@ button.play-big .icon { width: 24px; height: 24px; fill: currentColor; }
 .zoom-box { position: absolute; box-sizing: border-box; border: 2px dashed var(--amber); box-shadow: 0 0 0 4000px rgb(0 0 0 / 45%); pointer-events: none; }
 /* Room for the "marked to delete" bar without scrolling. */
 .review:has(> .marked:not([hidden])) > :is(.progress, .review-tools, .review-card, .review-actions) { width: min(1500px, 100%, calc((100vh - 440px) * 16 / 9)); }
+
+/* Angular: cut corners, capitals, orange. Cut corners clip outlines, so focus is drawn inside. */
+button:not(.icon-button):not(.card):not(.open):not(.wordmark):not([role="menuitem"]):not(.result):not(.hero) { clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+button:focus-visible { outline-offset: -3px; }
+button.primary:focus-visible { outline-color: var(--text); }
+h1, h2, h3 { text-transform: uppercase; letter-spacing: 0.02em; }
+.shelf-head button, .titlebar button, button.primary { text-transform: uppercase; }
+
+.titlebar { border-bottom: 0; }
+button.wordmark { justify-self: start; min-height: 40px; padding: 0 4px; border: 0; background: transparent; font-size: 17px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+button.wordmark:hover:not(:disabled) { background: transparent; }
+.brand { width: 28px; height: 28px; }
+.search-box label, .search-results { border-radius: 3px; }
+
+.home { gap: 18px; padding: 8px 24px 24px; }
+.shelf-head { gap: 10px; margin-bottom: 10px; }
+.shelf-head h3 { font-size: 20px; font-weight: 700; }
+.shelf-head h3::before { content: ""; display: inline-block; width: 5px; height: 18px; margin-right: 10px; vertical-align: -2px; background: var(--accent); }
+.shelf-head .rule { flex: 1; height: 1px; background: var(--line); }
+.shelf-head button { margin-left: 0; }
+.cards { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.cards.small { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.cards.tiny { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.home.few .latest .cards { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
+button.card { position: relative; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; padding: 0; overflow: visible; border: 0; border-radius: 0; background: transparent; }
+button.card:hover:not(:disabled) { background: transparent; }
+button.card .poster { grid-column: 1 / -1; clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); }
+button.card:hover .poster, button.card:focus-visible .poster { filter: brightness(1.18); }
+button.card:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+button.card .tile-name { padding: 8px 0 0; text-transform: uppercase; font-weight: 700; }
+button.card .tile-game { padding: 9px 0 0; text-transform: uppercase; font-size: 12px; color: var(--muted); }
+.cards.tiny .tile-name, .cards.tiny .tile-game { display: none; }
+.new-tag { position: absolute; left: 0; top: 12px; padding: 3px 12px; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 700; text-transform: uppercase; pointer-events: none; }
+.vault-empty { padding: 28px; border: 1px dashed var(--line-strong); text-align: center; color: var(--muted); }
+.tile, .poster, .folders button, .chip, .badge { border-radius: 0; }
+button.danger { background: var(--delete); color: #fff; }
+button.danger:hover:not(:disabled) { background: #a92424; }

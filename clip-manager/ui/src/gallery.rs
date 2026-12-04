@@ -688,6 +688,13 @@ pub fn Gallery(state: State) -> impl IntoView {
                     >
                         "Group by game"
                     </button>
+                    <button
+                        class="chip"
+                        data-test="all-games"
+                        on:click=move |_| state.screen.set("Games")
+                    >
+                        "Games"
+                    </button>
                     <div class="search">
                         <Icon name="search" />
                         <input

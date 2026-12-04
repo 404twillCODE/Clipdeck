@@ -3,11 +3,14 @@ use super::*;
 use crate::gallery::{Entry, Poster};
 use crate::icons::Icon;
 use crate::state::State;
-use crate::util::{day_label, duration, file_name, request, stem};
+use crate::util::{file_name, request, stem};
 use serde_json::json;
 
-const FRESH: usize = 6;
-const GAMES: usize = 8;
+const FRESH: usize = 3;
+const LIBRARY: usize = 4;
+const VAULT: usize = 6;
+/// With no more clips than this, they are all shown large.
+const FEW: usize = 3;
 /// The latest clips are kept here, so the app opens with them already on screen.
 const SAVED: &str = "clipdeck.latest";
 
@@ -33,8 +36,14 @@ fn remember(list: &[Entry]) {
     }
 }
 
+/// Opens the library, showing `view`.
+fn see_all(state: State, view: &'static str) {
+    state.tab.set(view.to_owned());
+    state.screen.set("Library");
+}
+
 #[component]
-fn Card(state: State, entry: Entry, list: Vec<Entry>) -> impl IntoView {
+fn Card(state: State, entry: Entry, list: Vec<Entry>, new: bool) -> impl IntoView {
     let name = file_name(&entry.path);
     let opened = entry.clone();
     let pointed = entry.clone();
@@ -49,60 +58,26 @@ fn Card(state: State, entry: Entry, list: Vec<Entry>) -> impl IntoView {
             }
         >
             <Poster id=entry.id seconds=entry.seconds favorite=entry.favorite />
+            {new.then(|| view! { <span class="new-tag">"New"</span> })}
             <span class="tile-name">{stem(&entry.path)}</span>
             <span class="tile-game">{entry.game}</span>
         </button>
     }
 }
 
-#[component]
-fn Hero(state: State, entry: Entry, list: Vec<Entry>) -> impl IntoView {
-    let poster = RwSignal::new(String::new());
-    let id = entry.id;
-    spawn_local(async move {
-        if let Ok(image) = request("thumbnail", json!({ "id": id, "large": true })).await {
-            poster.try_set(image.as_string().unwrap_or_default());
-        }
-    });
-    let watch = entry.clone();
-    let details = [
-        entry.game.clone(),
-        day_label(&entry.day),
-        duration(entry.seconds),
-    ]
-    .into_iter()
-    .filter(|part| !part.is_empty())
-    .collect::<Vec<_>>()
-    .join(" · ");
-    view! {
-        <button
-            class="hero"
-            data-test="hero-watch"
-            on:click=move |_| {
-                state.queue.set(list.clone());
-                state.show(watch.clone(), "Player")
-            }
-        >
-            {move || {
-                let image = poster.get();
-                (!image.is_empty()).then(|| view! { <img alt="" src=image /> })
-            }}
-            <span class="hero-tag">"Latest clip"</span>
-            <span class="hero-text">
-                <strong>{stem(&entry.path)}</strong>
-                <span>{details}</span>
-            </span>
-            <span class="hero-play">
-                <Icon name="play" />
-            </span>
-        </button>
-    }
+fn cards(state: State, list: Vec<Entry>, most: usize, new: bool) -> impl IntoView {
+    list.iter()
+        .take(most)
+        .cloned()
+        .map(|entry| view! { <Card state=state entry=entry list=list.clone() new=new /> })
+        .collect_view()
 }
 
 #[component]
 pub fn Home(state: State) -> impl IntoView {
     let recent = RwSignal::new(remembered());
     let waiting = RwSignal::new(Vec::<Entry>::new());
+    let vault = RwSignal::new(Vec::<Entry>::new());
     let loaded = RwSignal::new(false);
     let ticket = StoredValue::new(0u32);
     // Anything remembered is shown at once; the library then catches up behind it.
@@ -120,6 +95,7 @@ pub fn Home(state: State) -> impl IntoView {
         spawn_local(async move {
             let all = clips("All").await;
             let new = clips("New").await.unwrap_or_default();
+            let kept = clips("Vault").await.unwrap_or_default();
             if ticket.get_value() != mine {
                 return;
             }
@@ -132,37 +108,33 @@ pub fn Home(state: State) -> impl IntoView {
                 loaded.set(true);
             }
             waiting.set(new);
+            vault.set(kept);
             state.opening.set(false);
         });
     });
-    let latest = Memo::new(move |_| recent.with(|r| r.first().cloned()));
-    // Until some clips are marked new, the row shows the most recent ones.
-    let fresh = move || {
+    let few = Memo::new(move |_| recent.with(|r| r.len() <= FEW));
+    // The row at the top: new clips, or the latest ones when nothing is new.
+    let top = Memo::new(move |_| {
         let new = waiting.get();
-        let list = if new.is_empty() {
-            recent.with(|r| r.iter().skip(1).take(FRESH).cloned().collect::<Vec<_>>())
+        if few.get() || new.is_empty() {
+            recent.with(|r| r.iter().take(FRESH).cloned().collect::<Vec<_>>())
         } else {
-            new.into_iter().take(FRESH).collect()
-        };
-        list
-    };
-    let games = Memo::new(move |_| {
-        recent.with(|all| {
-            let mut found: Vec<(String, usize)> = Vec::new();
-            for entry in all.iter().filter(|e| !e.game.is_empty()) {
-                match found.iter_mut().find(|(name, _)| *name == entry.game) {
-                    Some((_, count)) => *count += 1,
-                    None => found.push((entry.game.clone(), 1)),
-                }
-            }
-            found.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-            found.truncate(GAMES);
-            found
+            new
+        }
+    });
+    let rest = Memo::new(move |_| {
+        let shown = top.with(|t| t.iter().take(FRESH).map(|e| e.id).collect::<Vec<_>>());
+        recent.with(|r| {
+            r.iter()
+                .filter(|e| !shown.contains(&e.id))
+                .cloned()
+                .collect::<Vec<_>>()
         })
     });
+    let any_new = move || !waiting.with(Vec::is_empty);
 
     view! {
-        <div class="page home">
+        <div class="page home" class:few=move || few.get()>
             <Show when=move || loaded.get() && recent.with(Vec::is_empty)>
                 <div class="empty">
                     <Icon name="clips" />
@@ -178,79 +150,69 @@ pub fn Home(state: State) -> impl IntoView {
                     </p>
                 </div>
             </Show>
-            {move || {
-                latest
-                    .get()
-                    .map(|entry| {
-                        view! { <Hero state=state entry=entry list=recent.get_untracked() /> }
-                    })
-            }}
-            <section hidden=move || fresh().is_empty()>
+            <section class="shelf latest" hidden=move || top.with(Vec::is_empty)>
                 <div class="shelf-head">
                     <h3>
                         {move || {
-                            if waiting.with(Vec::is_empty) { "Recent clips" } else { "New clips" }
+                            if few.get() {
+                                "Your clips"
+                            } else if any_new() {
+                                "New"
+                            } else {
+                                "Latest"
+                            }
                         }}
                     </h3>
                     <span class="muted">
                         {move || {
                             let n = waiting.with(Vec::len);
-                            if n == 0 { String::new() } else { format!("{n} you haven't looked at") }
+                            if n == 0 { String::new() } else { n.to_string() }
                         }}
                     </span>
+                    <span class="rule"></span>
                     <button
                         class="primary"
                         data-test="home-review"
-                        hidden=move || waiting.with(Vec::is_empty)
+                        hidden=move || !any_new()
                         on:click=move |_| state.screen.set("Review")
                     >
-                        "Go through them"
+                        "Sort them"
                     </button>
                 </div>
                 <div class="cards">
-                    {move || {
-                        let list = fresh();
-                        list.clone()
-                            .into_iter()
-                            .map(|entry| {
-                                view! { <Card state=state entry=entry list=list.clone() /> }
-                            })
-                            .collect_view()
-                    }}
+                    {move || cards(state, top.get(), FRESH, any_new() && !few.get())}
                 </div>
             </section>
-            <div class="games" hidden=move || games.with(Vec::is_empty)>
-                <h3>"Games"</h3>
-                <button
-                    class="quiet"
-                    data-test="all-games"
-                    on:click=move |_| state.screen.set("Games")
-                >
-                    "All games"
-                </button>
-                {move || {
-                    games
-                        .get()
-                        .into_iter()
-                        .map(|(name, count)| {
-                            let wanted = name.clone();
-                            view! {
-                                <button
-                                    class="game-button"
-                                    on:click=move |_| {
-                                        state.wanted_game.set(wanted.clone());
-                                        state.screen.set("Library")
-                                    }
-                                >
-                                    <span class="dot"></span>
-                                    {name}
-                                    <span class="muted">{count}</span>
-                                </button>
-                            }
-                        })
-                        .collect_view()
-                }}
-            </div>
+            <section class="shelf" hidden=move || rest.with(Vec::is_empty) && !few.get()>
+                <div class="shelf-head">
+                    <h3>"Library"</h3>
+                    <span class="muted">{move || recent.with(Vec::len)}</span>
+                    <span class="rule"></span>
+                    <button data-test="nav-Library" on:click=move |_| see_all(state, "All")>
+                        "See all"
+                    </button>
+                </div>
+                <div class="cards small">{move || cards(state, rest.get(), LIBRARY, false)}</div>
+            </section>
+            <section class="shelf" hidden=move || recent.with(Vec::is_empty)>
+                <div class="shelf-head">
+                    <h3>"Vault"</h3>
+                    <span class="muted">
+                        {move || {
+                            let n = vault.with(Vec::len);
+                            if n == 0 { "Empty".to_owned() } else { n.to_string() }
+                        }}
+                    </span>
+                    <span class="rule"></span>
+                    <button data-test="nav-Vault" on:click=move |_| see_all(state, "Vault")>
+                        "See all"
+                    </button>
+                </div>
+                <p class="vault-empty" hidden=move || !vault.with(Vec::is_empty)>
+                    "Move a clip to the Vault to keep it safe."
+                </p>
+                <div class="cards tiny">{move || cards(state, vault.get(), VAULT, false)}</div>
+            </section>
         </div>
     }
 }

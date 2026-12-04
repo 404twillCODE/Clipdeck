@@ -50,7 +50,7 @@ const fileOf = id => db.prepare("SELECT path FROM clips WHERE id=?").get(id)?.pa
 
 try {
   await until(() => evaluate("window.__TAURI__.core.invoke('app_mode').then(m=>m==='remote')"), "Remote mode");
-  await until(() => evaluate("!!document.querySelector('.hero > img')"), "Home from the other PC");
+  await until(() => evaluate("!!document.querySelector('.latest .poster img')"), "Home from the other PC");
   await click("nav-Library");
   await click("refresh");
   await until(async () => (await tiles()) === total, "The other PC's library");
