@@ -203,7 +203,7 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  await until(()=>evaluate("document.querySelectorAll('.tile').length===1"),"Category tab filters");
  await click("view-All");
  await until(()=>evaluate("document.querySelectorAll('.tile').length===10"),"All videos again");
- await evaluate("document.querySelector('.tile .open').dispatchEvent(new MouseEvent(`dblclick`,{bubbles:true}))");
+ await evaluate("document.querySelector('.tile .open').click()");
  await until(()=>evaluate("document.querySelector('#clip-player')?.readyState>=1"),"Metadata");
  // Opening a clip starts it, filling the window beside the sidebar.
  await until(()=>evaluate("!document.querySelector('#clip-player').paused"),"Starts playing");
@@ -277,18 +277,18 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  await click("view-All");
  await until(()=>evaluate("document.querySelectorAll('.tile').length===10"),"All clips again");
  // Choosing another sidebar item leaves the open clip.
- await evaluate("document.querySelector('.tile .open').dispatchEvent(new MouseEvent(`dblclick`,{bubbles:true}))");
+ await evaluate("document.querySelector('.tile .open').click()");
  await until(()=>evaluate("!!document.querySelector('.inspector')"),"Viewer open");
  await click("nav-Home");
  await until(()=>evaluate("!document.querySelector('.inspector')&&!document.querySelector('#clip-player')"),"Sidebar leaves the clip");
  await click("nav-Library");
  await until(()=>evaluate("document.querySelectorAll('.tile').length===10"),"Back to all clips");
  // Closing a clip while its requests are still running must not break the interface.
- await evaluate("document.querySelector('.tile .open').dispatchEvent(new MouseEvent(`dblclick`,{bubbles:true}))");
+ await evaluate("document.querySelector('.tile .open').click()");
  await until(()=>evaluate("!!document.querySelector(\"[data-test='mix']\")"),"Inspector reopened");
  await click("mix");await click("close-inspector");
  await delay(4000);
- await evaluate("document.querySelectorAll('.tile .open')[1].dispatchEvent(new MouseEvent(`dblclick`,{bubbles:true}))");
+ await evaluate("document.querySelectorAll('.tile .open')[1].click()");
  await click("close-inspector");
  await delay(1500);
  // A game's name is corrected once, for every clip that has it.
@@ -309,7 +309,7 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  // Trimming replaces the clip itself, after a second press.
  await click("nav-Library");
  await until(()=>evaluate("document.querySelectorAll('.tile').length===10"),"Library before trimming");
- await evaluate("Array.from(document.querySelectorAll('.tile .open')).find(b=>b.title==='Pine Valley.mp4').dispatchEvent(new MouseEvent(`dblclick`,{bubbles:true}))");
+ await evaluate("Array.from(document.querySelectorAll('.tile .open')).find(b=>b.title==='Pine Valley.mp4').click()");
  await until(()=>evaluate("document.querySelector('#clip-player')?.readyState>=1"),"Clip to trim for good");
  await click("mode-Editor");
  await input("[data-test=trim-end]","1.5");
@@ -332,7 +332,7 @@ const look=()=>evaluate("document.querySelector('[data-test=search-input]').focu
  await evaluate("window.__TAURI__.core.invoke('index_library')");
  await click("refresh");
  await until(()=>evaluate("Array.from(document.querySelectorAll('.tile .open')).some(b=>b.title==='Obs shaped.mkv')"),"MKV listed");
- await evaluate("Array.from(document.querySelectorAll('.tile .open')).find(b=>b.title==='Obs shaped.mkv').dispatchEvent(new MouseEvent(`dblclick`,{bubbles:true}))");
+ await evaluate("Array.from(document.querySelectorAll('.tile .open')).find(b=>b.title==='Obs shaped.mkv').click()");
  await until(()=>evaluate("document.querySelector('#clip-player')?.duration>59"),"MKV plays");
  await click("mode-Editor");await evaluate("(()=>{const e=document.querySelector('[data-test=trim-start]');e.value=document.querySelector('#clip-player').duration-5;e.dispatchEvent(new Event('input',{bubbles:true}))})()");await click("save-trim");await delay(800);await click("save-trim");
  await until(()=>evaluate("/Trimmed to [5-8] seconds/.test(document.querySelector('.toast')?.textContent||'')"),"MKV trimmed to about five seconds");

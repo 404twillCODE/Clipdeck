@@ -177,7 +177,7 @@ fn App() -> impl IntoView {
                         searching=state.searching.read_only()
                     />
                 </Show>
-                <menu::ActionBar state=state />
+
                 <menu::ClipMenu state=state />
                 <updates::Prompt state=state />
                 <updates::WhatsNew state=state />

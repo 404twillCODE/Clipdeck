@@ -256,16 +256,14 @@ fn Tile(
     queue: RwSignal<Vec<Entry>>,
     around: Memo<Vec<Entry>>,
     menu: RwSignal<crate::menu::Open>,
-    picked: RwSignal<Option<Entry>>,
 ) -> impl IntoView {
     let id = entry.id;
     let name = file_name(&entry.path);
     let (opened, entered) = (entry.clone(), entry.clone());
-    let (pointed, clicked) = (entry.clone(), entry.clone());
+    let pointed = entry.clone();
     let watch = move |entry: Entry| {
         queue.set(around.get_untracked());
         mode.set("Player");
-        picked.set(None);
         current.set(Some(entry))
     };
     let again = watch;
@@ -273,10 +271,7 @@ fn Tile(
         <article
             on:contextmenu=move |e| crate::menu::open(menu, &e, &pointed)
             class="tile"
-            class:picked=move || {
-                batch.with(|v| v.contains(&id))
-                    || picked.with(|p| p.as_ref().is_some_and(|p| p.id == id))
-            }
+            class:picked=move || batch.with(|v| v.contains(&id))
             class:active=move || current.with(|c| c.as_ref().is_some_and(|c| c.id == id))
             draggable="true"
             on:dragstart=move |e| {
@@ -307,10 +302,10 @@ fn Tile(
             <button
                 class="open"
                 title=name.clone()
-                // While clips are ticked, a click ticks: one bar at a time.
+                // While clips are ticked, a click ticks; otherwise it plays.
                 on:click=move |_| {
                     if batch.with_untracked(Vec::is_empty) {
-                        picked.set(Some(clicked.clone()))
+                        watch(opened.clone())
                     } else {
                         batch
                             .update(|v| {
@@ -322,7 +317,6 @@ fn Tile(
                             })
                     }
                 }
-                on:dblclick=move |_| watch(opened.clone())
                 on:keydown=move |e| {
                     if e.key() == "Enter" {
                         e.prevent_default();
@@ -388,14 +382,6 @@ pub fn Gallery(state: State) -> impl IntoView {
                         game.set(String::new());
                     }
                     batch.update(|ids| ids.retain(|id| found.iter().any(|e| e.id == *id)));
-                    // The action bar never stays on a clip that has gone.
-                    if state.picked.with_untracked(|p| {
-                        p.as_ref().is_some_and(|p| {
-                            !found.iter().any(|e| e.id == p.id && e.path == p.path)
-                        })
-                    }) {
-                        state.picked.set(None);
-                    }
                     items.set(found);
                 }
                 Err(e) => status.set(e),
@@ -546,9 +532,6 @@ pub fn Gallery(state: State) -> impl IntoView {
     Effect::new(move |_| {
         batch.with(Vec::is_empty);
         confirm_delete.set(false);
-        if !batch.with_untracked(Vec::is_empty) {
-            state.picked.set(None);
-        }
     });
     let working = RwSignal::new(false);
     let bulk = move |action: &'static str| {
@@ -839,7 +822,6 @@ pub fn Gallery(state: State) -> impl IntoView {
                                                     queue=state.queue
                                                     around=shown
                                                     menu=state.menu
-                                                    picked=state.picked
                                                 />
                                             }
                                         })

@@ -250,29 +250,10 @@
       await until(() => $$(".tile").length === 1, "Category tab filters");
       await click("view-All");
       await until(() => $$(".tile").length === 10, "All videos again");
-      $(".tile .open").click();
-      await until(() => !!$(test("action-bar")), "One click brings up the action bar");
-      assert(!$(".inspector"), "One click does not open the clip");
-      await shot("action-bar");
-      const files = await one("SELECT count(*) FROM clips WHERE path<>''");
-      $(test("action-bar")).querySelector("[data-test=bar-close], .icon-button").click();
-      await until(() => !$(test("action-bar")), "The bar closes");
-      $(".tile .open").click();
-      await until(() => !!$(test("action-bar")), "The bar again");
-      // The second half of a double click must not reach Delete.
-      $(test("bar-delete")).click(); $(test("bar-delete")).click();
-      await delay(100);
-      assert(!has(test("action-bar"), "forever"), "A press as the bar appears does nothing");
-      await delay(600);
-      $(test("bar-delete")).click(); $(test("bar-delete")).click();
-      await delay(500);
-      assert((await one("SELECT count(*) FROM clips WHERE path<>''")) === files, "Two quick presses delete nothing");
-      key($(test("action-bar")), "Escape");
-      await until(() => !$(test("action-bar")), "Escape closes the action bar");
     });
 
     await step("player plays, pauses, changes speed", async () => {
-      $(".tile .open").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      $(".tile .open").click();
       await until(() => player()?.readyState >= 1, "Metadata");
       await until(() => !player().paused, "Starts playing");
       const t0 = player().currentTime;
@@ -368,17 +349,17 @@
     });
 
     await step("sidebar leaves an open clip; closing early is safe", async () => {
-      $(".tile .open").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      $(".tile .open").click();
       await until(() => !!$(".inspector"), "Viewer open");
       await click("nav-Home");
       await until(() => !$(".inspector") && !player(), "Sidebar leaves the clip");
       await click("nav-Library");
       await until(() => $$(".tile").length === 10, "Back to all clips");
-      $(".tile .open").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      $(".tile .open").click();
       await until(() => !!$(test("mix")), "Inspector reopened");
       await click("mix"); await click("close-inspector");
       await delay(2500);
-      $$(".tile .open")[1].dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); await click("close-inspector");
+      $$(".tile .open")[1].click(); await click("close-inspector");
       await delay(1000);
     });
 
@@ -399,7 +380,7 @@
     await step("trim replaces the clip after a second press", async () => {
       await click("nav-Library");
       await until(() => $$(".tile").length === 10, "Library before trimming");
-      $$(".tile .open").find(b => b.title === "Pine Valley.mp4").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      $$(".tile .open").find(b => b.title === "Pine Valley.mp4").click();
       await until(() => player()?.readyState >= 1, "Clip to trim for good");
       await click("mode-Editor"); input(test("trim-end"), "1.5");
       const target = (await sql("SELECT id,path FROM clips WHERE path LIKE '%Pine Valley.mp4'"))[0];
@@ -422,7 +403,7 @@
         "INSERT INTO details VALUES((SELECT id FROM clips WHERE path=" + lit(piece) + "),'2026-11-27','Summit Rally',6)");
       await click("refresh");
       await until(() => $$(".tile .open").some(b => b.title === "Cut me.mp4"), "Clip to cut");
-      $$(".tile .open").find(b => b.title === "Cut me.mp4").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      $$(".tile .open").find(b => b.title === "Cut me.mp4").click();
       await until(() => player()?.readyState >= 1, "Clip loaded");
       await click("mode-Editor");
       const go = async seconds => { player().pause(); player().currentTime = seconds; await delay(500); };
@@ -443,7 +424,7 @@
         "-map", "0:v", "-map", "1:a", "-map", "2:a", "-t", "60", "-c:v", "libopenh264", "-g", "120", "-c:a", "aac", long] });
       await T("index_library"); await click("refresh");
       await until(() => $$(".tile .open").some(b => b.title === "Obs shaped.mkv"), "MKV listed");
-      $$(".tile .open").find(b => b.title === "Obs shaped.mkv").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      $$(".tile .open").find(b => b.title === "Obs shaped.mkv").click();
       try { await until(() => player()?.duration > 59, "MKV plays", info.os === "linux" ? 15000 : 30000); }
       catch (e) {
         // Windows plays it itself and the Mac gets an MP4 copy; Linux depends on what is installed.

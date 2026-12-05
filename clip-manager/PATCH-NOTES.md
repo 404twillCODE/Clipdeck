@@ -3,6 +3,10 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.1.1 (2026-12-05)
+
+**One click plays a clip again.** The bar that came up first is gone. Right-click for the actions.
+
 ## 2.1.0 (2026-12-04)
 
 **A new logo** to match the new look: an orange corner and a purple corner around a play mark.

@@ -595,23 +595,14 @@ button.card .tile-game { padding: 9px 0 0; text-transform: uppercase; font-size:
 button.danger { background: var(--delete); color: #fff; }
 button.danger:hover:not(:disabled) { background: #a92424; }
 
-.action-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 20px; background: var(--surface); border-top: 3px solid var(--accent); overflow-x: auto; }
-.action-bar button { min-height: 48px; text-transform: uppercase; }
-.action-bar .grow { flex: 1; }
-.action-name { display: grid; width: 190px; flex: none; }
-.action-name strong, .action-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.action-name strong { text-transform: uppercase; }
 button.vault, button.vault:hover:not(:disabled) { background: var(--vault); color: #fff; }
 button.vault:hover:not(:disabled) { filter: brightness(1.12); }
-button.card.picked .poster { outline: 3px solid var(--accent); outline-offset: -3px; }
-.tile.picked { outline: 2px solid var(--accent); }
 .clip-menu .menu-icons { display: flex; gap: 4px; padding: 4px; }
 .clip-menu .menu-icons button { flex: 1 1 52px; justify-content: center; width: auto; min-width: 48px; min-height: 46px; padding: 0 8px; background: var(--raised); }
 .clip-menu .menu-icons button.go { background: var(--accent); color: var(--accent-ink); }
 .clip-menu .menu-icons button.vault { background: var(--vault); color: #fff; }
 .clip-menu .menu-icons button.danger { background: var(--delete); color: #fff; }
 .clip-menu .menu-icons button.danger.sure { flex-basis: 160px; }
-@media (max-width: 1150px) { .action-name { display: none; } .action-bar button { min-height: 44px; padding: 0 10px; } }
 
 /* See all: views run along the top instead of down the side. */
 .library { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
@@ -686,12 +677,6 @@ input:not([type="checkbox"]):not([type="range"]), select, textarea { border-radi
 .inspector.editing .inspector-head :is([data-test="favorite"], [data-test="delete"], button.vault, [data-test="share"]) { display: none; }
 .inspector.editing .inspector-head [data-test="mode-Details"] { margin-left: auto; }
 
-/* The action bar floats, so nothing moves under the pointer when it appears, and it
-   lets the second half of a double click through to the clip. */
-.action-bar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; animation: bar-wait 0.5s; }
-@keyframes bar-wait { from, to { pointer-events: none; } }
-.content:has(> .action-bar) :is(.page, .scroll-grid) { padding-bottom: 96px; }
-.content:has(> .action-bar) ~ .toast, body:has(.action-bar) .toast { bottom: 96px; }
 .clip-menu .menu-icons { flex-wrap: wrap; }
 /* Room for the pictures from the start, so the video does not resize when they arrive. */
 .controls .timeline .track { height: 48px; }

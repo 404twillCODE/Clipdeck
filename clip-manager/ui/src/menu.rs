@@ -29,10 +29,9 @@ pub fn no_browser_menu() {
     on_cleanup(move || listener.remove());
 }
 
-/// Opens `entry` in the viewer from the menu or the action bar.
+/// Opens `entry` in the viewer from the menu.
 fn view(state: State, entry: Entry, mode: &'static str, rename: bool) {
     state.menu.set(None);
-    state.picked.set(None);
     state.rename.set(rename);
     state.show(entry, mode);
 }
@@ -54,7 +53,6 @@ fn manage(state: State, id: i64, action: &'static str, done: &'static str) {
             Ok(_) => {
                 state.toast.set(done.into());
                 if matches!(action, "delete" | "vault") {
-                    state.picked.set(None);
                     state.changed();
                 }
             }
@@ -78,14 +76,7 @@ fn star(state: State, id: i64) {
     state.menu.set(None);
     spawn_local(async move {
         match request("favorite", Id { id }).await {
-            Ok(_) => {
-                state.picked.update(|p| {
-                    if let Some(p) = p.as_mut().filter(|p| p.id == id) {
-                        p.favorite = !p.favorite;
-                    }
-                });
-                state.changed();
-            }
+            Ok(_) => state.changed(),
             Err(e) => state.toast.set(tidy(&e)),
         }
     });
@@ -162,95 +153,6 @@ pub fn ClipMenu(state: State) -> impl IntoView {
                     </button>
                     <button role="menuitem" data-test="menu-export" on:click=move |_| view(state, d.clone(), "Editor", false)>
                         <Icon name="share" />"Export as…"
-                    </button>
-                </div>
-            }
-        })}
-    }
-}
-
-/// The bar for the clip that was clicked once. A double click watches it.
-#[component]
-pub fn ActionBar(state: State) -> impl IntoView {
-    let sure = RwSignal::new(false);
-    // Another page, or the viewer, is about something else.
-    Effect::new(move |_| {
-        state.screen.track();
-        state.tab.track();
-        state.picked.set(None);
-    });
-    // A double click on a clip must never reach a button that has just appeared under the
-    // pointer, and the two presses that delete must be two separate ones.
-    let appeared = StoredValue::new(0.0f64);
-    let asked_at = StoredValue::new(0.0f64);
-    Effect::new(move |_| {
-        state.picked.track();
-        sure.set(false);
-        appeared.set_value(js_sys::Date::now());
-    });
-    let meant = move |event: &web_sys::MouseEvent| {
-        event.detail() <= 1 && js_sys::Date::now() - appeared.get_value() > 500.0
-    };
-    let escape = window_event_listener(leptos::ev::keydown, move |event| {
-        if event.key() == "Escape"
-            && state.menu.with_untracked(Option::is_none)
-            && state.picked.with_untracked(Option::is_some)
-        {
-            state.picked.set(None);
-        }
-    });
-    on_cleanup(move || escape.remove());
-    view! {
-        {move || state.picked.get().filter(|_| state.open.with(Option::is_none)).map(|entry| {
-            let id = entry.id;
-            let favorite = entry.favorite;
-            let (a, b, c) = (entry.clone(), entry.clone(), entry.clone());
-            view! {
-                <div class="action-bar" data-test="action-bar">
-                    <span class="action-name">
-                        <strong>{stem(&entry.path)}</strong>
-                        <span class="muted">"Double-click to watch"</span>
-                    </span>
-                    <button class="primary" data-test="bar-play" on:click=move |_| view(state, a.clone(), "Player", false)>
-                        <Icon name="play" />"Play"
-                    </button>
-                    <button data-test="bar-edit" on:click=move |_| view(state, b.clone(), "Editor", false)>
-                        <Icon name="trim" />"Edit"
-                    </button>
-                    <button data-test="bar-copy" on:click=move |_| manage(state, id, "clipboard", "File copied.")>
-                        <Icon name="copy" />"Copy"
-                    </button>
-                    <button data-test="bar-reveal" on:click=move |_| manage(state, id, "reveal", "")>
-                        <Icon name="folder" />"Folder"
-                    </button>
-                    <button data-test="bar-rename" on:click=move |_| view(state, c.clone(), "Player", true)>
-                        <Icon name="edit" />"Rename"
-                    </button>
-                    <button data-test="bar-favorite" aria-pressed=favorite.to_string() on:click=move |e| { if meant(&e) { star(state, id) } }>
-                        <Icon name="star" />"Favorite"
-                    </button>
-                    <span class="grow"></span>
-                    <button class="vault" data-test="bar-vault" on:click=move |e| { if meant(&e) { manage(state, id, "vault", "Moved to Vault.") } }>
-                        <Icon name="vault" />"Vault"
-                    </button>
-                    <button class="danger" data-test="bar-delete"
-                        on:blur=move |_| sure.set(false)
-                        on:click=move |e| {
-                            if !meant(&e) {
-                                return;
-                            }
-                            if !sure.get_untracked() {
-                                sure.set(true);
-                                asked_at.set_value(js_sys::Date::now());
-                            } else if js_sys::Date::now() - asked_at.get_value() >= 600.0 {
-                                remove(state, id)
-                            }
-                        }>
-                        <Icon name="trash" />
-                        {move || if sure.get() { "Delete forever?" } else { "Delete" }}
-                    </button>
-                    <button class="icon-button" aria-label="Close the action bar" on:click=move |_| state.picked.set(None)>
-                        <Icon name="close" />
                     </button>
                 </div>
             }

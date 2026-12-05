@@ -46,17 +46,14 @@ fn see_all(state: State, view: &'static str) {
 fn Card(state: State, entry: Entry, list: Vec<Entry>, new: bool) -> impl IntoView {
     let name = file_name(&entry.path);
     let (opened, entered) = (entry.clone(), entry.clone());
-    let (pointed, clicked) = (entry.clone(), entry.clone());
+    let pointed = entry.clone();
     let (around, again) = (list.clone(), list);
-    let id = entry.id;
     view! {
         <button
             class="card"
-            class:picked=move || state.picked.with(|p| p.as_ref().is_some_and(|p| p.id == id))
             on:contextmenu=move |e| crate::menu::open(state.menu, &e, &pointed)
             title=name.clone()
-            on:click=move |_| state.picked.set(Some(clicked.clone()))
-            on:dblclick=move |_| {
+            on:click=move |_| {
                 state.queue.set(around.clone());
                 state.show(opened.clone(), "Player")
             }
@@ -114,18 +111,6 @@ pub fn Home(state: State) -> impl IntoView {
             if let Ok(all) = all {
                 if recent.get_untracked() != all {
                     remember(&all[..all.len().min(200)]);
-                    // The action bar never stays on a clip that has gone.
-                    if state.screen.get_untracked() == "Home"
-                        && state.picked.with_untracked(|p| {
-                            p.as_ref().is_some_and(|p| {
-                                !all.iter()
-                                    .chain(kept.iter())
-                                    .any(|e| e.id == p.id && e.path == p.path)
-                            })
-                        })
-                    {
-                        state.picked.set(None);
-                    }
                     recent.set(all);
                 }
                 loaded.set(true);
