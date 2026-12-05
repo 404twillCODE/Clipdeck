@@ -123,7 +123,7 @@ fn Games(state: State) -> impl IntoView {
     };
     view! {
         <div class="panel">
-            <h3>"Games"</h3>
+            <h3>"Game names"</h3>
             <p class="muted">
                 "Clipdeck names games by itself. If one is wrong, type the right name and press Enter. It is remembered."
             </p>
@@ -224,6 +224,13 @@ fn Job(state: State) -> impl IntoView {
 
 #[component]
 pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView {
+    // A watching computer shows the same screen, with the groups that are its own to change.
+    let remote = state.remote.get_untracked();
+    let shown =
+        move |name: &str| !remote || !matches!(name, "Clips and folders" | "Recording and OBS");
+    if !shown(section.get_untracked()) {
+        section.set("Games");
+    }
     let host = state.obs_host;
     let password = state.obs_password;
     let days = state.cleanup_days;
@@ -275,6 +282,8 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
             <div class="settings">
                 <nav class="settings-tabs" aria-label="Settings sections">
                     {SECTIONS
+                        .into_iter()
+                        .filter(|(name, _)| shown(name))
                         .map(|(name, _)| {
                             view! {
                                 <button
@@ -288,13 +297,17 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                                     {name}
                                 </button>
                             }
-                        })}
+                        })
+                        .collect_view()}
                 </nav>
                 <div class="stack">
                     <div class="group-head">
                         <h3>{move || section.get()}</h3>
                         <p class="muted">{about}</p>
                     </div>
+                    {(!remote)
+                        .then(|| {
+                            view! {
                     <div class="panel" hidden=on("Clips and folders")>
                         <Software raw=state.options />
                         <h3>"Capture folders"</h3>
@@ -304,11 +317,16 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                         <MoveChoice raw=state.options />
                         <Layout raw=state.options />
                     </div>
+                            }
+                        })}
                     <div class="stack" hidden=on("Games")>
                         <Show when=move || section.get() == "Games">
                             <Games state=state />
                         </Show>
                     </div>
+                    {(!remote)
+                        .then(|| {
+                            view! {
                     <div class="panel" hidden=on("Clips and folders")>
                         <h3>"File names"</h3>
                         <Naming raw=state.options />
@@ -336,6 +354,11 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                             <button on:click=move |_| replay(true)>"Save replay"</button>
                         </div>
                     </div>
+                            }
+                        })}
+                    {(!remote)
+                        .then(|| {
+                            view! {
                     <div class="panel" hidden=on("Storage and cleanup")>
                         <h3>"Clean up old recordings"</h3>
                         <p class="muted">
@@ -360,15 +383,26 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                             </button>
                         </div>
                     </div>
+                            }
+                        })}
                     <div class="panel" hidden=on("This computer")>
                         <h3>"Behavior"</h3>
                         <Switch
                             label=if crate::util::unix() { "Start at login" } else { "Start with Windows" }
-                            detail="Opens quietly so new videos get sorted."
+                            detail=if !remote {
+                                "Opens quietly so new videos get sorted."
+                            } else if crate::util::mac() {
+                                "Keeps game names and Option+Shift+F10 working."
+                            } else {
+                                "Keeps game names and Alt+Shift+F10 working."
+                            }
                             test="switch-startup"
                             on=Signal::derive(move || preferences.get().startup)
                             flip=startup
                         />
+                        {(!remote)
+                            .then(|| {
+                                view! {
                         <Switch
                             label="Tell me when a video is sorted"
                             detail="A small pop-up in the corner of the screen."
@@ -383,6 +417,8 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                             on=Signal::derive(move || preferences.get().remote_delete)
                             flip=prefer("remote_delete")
                         />
+                                }
+                            })}
                     </div>
                     <div class="stack" hidden=on("Updates and about")>
                         <Updates state=state />
@@ -393,6 +429,9 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                     <div class="stack" hidden=on("Storage and cleanup")>
                         <Actions state=state />
                     </div>
+                    {(!remote)
+                        .then(|| {
+                            view! {
                     <div class="panel" hidden=on("Clips and folders")>
                         <h3>"Advanced"</h3>
                         <p class="muted">
@@ -422,52 +461,10 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                             "Pause sorting"
                         </button>
                     </div>
+                            }
+                        })}
                     <Output state=state />
                 </div>
-            </div>
-        </div>
-    }
-}
-
-/// A viewing computer has little to set: sorting lives on the computer with the clips.
-#[component]
-pub fn RemoteSettings(state: State) -> impl IntoView {
-    let preferences = RwSignal::new(Preferences::default());
-    load_preferences(preferences);
-    let startup = Callback::new(move |enable: bool| {
-        spawn_local(async move {
-            let result = crate::util::request("startup", json!({ "enable": enable })).await;
-            state.say(result);
-            load_preferences(preferences);
-        })
-    });
-    view! {
-        <div class="page">
-            <div class="page-head">
-                <h2>"Settings"</h2>
-                <p class="muted">
-                    "Sorting, categories and OBS are set up on the computer that has your clips."
-                </p>
-            </div>
-            <div class="stack narrow">
-                <div class="panel">
-                    <Switch
-                        label=if crate::util::unix() { "Start at login" } else { "Start with Windows" }
-                        detail=if crate::util::mac() {
-                            "Keeps game names and Option+Shift+F10 working."
-                        } else {
-                            "Keeps game names and Alt+Shift+F10 working."
-                        }
-                        test="switch-startup"
-                        on=Signal::derive(move || preferences.get().startup)
-                        flip=startup
-                    />
-                </div>
-                <Games state=state />
-                <Updates state=state />
-                <Job state=state />
-                <Actions state=state />
-                <Output state=state />
             </div>
         </div>
     }

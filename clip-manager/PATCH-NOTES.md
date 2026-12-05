@@ -3,6 +3,11 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.2.0 (2026-12-05)
+
+**A better Settings screen.** Centred, uses the space it has, and a computer that watches clips now
+has the same layout as the one that keeps them.
+
 ## 2.1.1 (2026-12-05)
 
 **One click plays a clip again.** The bar that came up first is gone. Right-click for the actions.

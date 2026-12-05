@@ -154,14 +154,9 @@ fn App() -> impl IntoView {
                             <setup::Setup state=state />
                         </div>
                     </Show>
-                    <Show when=move || screen.get() == "Settings" && !state.remote.get()>
+                    <Show when=move || screen.get() == "Settings">
                         <div class="screen">
                             <settings::Settings state=state section=section />
-                        </div>
-                    </Show>
-                    <Show when=move || screen.get() == "Settings" && state.remote.get()>
-                        <div class="screen">
-                            <settings::RemoteSettings state=state />
                         </div>
                     </Show>
                 </div>
