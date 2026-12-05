@@ -52,7 +52,7 @@ fn CategoryCard(state: State, index: usize, row: Value) -> impl IntoView {
     let tall = row["tall"].as_bool().unwrap_or(name == "Vertical clips");
     let words = text(&row, "keywords");
     let leftovers = words.trim().is_empty() && !tall;
-    let sep = if crate::util::unix() { '/' } else { '\\' };
+    let sep = if state.folders_unix() { '/' } else { '\\' };
     let folder_hint = format!("Main folder{sep}{name}");
     view! {
         <fieldset class="rule" data-test=format!("category-{name}")>
@@ -118,7 +118,10 @@ fn CategoryCard(state: State, index: usize, row: Value) -> impl IntoView {
                         on:change=move |e| set("destination", json!(event_target_value(&e).trim()))
                     />
                 </label>
-                <button on:click=move |_| state.pick(move |path| set("destination", json!(path)))>
+                <button
+                    hidden=move || state.remote.get()
+                    on:click=move |_| state.pick(move |path| set("destination", json!(path)))
+                >
                     "Browse"
                 </button>
             </div>
@@ -360,7 +363,7 @@ pub fn Vault(state: State) -> impl IntoView {
                     on:change=move |e| edit(raw, |o| o["vault"] = json!(event_target_value(&e)))
                 />
             </label>
-            <button on:click=browse>"Browse"</button>
+            <button hidden=move || state.remote.get() on:click=browse>"Browse"</button>
         </div>
     }
 }

@@ -401,6 +401,13 @@ pub fn startup_as(name: &str, enable: bool) -> Result<String, String> {
     })()
     .map_err(|e| e.to_string())
 }
+/// Sends the screens a plain event, one of the app's own names.
+pub fn tell_screens(app: &AppHandle, event: &'static str) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.eval(format!("window.dispatchEvent(new Event('{event}'))"));
+    }
+}
+
 /// Refreshes the open window after another PC changed the library.
 pub fn library_changed(app: &AppHandle) {
     notify_state(app);

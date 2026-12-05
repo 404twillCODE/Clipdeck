@@ -3,6 +3,12 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.3.0 (2026-12-05)
+
+**Change settings from either computer.** A computer that watches clips can now change how the other
+one sorts, names, cleans up and connects to OBS. Update both. You can switch this off on the computer
+with the clips, under Settings, This computer.
+
 ## 2.2.0 (2026-12-05)
 
 **A better Settings screen.** Centred, uses the space it has, and a computer that watches clips now

@@ -15,7 +15,7 @@ pub const UNSUPPORTED: &str = "unsupported";
 pub const SLICE: u64 = 4 * 1024 * 1024;
 
 /// Everything this version answers, told to each computer as it connects.
-pub const COMMANDS: [&str; 24] = [
+pub const COMMANDS: [&str; 34] = [
     "browse",
     "thumbnail",
     "categories",
@@ -40,6 +40,16 @@ pub const COMMANDS: [&str; 24] = [
     "replay",
     "trim_clip",
     "rename_game",
+    "settings",
+    "set_setting",
+    "suggest_folders",
+    "capture_folders",
+    "test_filename",
+    "preview",
+    "start",
+    "stop",
+    "connect_obs",
+    "retention",
 ];
 
 /// Actions another computer may run on a clip. Copying and revealing happen on its own side.
@@ -55,7 +65,7 @@ pub fn serve(
     let welcome = json!({
         "clipdeck": 1,
         "version": env!("CARGO_PKG_VERSION"),
-        "commands": COMMANDS,
+        "commands": &COMMANDS[..],
     });
     channel.write(welcome.to_string().as_bytes())?;
     channel.set_read_timeout(Duration::from_secs(120))?;
@@ -212,6 +222,11 @@ fn dispatch(app: &tauri::AppHandle, command: &str, args: &Value) -> Result<Value
         "health" => out(desktop::health(app.clone(), state())),
         "replay" => out(block_on(obs::replay(state(), flag("save")))?),
         "version" => out(version(&state().data).map_err(|e| e.to_string())?),
+        "settings" => Ok(remote_settings::read(&state().data)),
+        "set_setting" | "suggest_folders" | "capture_folders" | "test_filename" | "preview"
+        | "start" | "stop" | "connect_obs" | "retention" => {
+            remote_settings::run(app, command, args)
+        }
         _ => Err(UNSUPPORTED.into()),
     }
 }
@@ -305,6 +320,16 @@ mod tests {
             "health",
             "version",
             "media",
+            "settings",
+            "set_setting",
+            "suggest_folders",
+            "capture_folders",
+            "test_filename",
+            "preview",
+            "start",
+            "stop",
+            "connect_obs",
+            "retention",
         ] {
             assert!(COMMANDS.contains(&command), "{command}");
         }

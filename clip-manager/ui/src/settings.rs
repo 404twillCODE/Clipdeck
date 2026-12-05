@@ -224,13 +224,71 @@ fn Job(state: State) -> impl IntoView {
 
 #[component]
 pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView {
-    // A watching computer shows the same screen, with the groups that are its own to change.
+    // A watching computer shows the same screen, and changes the library computer's setup
+    // through it: those blocks appear once that computer has sent its settings.
     let remote = state.remote.get_untracked();
-    let shown =
-        move |name: &str| !remote || !matches!(name, "Clips and folders" | "Recording and OBS");
-    if !shown(section.get_untracked()) {
-        section.set("Games");
-    }
+    // None while asking; otherwise why the settings cannot be changed, or "" when they can.
+    let blocked = RwSignal::new((!remote).then(String::new));
+    let theirs_notify = RwSignal::new(false);
+    let theirs_delete = RwSignal::new(false);
+    let preferences = RwSignal::new(Preferences::default());
+    load_preferences(preferences);
+    let ask = move || {
+        if !remote {
+            return;
+        }
+        spawn_local(async move {
+            let found = crate::util::call("library_settings").await.and_then(|v| {
+                serde_wasm_bindgen::from_value::<serde_json::Value>(v).map_err(|e| e.to_string())
+            });
+            match found {
+                Ok(found) if found["editable"].as_bool() == Some(true) => {
+                    theirs_notify.try_set(found["notify"].as_bool().unwrap_or_default());
+                    theirs_delete.try_set(found["remote_delete"].as_bool().unwrap_or_default());
+                    state.take_settings(&found);
+                    blocked.try_set(Some(String::new()));
+                }
+                Ok(_) => {
+                    blocked.try_set(Some(
+                        "Changing settings from other computers is turned off there. Turn it on under Settings, This computer, on the computer that keeps your clips."
+                            .into(),
+                    ));
+                }
+                Err(e) => {
+                    blocked.try_set(Some(e));
+                }
+            }
+        })
+    };
+    ask();
+    let listener = window_event_listener(
+        leptos::ev::Custom::<web_sys::Event>::new("preferencechange"),
+        move |_| {
+            if !remote {
+                load_preferences(preferences);
+            }
+        },
+    );
+    on_cleanup(move || listener.remove());
+    let open = move || blocked.with(|b| b.as_deref() == Some(""));
+    let theirs = move |value: bool| {
+        spawn_local(async move {
+            let args = json!({"key": "notify", "value": value});
+            match crate::util::request("set_library_preference", args).await {
+                Ok(_) => {
+                    theirs_notify.try_set(value);
+                }
+                Err(e) => state.message.set(e),
+            }
+        })
+    };
+    let library_unix = move || {
+        if remote {
+            state.library_os.with(|os| os != "windows")
+        } else {
+            crate::util::unix()
+        }
+    };
     let host = state.obs_host;
     let password = state.obs_password;
     let days = state.cleanup_days;
@@ -248,8 +306,6 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
         state.send("connect_obs", args)
     };
     let replay = move |save: bool| state.send("replay", json!({ "save": save }));
-    let preferences = RwSignal::new(Preferences::default());
-    load_preferences(preferences);
     let startup = Callback::new(move |enable: bool| {
         spawn_local(async move {
             let result = crate::util::request("startup", json!({ "enable": enable })).await;
@@ -282,8 +338,6 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
             <div class="settings">
                 <nav class="settings-tabs" aria-label="Settings sections">
                     {SECTIONS
-                        .into_iter()
-                        .filter(|(name, _)| shown(name))
                         .map(|(name, _)| {
                             view! {
                                 <button
@@ -297,17 +351,28 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                                     {name}
                                 </button>
                             }
-                        })
-                        .collect_view()}
+                        })}
                 </nav>
                 <div class="stack">
                     <div class="group-head">
                         <h3>{move || section.get()}</h3>
                         <p class="muted">{about}</p>
                     </div>
-                    {(!remote)
-                        .then(|| {
-                            view! {
+                    <div class="panel" data-test="blocked" hidden=move || {
+                        open()
+                            || !matches!(
+                                section.get(),
+                                "Clips and folders" | "Recording and OBS" | "Storage and cleanup"
+                            )
+                    }>
+                        <p class="muted">
+                            {move || {
+                                blocked.get().unwrap_or_else(|| "Asking the computer that keeps your clips...".into())
+                            }}
+                        </p>
+                    </div>
+                    <Show when=open>
+                    <div class="stack">
                     <div class="panel" hidden=on("Clips and folders")>
                         <Software raw=state.options />
                         <h3>"Capture folders"</h3>
@@ -317,16 +382,15 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                         <MoveChoice raw=state.options />
                         <Layout raw=state.options />
                     </div>
-                            }
-                        })}
+                    </div>
+                    </Show>
                     <div class="stack" hidden=on("Games")>
                         <Show when=move || section.get() == "Games">
                             <Games state=state />
                         </Show>
                     </div>
-                    {(!remote)
-                        .then(|| {
-                            view! {
+                    <Show when=open>
+                    <div class="stack">
                     <div class="panel" hidden=on("Clips and folders")>
                         <h3>"File names"</h3>
                         <Naming raw=state.options />
@@ -354,15 +418,14 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                             <button on:click=move |_| replay(true)>"Save replay"</button>
                         </div>
                     </div>
-                            }
-                        })}
-                    {(!remote)
-                        .then(|| {
-                            view! {
+                    </div>
+                    </Show>
+                    <Show when=open>
+                    <div class="stack">
                     <div class="panel" hidden=on("Storage and cleanup")>
                         <h3>"Clean up old recordings"</h3>
                         <p class="muted">
-                            {if crate::util::unix() {
+                            {move || if library_unix() {
                                 "Cleanup never runs by itself. Preview first, then move the listed files to the Trash."
                             } else {
                                 "Cleanup never runs by itself. Preview first, then recycle the listed files."
@@ -375,7 +438,7 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                         <div class="row">
                             <button on:click=move |_| retention(false)>"Preview cleanup"</button>
                             <button class="danger" on:click=move |_| retention(true)>
-                                {if crate::util::unix() {
+                                {move || if library_unix() {
                                     "Move previewed files to Trash"
                                 } else {
                                     "Recycle previewed files"
@@ -383,8 +446,8 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                             </button>
                         </div>
                     </div>
-                            }
-                        })}
+                    </div>
+                    </Show>
                     <div class="panel" hidden=on("This computer")>
                         <h3>"Behavior"</h3>
                         <Switch
@@ -412,14 +475,42 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                         />
                         <Switch
                             label="Let other computers delete clips"
-                            detail="Deleting removes them for good."
+                            detail="Deleting removes them for good. Only changed here."
                             test="switch-remote-delete"
                             on=Signal::derive(move || preferences.get().remote_delete)
                             flip=prefer("remote_delete")
                         />
+                        <Switch
+                            label="Let other computers change these settings"
+                            detail="Computers you have approved. Only changed here."
+                            test="switch-remote-settings"
+                            on=Signal::derive(move || preferences.get().remote_settings)
+                            flip=prefer("remote_settings")
+                        />
                                 }
                             })}
                     </div>
+                    <Show when=move || remote && open()>
+                        <div class="panel" hidden=on("This computer")>
+                            <h3>"On the computer with your clips"</h3>
+                            <Switch
+                                label="Tell me when a video is sorted"
+                                detail="A small pop-up on that computer."
+                                test="switch-their-notify"
+                                on=Signal::derive(move || theirs_notify.get())
+                                flip=Callback::new(theirs)
+                            />
+                            <p class="muted">
+                                {move || {
+                                    if theirs_delete.get() {
+                                        "Other computers may delete clips. This can only be changed there."
+                                    } else {
+                                        "Other computers may not delete clips. This can only be changed there."
+                                    }
+                                }}
+                            </p>
+                        </div>
+                    </Show>
                     <div class="stack" hidden=on("Updates and about")>
                         <Updates state=state />
                     </div>
@@ -429,9 +520,8 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                     <div class="stack" hidden=on("Storage and cleanup")>
                         <Actions state=state />
                     </div>
-                    {(!remote)
-                        .then(|| {
-                            view! {
+                    <Show when=open>
+                    <div class="stack">
                     <div class="panel" hidden=on("Clips and folders")>
                         <h3>"Advanced"</h3>
                         <p class="muted">
@@ -461,8 +551,8 @@ pub fn Settings(state: State, section: RwSignal<&'static str>) -> impl IntoView 
                             "Pause sorting"
                         </button>
                     </div>
-                            }
-                        })}
+                    </div>
+                    </Show>
                     <Output state=state />
                 </div>
             </div>

@@ -44,3 +44,12 @@ Versions before 1.0, and the earlier SpliceWren apps, do not follow this and can
   (`x`, `y`, `w`, `h` as fractions of the picture, or null). Without `pieces`, `start` and `end` are
   used. Callers send `start` and `end` too only for one piece with no zoom, which older versions
   can do; they refuse anything else.
+- 2.3.0: the library computer's setup. `settings` replies `os`, `editable`, `source`, `library`,
+  `options`, `notify` and `remote_delete`, and nothing else from its settings. `set_setting`
+  (`key`, `value`; only `notify`), `suggest_folders` (`library`), `capture_folders`, `test_filename`
+  (`options`, `name`), `preview` and `start` (`source`, `library`, `options`; `start` needs a
+  matching `preview`), `stop`, `connect_obs` (`host`, `password`; the password is never sent back)
+  and `retention` (`days`, `apply`). When the library computer has turned changes off, `settings` leaves out
+  the folders and the rest are refused. A `preview` changes nothing there. Network folders not
+  already set up there are refused. applying `retention` also needs deletion allowed. Which computers may delete
+  or change settings can never be set from another computer.

@@ -1,5 +1,5 @@
 // Drives the gaming PC build while a second copy of the app serves its library.
-import {existsSync, readdirSync} from "node:fs";
+import {existsSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
 import {writeFile} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
@@ -107,10 +107,33 @@ try {
   assert.equal(readdirSync(path.join(serverData, "peer", "trusted")).length, 1, "One trusted computer");
   await click("link-status");
   await until(() => evaluate("document.querySelector('.computer.on')?.textContent.includes('Version ')"), "Computers page");
-  assert(await evaluate("window.__TAURI__.core.invoke('start',{source:'',library:'',options:''}).then(()=>false,()=>true)"), "Sorting cannot be changed remotely");
+  // The viewing computer changes the setup of the one that has the clips.
+  const saved = () => JSON.parse(readFileSync(path.join(serverData, "settings.json"), "utf8"));
+  const invoke = (command, args) => evaluate("window.__TAURI__.core.invoke(" + JSON.stringify(command) + "," + JSON.stringify(args || {}) + ").then(()=>'ok',e=>String(e))");
+  await click("nav-Settings");
+  await click("tab-Clips and folders");
+  await until(async () => (await evaluate("document.querySelector(\"[data-test='library-folder']\")?.value")) === saved().library, "Their folders shown here");
+  await evaluate("(()=>{const el=document.querySelector(\"[data-test='game-folders']\");el.value='each';el.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  await click("preview");
+  await until(() => evaluate("document.querySelector(\"[data-test='apply']\")?.disabled===false"), "Review over the network");
+  await click("apply");
+  await until(() => saved().options.game_folders === true, "Sorting changed on the other computer");
+  assert.equal(await invoke("set_library_preference", {key: "notify", value: false}), "ok");
+  for (const key of ["remote_delete", "remote_settings"])
+    assert.notEqual(await invoke("set_library_preference", {key, value: true}), "ok", key + " is only changed there");
+  // Switched off at the computer with the clips, nothing can be changed from here.
+  const off = saved();
+  off.preferences = {...off.preferences, remote_settings: false};
+  writeFileSync(path.join(serverData, "settings.json"), JSON.stringify(off));
+  assert((await invoke("stop")).includes("turned off"), "The switch there is obeyed");
+  await click("nav-Library");
+  await click("nav-Settings");
+  await click("tab-Clips and folders");
+  await until(() => evaluate("document.querySelector(\"[data-test='blocked']\")?.textContent.includes('turned off')"), "Says why");
+  assert(!(await evaluate("!!document.querySelector(\"[data-test='apply']\")")), "No controls when switched off");
   if(crashes.length)console.error("CRASH",crashes);
   assert.deepEqual(crashes, [], "The interface threw an error");
-  console.log("Remote smoke passed: browse, thumbnails, playback, seek, audio, favorite, download, trim and delete.");
+  console.log("Remote smoke passed: browse, thumbnails, playback, seek, audio, favorite, download, trim, delete and settings.");
 } finally {
   db.close();
   ws.close();

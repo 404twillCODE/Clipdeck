@@ -2,9 +2,9 @@
 use super::*;
 use serde_json::{json, Value};
 
-const KEYS: [&str; 2] = ["notify", "remote_delete"];
+const KEYS: [&str; 3] = ["notify", "remote_delete", remote_settings::ALLOW];
 
-/// Both default to on.
+/// All default to on.
 pub fn enabled(data: &Path, key: &str) -> bool {
     clip_core::settings::load(data)["preferences"][key]
         .as_bool()
@@ -32,6 +32,7 @@ pub fn current(data: &Path, startup_name: &str) -> Value {
     json!({
         "notify": enabled(data, "notify"),
         "remote_delete": enabled(data, "remote_delete"),
+        "remote_settings": enabled(data, remote_settings::ALLOW),
         "startup": starts_with_windows(startup_name),
     })
 }

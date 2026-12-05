@@ -53,14 +53,21 @@ pub fn SourceList(state: State) -> impl IntoView {
                 }}
             </ul>
             <div class="row">
-                <button on:click=move |_| state.pick(move |p| state.add_source(&p))>
+                <button
+                    hidden=move || state.remote.get()
+                    on:click=move |_| state.pick(move |p| state.add_source(&p))
+                >
                     <Icon name="plus" />
                     "Add folder"
                 </button>
                 <button class="quiet" on:click=move |_| state.find_capture_folders()>
                     "Find common folders"
                 </button>
-                <button class="quiet" on:click=move |_| state.load(true)>
+                <button
+                    class="quiet"
+                    hidden=move || state.remote.get()
+                    on:click=move |_| state.load(true)
+                >
                     "Import old settings"
                 </button>
             </div>
@@ -97,13 +104,18 @@ pub fn LibraryField(state: State) -> impl IntoView {
                     on:change=move |_| state.plan_folders()
                 />
             </label>
-            <button on:click=move |_| {
-                state
-                    .pick(move |p| {
-                        state.library.set(p);
-                        state.plan_folders();
-                    })
-            }>"Browse"</button>
+            <button
+                hidden=move || state.remote.get()
+                on:click=move |_| {
+                    state
+                        .pick(move |p| {
+                            state.library.set(p);
+                            state.plan_folders();
+                        })
+                }
+            >
+                "Browse"
+            </button>
         </div>
     }
 }
@@ -122,6 +134,7 @@ pub fn Output(state: State) -> impl IntoView {
 pub struct Preferences {
     pub notify: bool,
     pub remote_delete: bool,
+    pub remote_settings: bool,
     pub startup: bool,
 }
 

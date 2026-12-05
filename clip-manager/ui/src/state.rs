@@ -36,6 +36,8 @@ pub struct State {
     pub setup_step: RwSignal<usize>,
     /// True on a computer that watches another one's library.
     pub remote: RwSignal<bool>,
+    /// The library computer's system, as it said: "windows", "mac" or "linux".
+    pub library_os: RwSignal<String>,
     pub reviewed: RwSignal<String>,
     pub planned_for: RwSignal<String>,
     pub obs_host: RwSignal<String>,
@@ -77,6 +79,7 @@ impl State {
             health: RwSignal::new(Vec::new()),
             setup_step: RwSignal::new(0),
             remote: RwSignal::new(false),
+            library_os: RwSignal::new(String::new()),
             reviewed: RwSignal::new(String::new()),
             planned_for: RwSignal::new(String::new()),
             obs_host: RwSignal::new(String::from("127.0.0.1")),
@@ -96,6 +99,30 @@ impl State {
             menu: RwSignal::new(None),
             rename: RwSignal::new(false),
         }
+    }
+
+    /// Whether the folders being edited are on a Mac or Linux computer.
+    pub fn folders_unix(self) -> bool {
+        if self.remote.get_untracked() {
+            self.library_os.with_untracked(|os| os != "windows")
+        } else {
+            crate::util::unix()
+        }
+    }
+
+    /// Fills the form with what the library computer has now.
+    pub fn take_settings(self, value: &Value) {
+        let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
+        self.library_os.set(text("os"));
+        self.source.set(text("source"));
+        self.library.set(text("library"));
+        self.planned_for.set(text("library"));
+        self.options.set(if value["options"].is_object() {
+            serde_json::to_string_pretty(&value["options"]).unwrap_or_default()
+        } else {
+            DEFAULT_OPTIONS.to_owned()
+        });
+        self.reviewed.set(String::new());
     }
 
     /// Opens a clip in the viewer.
@@ -163,7 +190,8 @@ impl State {
                     .set(if result.is_ok() { asked } else { String::new() });
             }
             let started = cmd == "start" && result.is_ok();
-            if started {
+            // A watching computer stays on Settings, where the answer is shown.
+            if started && !self.remote.get_untracked() {
                 self.screen.set("Home");
             }
             self.say(result);

@@ -100,6 +100,17 @@ fn App() -> impl IntoView {
         },
     );
     on_cleanup(move || changed.remove());
+    // Another computer changed the setup here: the form must not keep, and later apply, old values.
+    let remade = window_event_listener(
+        leptos::ev::Custom::new("settingschange"),
+        move |_: web_sys::Event| {
+            if !state.remote.get_untracked() {
+                state.load(false);
+                state.update_health();
+            }
+        },
+    );
+    on_cleanup(move || remade.remove());
     // The tray icon's "Name the game" opens Settings at the games.
     let games = window_event_listener(
         leptos::ev::Custom::new("opengames"),

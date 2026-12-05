@@ -247,6 +247,12 @@ pub fn call(app: &AppHandle, command: &str, args: Value) -> Result<Value, String
             | "rename_game"
             | "replay"
             | "index_library"
+            | "set_setting"
+            | "preview"
+            | "start"
+            | "stop"
+            | "connect_obs"
+            | "retention"
     );
     let request = json!({"cmd": command, "args": args});
     // An export can run for minutes; it must not hold up browsing.
@@ -589,6 +595,12 @@ fn run(app: &AppHandle, command: &str, args: Value) -> Result<Value, String> {
         | "export_status" | "trim_clip" | "rename_game" | "game_icon" | "undo"
         | "index_library" | "overview" | "recent" | "logs" | "replay" | "crop_detect"
         | "filmstrip" => call(app, command, args),
+        // The library computer's own setup. Its commands keep their names on the way.
+        "suggest_folders" | "capture_folders" | "test_filename" | "preview" | "start" | "stop"
+        | "connect_obs" | "retention" => call(app, command, args),
+        // `configuration` and `set_preference` already mean this computer, so these differ.
+        "library_settings" => call(app, "settings", args),
+        "set_library_preference" => call(app, "set_setting", args),
         _ => Err("Do this on the computer that keeps your clips".into()),
     }
 }

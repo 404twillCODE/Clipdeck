@@ -20,6 +20,7 @@ mod picks;
 mod playable;
 mod preferences;
 mod remote;
+mod remote_settings;
 mod retention;
 mod role;
 mod selftest;

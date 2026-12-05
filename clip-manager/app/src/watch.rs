@@ -117,6 +117,17 @@ pub async fn preview(
     options: String,
     state: State<'_, Session>,
 ) -> Result<String, String> {
+    let (profile, text) = plan(app, source, library, options).await?;
+    *state.preview.lock().unwrap() = Some(profile);
+    Ok(text)
+}
+/// What these settings would do, without changing anything.
+pub async fn plan(
+    app: tauri::AppHandle,
+    source: String,
+    library: String,
+    options: String,
+) -> Result<(Profile, String), String> {
     let profile = Profile::parse(&source, &library, &options).map_err(|e| e.to_string())?;
     let plan = profile.clone();
     let probe = app
@@ -157,8 +168,7 @@ pub async fn preview(
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
-    *state.preview.lock().unwrap() = Some(profile);
-    Ok(text)
+    Ok((profile, text))
 }
 #[tauri::command]
 pub fn configuration(state: State<Session>, legacy: bool) -> Result<Value, String> {

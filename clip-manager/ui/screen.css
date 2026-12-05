@@ -702,3 +702,5 @@ button.round, .icon-button, .pill, .link-pill, .computer, .game-tile, .card-box,
 @media (max-width: 1150px) { .settings { grid-template-columns: 180px minmax(0, 1fr); gap: 20px; } }
 /* Very large screens: the same layout, a size up. */
 @media (min-width: 2200px) { .settings { zoom: 1.2; } }
+/* A group with nothing showing takes no room. */
+.settings .stack:not(:has(> :not([hidden]))) { display: none; }
