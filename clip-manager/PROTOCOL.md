@@ -51,5 +51,5 @@ Versions before 1.0, and the earlier SpliceWren apps, do not follow this and can
   matching `preview`), `stop`, `connect_obs` (`host`, `password`; the password is never sent back)
   and `retention` (`days`, `apply`). When the library computer has turned changes off, `settings` leaves out
   the folders and the rest are refused. A `preview` changes nothing there. Network folders not
-  already set up there are refused. applying `retention` also needs deletion allowed. Which computers may delete
+  already set up there are refused. Applying `retention` also needs deletion allowed. Which computers may delete
   or change settings can never be set from another computer.
