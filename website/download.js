@@ -5,6 +5,10 @@ fetch("https://api.github.com/repos/404twillCODE/Clipdeck/releases/latest")
   .then((release) => {
     const installer = release?.assets?.find((asset) => /^Clipdeck_.+_x64-setup\.exe$/.test(asset.name));
     if (!installer?.browser_download_url.startsWith("https://github.com/404twillCODE/Clipdeck/releases/download/")) return;
+    const version = installer.name.split("_")[1];
+    document.querySelectorAll(".version").forEach((text) => {
+      text.textContent = version;
+    });
     document.querySelectorAll("a.download").forEach((link) => {
       link.href = installer.browser_download_url;
     });
