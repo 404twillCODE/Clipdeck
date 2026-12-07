@@ -3,6 +3,8 @@
 `Clipdeck_..._aarch64.dmg` for a Mac with Apple silicon (`Clipdeck_..._x64.dmg` for an Intel Mac),
 or `Clipdeck_..._amd64.AppImage` for Linux (`Clipdeck_..._amd64.deb` for Ubuntu and Debian).
 
+**Smoother full screen and a smaller clip strip** (2.5.0).
+
 **Clearer game folder and file name settings** (2.4.2).
 
 **No more sliding timeline in full screen** (2.4.1).

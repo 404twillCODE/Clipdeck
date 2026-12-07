@@ -176,7 +176,21 @@ pub fn Inspector(
             std::time::Duration::from_millis(2500),
         );
     };
+    // The screen goes dark for a moment while full screen changes, so the picture is never
+    // seen jumping between sizes.
+    let switching = RwSignal::new(false);
+    let settle = move || {
+        set_timeout(
+            move || {
+                switching.try_set(false);
+            },
+            std::time::Duration::from_millis(280),
+        );
+    };
+    // The last click on the picture, so that a double click can call it off.
+    let latest_click = StoredValue::new(0u32);
     let set_faux = move |on: bool| {
+        settle();
         faux.set(on);
         if on {
             stir();
@@ -201,6 +215,7 @@ pub fn Inspector(
                 let _ = request("window_fullscreen", serde_json::json!({ "on": on })).await;
             });
             remeasure();
+            settle();
         },
     );
     on_cleanup(move || {
@@ -378,12 +393,12 @@ pub fn Inspector(
             }
         });
     });
-    let fullscreen = move || {
+    let switch_now = move || {
         if document().fullscreen_element().is_some() {
             document().exit_fullscreen();
         } else if faux.get_untracked() {
             set_faux(false);
-        } else if let Some(el) = player.get_untracked() {
+        } else if let Some(el) = player.try_get_untracked().flatten() {
             if el.request_fullscreen().is_err() {
                 set_faux(true);
                 return;
@@ -400,6 +415,20 @@ pub fn Inspector(
                 std::time::Duration::from_millis(400),
             );
         }
+    };
+    let fullscreen = move || {
+        if switching.get_untracked() {
+            return;
+        }
+        switching.set(true);
+        set_timeout(switch_now, std::time::Duration::from_millis(130));
+        // Never left dark, whatever the web view does.
+        set_timeout(
+            move || {
+                switching.try_set(false);
+            },
+            std::time::Duration::from_millis(1100),
+        );
     };
     let set_start = move |value: f64| {
         let limit = (end.get_untracked() - MIN_PIECE).max(0.0);
@@ -908,6 +937,7 @@ pub fn Inspector(
                     <div
                         class="player"
                         class:idle=move || idle.get()
+                        class:switching=move || switching.get()
                         class:faux-full=move || faux.get()
                         node_ref=player
                         on:mousemove=move |_| stir()
@@ -915,9 +945,23 @@ pub fn Inspector(
                         <div
                             class="stage"
                             node_ref=stage
-                            on:click=move |_| {
+                            on:click=move |e| {
                                 if mode.get_untracked() != "Editor" {
-                                    toggle()
+                                    // Waits a moment: the first half of a double click must
+                                    // not pause what is playing.
+                                    if e.detail() > 1 {
+                                        return;
+                                    }
+                                    latest_click.update_value(|n| *n += 1);
+                                    let mine = latest_click.get_value();
+                                    set_timeout(
+                                        move || {
+                                            if latest_click.try_get_value() == Some(mine) {
+                                                toggle()
+                                            }
+                                        },
+                                        std::time::Duration::from_millis(230),
+                                    );
                                 } else if cuts.zoom.with_untracked(Option::is_none) {
                                     play_cut()
                                 }
@@ -931,6 +975,7 @@ pub fn Inspector(
                             on:pointermove=move_zoom
                             on:dblclick=move |_| {
                                 if mode.get_untracked() != "Editor" {
+                                    latest_click.update_value(|n| *n += 1);
                                     fullscreen()
                                 }
                             }

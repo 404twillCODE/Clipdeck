@@ -3,6 +3,11 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.5.0 (2026-12-07)
+
+**Full screen fades** instead of jumping, and a double click no longer pauses the clip.
+**The clips under the player are small** until you point at them, then they all grow.
+
 ## 2.4.2 (2026-12-06)
 
 **A folder for each game no longer claims its own numbering.** The file names setting decides the names, and the numbers count up in each folder.

@@ -710,3 +710,16 @@ button.round, .icon-button, .pill, .link-pill, .computer, .game-tile, .card-box,
   .player:fullscreen .idle-line, .player.faux-full .idle-line { transition: opacity 0.7s ease 0.15s; }
   .player:fullscreen:not(.idle) .idle-line, .player.faux-full:not(.idle) .idle-line { transition-delay: 0s; transition-duration: 0.25s; }
 }
+
+/* Going to and from full screen: dip to black, then fade the new size in. */
+.player > .stage { transition: opacity 0.28s ease; }
+.player.switching > .stage, .player.switching > .controls { opacity: 0 !important; transition: opacity 0.12s ease !important; }
+
+/* The clips around this one: small until pointed at, then all of them grow.
+   The row keeps room for that, so nothing around it moves or gets covered. */
+.nearby { height: 66px; padding-top: 4px; align-items: center; flex: none; }
+button.near { width: 60px; height: 34px; border-width: 2px; flex: none; }
+.nearby:hover button.near, .nearby:focus-within button.near { width: 104px; height: 58px; }
+@media (prefers-reduced-motion: no-preference) {
+  button.near { transition: width 0.28s var(--ease), height 0.28s var(--ease), transform 0.2s var(--spring), border-color 0.2s ease; }
+}
