@@ -3,6 +3,10 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.4.1 (2026-12-06)
+
+**The timeline no longer slides in** when you go full screen.
+
 ## 2.4.0 (2026-12-06)
 
 **Smoother full screen.** The picture no longer glides between sizes, and the controls fade away gently.
