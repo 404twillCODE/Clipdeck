@@ -16,11 +16,13 @@ pub fn changing() -> std::sync::RwLockWriteGuard<'static, ()> {
     OPEN_VIDEOS.write().unwrap_or_else(|e| e.into_inner())
 }
 static ONE_AT_A_TIME: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+/// Looking for bars never waits behind the editor's pictures.
+static LOOKS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+static LATER: std::sync::OnceLock<std::sync::mpsc::Sender<PathBuf>> = std::sync::OnceLock::new();
 /// Answers are remembered per file, size and modification time, so reopening a clip is free.
 /// The size matters: trimming replaces a file and keeps its date.
 type Cache<T> = Mutex<Vec<(PathBuf, Stamp, T)>>;
 type Stamp = (std::time::SystemTime, u64);
-static AREAS: Cache<Area> = Mutex::new(Vec::new());
 static STRIPS: Cache<Vec<String>> = Mutex::new(Vec::new());
 
 fn stamp(video: &Path) -> Option<Stamp> {
@@ -122,6 +124,114 @@ fn area(frames: &[Vec<u8>], width: u32, height: u32) -> Area {
     }
 }
 
+/// Where a video's picture was found to be, kept for good. Size and date identify the
+/// file, so renaming it or moving it to the Vault keeps the answer.
+fn key(video: &Path) -> Option<(i64, i64)> {
+    let (modified, size) = stamp(video)?;
+    let since = modified.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some((size as i64, since.as_nanos() as i64))
+}
+
+fn stored(data: &Path, video: &Path) -> Option<Area> {
+    let (size, modified) = key(video)?;
+    let db = clip_core::open_db(&data.join("library.sqlite")).ok()?;
+    db.query_row(
+        "SELECT x,y,w,h FROM areas WHERE size=? AND modified=?",
+        [size, modified],
+        |r| {
+            Ok(Area {
+                x: r.get(0)?,
+                y: r.get(1)?,
+                w: r.get(2)?,
+                h: r.get(3)?,
+            })
+        },
+    )
+    .ok()
+}
+
+fn store(data: &Path, (size, modified): (i64, i64), area: Area) -> Result<()> {
+    clip_core::open_db(&data.join("library.sqlite"))?.execute(
+        "INSERT OR REPLACE INTO areas VALUES (?,?,?,?,?,?)",
+        rusqlite::params![size, modified, area.x, area.y, area.w, area.h],
+    )?;
+    Ok(())
+}
+
+/// Finds the picture and writes it down. `waiting` is set when someone is watching for it.
+fn detect(app: &tauri::AppHandle, video: &Path, waiting: bool) -> Result<Area> {
+    // Taken first: a file swapped while being looked at must not get the old answer.
+    let before = key(video).context("Missing video")?;
+    let (ffmpeg, width, height, duration) = details(app, video)?;
+    let filter = format!("scale={PROBE_WIDTH}:-2,format=gray");
+    // All at once: the picture should fill the screen as soon as it opens.
+    let look = |keyframe: bool| -> Vec<Vec<u8>> {
+        std::thread::scope(|scope| {
+            let looks: Vec<_> = [0.0, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9]
+                .iter()
+                .map(|part| {
+                    let (ffmpeg, video, filter) = (&ffmpeg, &video, &filter);
+                    scope.spawn(move || {
+                        let raw = ["-f", "rawvideo"];
+                        let at = duration * part;
+                        frame(ffmpeg, video, at, filter, &raw, keyframe, waiting).ok()
+                    })
+                })
+                .collect();
+            looks
+                .into_iter()
+                .filter_map(|look| look.join().ok().flatten())
+                .collect()
+        })
+    };
+    let mut frames = look(true);
+    // A clip with hardly any keyframes has to be looked at the slow way.
+    // Only worth it while someone is waiting.
+    if frames.len() < 3 && waiting {
+        frames = look(false);
+    }
+    ensure!(!frames.is_empty(), "No frames could be read");
+    let found = area(&frames, width, height);
+    if key(video) == Some(before) {
+        store(&app.state::<Session>().data, before, found)?;
+    }
+    Ok(found)
+}
+
+/// Looks at these videos in the background, one at a time, so opening one later is instant.
+pub fn warm(app: &tauri::AppHandle, videos: Vec<PathBuf>) {
+    let queue = LATER.get_or_init(|| {
+        let (send, videos) = std::sync::mpsc::channel::<PathBuf>();
+        let app = app.clone();
+        std::thread::spawn(move || {
+            for video in videos {
+                let data = app.state::<Session>().data.clone();
+                if video.is_file() && stored(&data, &video).is_none() {
+                    let _ = detect(&app, &video, false);
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                }
+            }
+        });
+        send
+    });
+    for video in videos {
+        let _ = queue.send(video);
+    }
+}
+
+/// The clips already in the library, newest first.
+pub fn catch_up(app: &tauri::AppHandle) {
+    let data = app.state::<Session>().data.clone();
+    let found = clip_core::open_db(&data.join("library.sqlite")).and_then(|db| {
+        let mut query = db.prepare("SELECT path FROM clips ORDER BY id DESC LIMIT 200")?;
+        let rows = query.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.filter_map(|r| r.ok()).map(PathBuf::from).collect())
+    });
+    if let Ok(videos) = found {
+        warm(app, videos);
+    }
+}
+
 /// One frame. With `keyframe`, only the next keyframe after `at` is decoded, which is far
 /// quicker than decoding up to the exact moment.
 fn frame(
@@ -131,13 +241,16 @@ fn frame(
     filter: &str,
     format: &[&str],
     keyframe: bool,
+    waiting: bool,
 ) -> Result<Vec<u8>> {
     let _open = reading();
     let mut cmd = std::process::Command::new(ffmpeg);
-    // A quick look is something being waited for; the rest can stand back for the game.
     if keyframe {
-        cmd.quiet()
-            .args(["-skip_frame", "nokey", "-noaccurate_seek"]);
+        cmd.args(["-skip_frame", "nokey", "-noaccurate_seek"]);
+    }
+    // What is being waited for runs at full speed; the rest stands back for the game.
+    if waiting {
+        cmd.quiet();
     } else {
         cmd.gently();
     }
@@ -188,44 +301,18 @@ pub async fn crop_detect(
     id: i64,
 ) -> Result<Area, String> {
     let video = library::selected(&state, id).map_err(|e| e.to_string())?;
-    let _turn = ONE_AT_A_TIME.acquire().await.map_err(|e| e.to_string())?;
-    if let Some(found) = remembered(&AREAS, &video) {
+    let data = state.data.clone();
+    if let Some(found) = stored(&data, &video) {
         return Ok(found);
     }
-    tauri::async_runtime::spawn_blocking(move || -> Result<Area> {
-        let (ffmpeg, width, height, duration) = details(&app, &video)?;
-        let filter = format!("scale={PROBE_WIDTH}:-2,format=gray");
-        // All at once: the picture should fill the screen as soon as it opens.
-        let look = |keyframe: bool| -> Vec<Vec<u8>> {
-            std::thread::scope(|scope| {
-                let looks: Vec<_> = [0.0, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9]
-                    .iter()
-                    .map(|part| {
-                        let (ffmpeg, video, filter) = (&ffmpeg, &video, &filter);
-                        scope.spawn(move || {
-                            let raw = ["-f", "rawvideo"];
-                            frame(ffmpeg, video, duration * part, filter, &raw, keyframe).ok()
-                        })
-                    })
-                    .collect();
-                looks
-                    .into_iter()
-                    .filter_map(|look| look.join().ok().flatten())
-                    .collect()
-            })
-        };
-        let mut frames = look(true);
-        // A clip with hardly any keyframes has to be looked at the slow way.
-        if frames.len() < 3 {
-            frames = look(false);
-        }
-        let found = area(&frames, width, height);
-        remember(&AREAS, &video, found);
-        Ok(found)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())
+    let _turn = LOOKS.acquire().await.map_err(|e| e.to_string())?;
+    if let Some(found) = stored(&data, &video) {
+        return Ok(found);
+    }
+    tauri::async_runtime::spawn_blocking(move || detect(&app, &video, true))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -246,7 +333,7 @@ pub async fn filmstrip(
         let strip: Vec<String> = (0..12)
             .filter_map(|n| {
                 let at = duration * (f64::from(n) + 0.5) / 12.0;
-                frame(&ffmpeg, &video, at, "scale=160:-2", &jpeg, false).ok()
+                frame(&ffmpeg, &video, at, "scale=160:-2", &jpeg, false, false).ok()
             })
             .map(|bytes| {
                 let data = base64::engine::general_purpose::STANDARD.encode(bytes);

@@ -3,6 +3,13 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.7.0 (2026-12-07)
+
+**Clips are sorted the moment they are saved.** Moving on the same drive no longer copies the video first.
+**Home scrolls**, with three rows of Library and two of the Vault.
+**Full screen** changes in one step, and the controls swap with the thin line in one short fade.
+**Black bars** are worked out as each clip arrives and remembered.
+
 ## 2.6.0 (2026-12-07)
 
 **A slim one-line control bar in full screen.** Point at the speaker to open the volume slider.

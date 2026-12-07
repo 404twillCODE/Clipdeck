@@ -164,6 +164,10 @@ fn start_library(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         if let Ok(p) = clip_core::profile::Profile::parse(src, lib, &opt) {
             *state.preview.lock().unwrap() = Some(p);
             let _ = watch::start(app.handle().clone(), src.into(), lib.into(), opt, state);
+            // Not during the self-test or the smoke test, which count what runs.
+            if std::env::var_os("CLIP_MANAGER_SMOKE_DATA").is_none() {
+                analyze::catch_up(app.handle());
+            }
         }
     }
     Ok(())

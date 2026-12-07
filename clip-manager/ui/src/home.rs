@@ -7,8 +7,9 @@ use crate::util::{file_name, request, stem};
 use serde_json::json;
 
 const FRESH: usize = 3;
-const LIBRARY: usize = 4;
-const VAULT: usize = 6;
+/// Three rows of library and two of the Vault.
+const LIBRARY: usize = 12;
+const VAULT: usize = 12;
 /// With no more clips than this, they are all shown large.
 const FEW: usize = 3;
 /// The latest clips are kept here, so the app opens with them already on screen.

@@ -702,13 +702,9 @@ button.round, .icon-button, .pill, .link-pill, .computer, .game-tile, .card-box,
 .poster.tall img, .poster.tall video { object-fit: contain; }
 .tile:hover .poster.tall img, .card:hover .poster.tall img { transform: none; }
 
-/* Full screen: the controls and the thin line trade places slowly. */
+/* Full screen: the controls and the thin line swap in one short fade. Nothing moves. */
 @media (prefers-reduced-motion: no-preference) {
-  /* Only the fade moves: the bar's place (centred, via transform) is never animated, or it would slide in on entering full screen. */
-  .player:fullscreen .controls, .player.faux-full .controls { transition: opacity 0.7s ease, translate 0.7s var(--ease); translate: 0 0; }
-  .player:fullscreen.idle .controls, .player.faux-full.idle .controls { translate: 0 16px; }
-  .player:fullscreen .idle-line, .player.faux-full .idle-line { transition: opacity 0.7s ease 0.15s; }
-  .player:fullscreen:not(.idle) .idle-line, .player.faux-full:not(.idle) .idle-line { transition-delay: 0s; transition-duration: 0.25s; }
+  .player:fullscreen .controls, .player.faux-full .controls, .player:fullscreen .idle-line, .player.faux-full .idle-line { transition: opacity 0.18s linear; }
 }
 
 /* Going to and from full screen: dip to black, then fade the new size in. */

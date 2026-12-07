@@ -46,14 +46,16 @@ pub async fn connect_obs(
                     _ => continue,
                 };
                 let s = app.state::<Session>();
-                if let Some(tx) = s.worker.lock().unwrap().as_ref() {
-                    let _ = tx.send(Event::Change);
-                }
                 if let Ok(db) = clip_core::open_db(&s.data.join("library.sqlite")) {
                     let _ = db.execute(
                         "INSERT INTO captures(path,game) VALUES (?,?)",
                         rusqlite::params![
-                            path.to_string_lossy(),
+                            // OBS writes Windows paths with forward slashes.
+                            if cfg!(windows) {
+                                path.to_string_lossy().replace('/', "\\")
+                            } else {
+                                path.to_string_lossy().into_owned()
+                            },
                             if game.is_empty() {
                                 {
                                     let companion = s.peer.game.lock().unwrap().clone();
@@ -68,7 +70,11 @@ pub async fn connect_obs(
                             }
                         ],
                     );
-                }
+                };
+                // Told after it is written down, so the sorter knows the file is finished.
+                if let Some(tx) = s.worker.lock().unwrap().as_ref() {
+                    let _ = tx.send(Event::Change);
+                };
             }
             app.state::<Session>().client.lock().unwrap().take();
             desktop::record(

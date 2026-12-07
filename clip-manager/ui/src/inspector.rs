@@ -15,12 +15,23 @@ const NEAR: usize = 3;
 const SPEEDS: [&str; 5] = ["0.25", "0.5", "1", "1.5", "2"];
 
 /// Where the picture sits inside the video, leaving out black bars.
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Deserialize)]
 struct Area {
     x: f64,
     y: f64,
     w: f64,
     h: f64,
+}
+
+thread_local! {
+    static AREAS: std::cell::RefCell<std::collections::HashMap<i64, Area>> = Default::default();
+}
+
+async fn look_for(id: i64) -> Option<Area> {
+    let found = request("crop_detect", Id { id }).await.ok()?;
+    let found = serde_wasm_bindgen::from_value::<Area>(found).ok()?;
+    AREAS.with_borrow_mut(|a| a.insert(id, found));
+    Some(found)
 }
 
 /// Where the video element sits on the stage so that the picture, without its bars, fits it:
@@ -152,8 +163,6 @@ pub fn Inspector(
         audio.track();
         remeasure();
     });
-    let resized = window_event_listener(leptos::ev::resize, move |_| remeasure());
-    on_cleanup(move || resized.remove());
     // Full screen hides the controls once the mouse has been still for a moment.
     let idle = RwSignal::new(false);
     // Some web views (the Mac's) ignore the browser's full screen request. Then the window itself
@@ -179,18 +188,39 @@ pub fn Inspector(
     // The screen goes dark for a moment while full screen changes, so the picture is never
     // seen jumping between sizes.
     let switching = RwSignal::new(false);
-    let settle = move || {
+    // Only the latest of these reveals the picture again, so an earlier one cannot show
+    // it halfway through a change.
+    let turn = StoredValue::new(0u32);
+    let reveal_in = move |ms: u64| {
+        turn.try_update_value(|n| *n += 1);
+        let mine = turn.try_get_value();
         set_timeout(
             move || {
-                switching.try_set(false);
+                if turn.try_get_value() == mine {
+                    switching.try_set(false);
+                }
             },
-            std::time::Duration::from_millis(280),
+            std::time::Duration::from_millis(ms),
         );
     };
+    let resized = window_event_listener(leptos::ev::resize, move |_| {
+        remeasure();
+        // Still changing size: wait until it has stopped.
+        if switching.try_get_untracked() == Some(true) {
+            reveal_in(180);
+        }
+    });
+    on_cleanup(move || resized.remove());
+    // On Windows the web view takes the window full screen by itself. Asking as well makes
+    // the window change twice, which is seen as a jump back and forth.
+    let windows = window()
+        .navigator()
+        .user_agent()
+        .is_ok_and(|agent| agent.contains("Windows"));
     // The last click on the picture, so that a double click can call it off.
     let latest_click = StoredValue::new(0u32);
     let set_faux = move |on: bool| {
-        settle();
+        reveal_in(300);
         faux.set(on);
         if on {
             stir();
@@ -207,15 +237,19 @@ pub fn Inspector(
         move |_: web_sys::Event| {
             let on = document().fullscreen_element().is_some();
             if on {
+                // The real thing arrived late: drop the stand-in.
+                faux.set(false);
                 stir();
             } else {
                 idle.set(false);
             }
-            spawn_local(async move {
-                let _ = request("window_fullscreen", serde_json::json!({ "on": on })).await;
-            });
+            if !windows {
+                spawn_local(async move {
+                    let _ = request("window_fullscreen", serde_json::json!({ "on": on })).await;
+                });
+            }
             remeasure();
-            settle();
+            reveal_in(300);
         },
     );
     on_cleanup(move || {
@@ -382,13 +416,32 @@ pub fn Inspector(
             return;
         }
         asked_area.set_value(now);
+        if let Some(seen) = AREAS.with_borrow(|a| a.get(&chosen).copied()) {
+            area.set(Some(seen));
+        }
+        let around: Vec<i64> = queue.with_untracked(|list| {
+            let at = list.iter().position(|c| c.id == chosen);
+            at.map_or_else(Vec::new, |at| {
+                [at.checked_sub(1), Some(at + 1)]
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|n| list.get(n).map(|c| c.id))
+                    .collect()
+            })
+        });
         spawn_local(async move {
-            let found = request("crop_detect", Id { id: chosen })
-                .await
-                .and_then(|v| serde_wasm_bindgen::from_value::<Area>(v).map_err(|e| e.to_string()));
-            if let Ok(found) = found {
-                if still_open(chosen) {
+            if let Some(found) = look_for(chosen).await {
+                if still_open(chosen) && area.get_untracked() != Some(found) {
                     area.set(Some(found));
+                }
+            }
+            for next in around {
+                // Flicked past already: leave the other computer free for what is open.
+                if !still_open(chosen) {
+                    return;
+                }
+                if AREAS.with_borrow(|a| !a.contains_key(&next)) {
+                    look_for(next).await;
                 }
             }
         });
@@ -412,7 +465,8 @@ pub fn Inspector(
                         set_faux(true);
                     }
                 },
-                std::time::Duration::from_millis(400),
+                // Windows answers for certain, if slowly while a game is running.
+                std::time::Duration::from_millis(if windows { 1500 } else { 400 }),
             );
         }
     };
@@ -423,12 +477,7 @@ pub fn Inspector(
         switching.set(true);
         set_timeout(switch_now, std::time::Duration::from_millis(130));
         // Never left dark, whatever the web view does.
-        set_timeout(
-            move || {
-                switching.try_set(false);
-            },
-            std::time::Duration::from_millis(1100),
-        );
+        reveal_in(if windows { 1900 } else { 1100 });
     };
     let set_start = move |value: f64| {
         let limit = (end.get_untracked() - MIN_PIECE).max(0.0);

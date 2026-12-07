@@ -86,6 +86,7 @@ pub fn open_db(path: &Path) -> Result<Connection> {
     CREATE TABLE IF NOT EXISTS renditions(original TEXT PRIMARY KEY,path TEXT);
     CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY,clip INTEGER,kind TEXT,original TEXT,result TEXT,undone INTEGER DEFAULT 0);
     CREATE INDEX IF NOT EXISTS history_clip_kind ON history(clip,kind,undone);
+    CREATE TABLE IF NOT EXISTS areas(size INTEGER,modified INTEGER,x INTEGER,y INTEGER,w INTEGER,h INTEGER,PRIMARY KEY(size,modified));
     CREATE TABLE IF NOT EXISTS tags(clip_id INTEGER,tag TEXT,PRIMARY KEY(clip_id,tag));
     CREATE TABLE IF NOT EXISTS markers(id INTEGER PRIMARY KEY,clip_id INTEGER,time_ms INTEGER,label TEXT);")?;
     Ok(db)
@@ -125,6 +126,28 @@ pub fn copy_named(
     full: bool,
     pattern: &str,
 ) -> Result<PathBuf> {
+    place_named(db, source, dir, full, pattern, false)
+}
+/// For a move: on the same drive the file is simply given its library name as well, which is
+/// instant however long the video is, and `journal::finish_move` then drops the old name.
+/// Across drives it is copied and verified like any other.
+pub fn move_named(
+    db: &mut Connection,
+    source: &Path,
+    dir: &Path,
+    full: bool,
+    pattern: &str,
+) -> Result<PathBuf> {
+    place_named(db, source, dir, full, pattern, true)
+}
+fn place_named(
+    db: &mut Connection,
+    source: &Path,
+    dir: &Path,
+    full: bool,
+    pattern: &str,
+    link: bool,
+) -> Result<PathBuf> {
     ensure!(
         profile::valid_label(&pattern.replace("{n:3}", "001")),
         "Invalid output name"
@@ -135,11 +158,6 @@ pub fn copy_named(
     output_allowed(source.parent().context("Missing parent")?, &dir, false)?;
     let mut input = exclusive(&source)?;
     let digest = fingerprint(&mut input, false)?;
-    let verify_digest = if full {
-        fingerprint(&mut input, true)?
-    } else {
-        digest.clone()
-    };
     let key = source.to_str().context("Unsupported source path")?;
     let lookup = |db: &Connection| -> rusqlite::Result<Option<String>> {
         db.query_row(
@@ -152,6 +170,23 @@ pub fn copy_named(
     if let Some(p) = lookup(db)? {
         return Ok(p.into());
     }
+    if link {
+        // The open handle would refuse the second name.
+        drop(input);
+        if let Some(p) = link_in(db, &source, &dir, pattern, key, &digest, full)? {
+            return Ok(p);
+        }
+        input = exclusive(&source)?;
+        ensure!(
+            fingerprint(&mut input, false)? == digest,
+            "Source changed while being sorted"
+        );
+    }
+    let verify_digest = if full {
+        fingerprint(&mut input, true)?
+    } else {
+        digest.clone()
+    };
     let mut stage = Builder::new()
         .prefix(".clip-manager-")
         .suffix(".partial")
@@ -229,9 +264,134 @@ pub fn copy_named(
         }
     }
 }
+fn listed(db: &Connection, path: &Path) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM clips WHERE path=?)",
+        [path.to_str()],
+        |r| r.get(0),
+    )?)
+}
+/// Gives the file a second name in the library. `None` where the drive cannot do that
+/// (another drive, or one without hard links). Never replaces a file that is there.
+fn link_in(
+    db: &mut Connection,
+    source: &Path,
+    dir: &Path,
+    pattern: &str,
+    key: &str,
+    digest: &str,
+    full: bool,
+) -> Result<Option<PathBuf>> {
+    let gate = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join(".clip-manager.lock"))?;
+    gate.lock()?;
+    journal::recover(db, dir)?;
+    let numbered = pattern.split_once("{n:3}");
+    let mut n = match numbered {
+        Some((prefix, suffix)) => {
+            let next = next_number(dir, prefix, suffix)?;
+            let ext = source.extension().unwrap_or_default().to_string_lossy();
+            let last = dir.join(format!(
+                "{prefix}{:03}{suffix}.{ext}",
+                next.saturating_sub(1)
+            ));
+            let left = journal::second_name(source, &last).unwrap_or(false);
+            if left && !listed(db, &last)? {
+                next - 1
+            } else {
+                next
+            }
+        }
+        None => 1,
+    };
+    let ext = source
+        .extension()
+        .context("Missing extension")?
+        .to_string_lossy();
+    let p = loop {
+        let stem = match numbered {
+            Some((prefix, suffix)) => format!("{prefix}{n:03}{suffix}"),
+            None if n == 1 => pattern.to_owned(),
+            None => format!("{pattern} ({n})"),
+        };
+        let p = dir.join(format!("{stem}.{ext}"));
+        match fs::hard_link(source, &p) {
+            Ok(()) => break p,
+            // Stopped last time before it was written down: it is already this file.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if journal::second_name(source, &p).unwrap_or(false) && !listed(db, &p)? {
+                    break p;
+                }
+                n = n.checked_add(1).context("Number limit reached")?;
+            }
+            Err(_) => return Ok(None),
+        }
+    };
+    let record = |db: &mut Connection| -> Result<()> {
+        let dest = p.to_str().context("Unsupported destination path")?;
+        let identity = journal::identity(&File::open(&p)?)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT INTO clips(source,digest,path) VALUES (?,?,?)",
+            params![key, digest, dest],
+        )?;
+        tx.execute(
+            "INSERT INTO identities(clip,file_key) VALUES (?,?)",
+            params![tx.last_insert_rowid(), identity],
+        )?;
+        tx.execute(
+            "INSERT INTO moves(source,digest,path,full,state) VALUES (?,?,?,?,'copied')",
+            params![key, digest, dest, full],
+        )?;
+        tx.commit()?;
+        Ok(())
+    };
+    if let Err(e) = record(db) {
+        // The original still has its own name, so only the new one goes.
+        let _ = fs::remove_file(&p);
+        return Err(e);
+    }
+    Ok(Some(p))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn moving_on_one_drive_renames_without_copying_or_replacing() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let a = temp.path().join("source");
+        let b = temp.path().join("library");
+        fs::create_dir(&a)?;
+        fs::create_dir(&b)?;
+        fs::write(b.join("clip.mp4"), b"someone else's")?;
+        let mut db = open_db(&temp.path().join("test.sqlite"))?;
+        let file = a.join("test.mp4");
+        fs::write(&file, b"mine")?;
+        let identity = journal::identity(&File::open(&file)?)?;
+        let dest = move_named(&mut db, &file, &b, true, "clip")?;
+        assert_eq!(dest.file_name().unwrap(), "clip (2).mp4");
+        assert_eq!(journal::identity(&File::open(&dest)?)?, identity);
+        // Stopped before the old name was dropped: the next pass finishes the move.
+        assert_eq!(move_named(&mut db, &file, &b, true, "clip")?, dest);
+        journal::finish_move(&file, &dest, true)?;
+        assert!(!file.exists());
+        assert_eq!(fs::read(&dest)?, b"mine");
+        assert_eq!(fs::read(b.join("clip.mp4"))?, b"someone else's");
+        // Stopped after the new name and before the record: it is taken up, not doubled.
+        let second = a.join("second.mp4");
+        fs::write(&second, b"later")?;
+        let left = b.canonicalize()?.join("001.mp4");
+        fs::hard_link(&second, &left)?;
+        assert_eq!(move_named(&mut db, &second, &b, true, "{n:3}")?, left);
+        // One name only is never removed, even if it is offered as both ends.
+        assert!(journal::finish_move(&dest, &dest, true).is_err());
+        assert!(dest.exists());
+        Ok(())
+    }
     #[test]
     fn copies_once_and_numbers_only_videos() -> Result<()> {
         let temp = tempfile::tempdir()?;

@@ -9,7 +9,7 @@ use std::time::Instant;
 /// How long a video must stay unchanged before it is taken. Windows also refuses to open a
 /// file that is still being written, so the wait can be short there. Mac and Linux cannot
 /// tell, and keep the longer one.
-const QUIET: Duration = Duration::from_millis(if cfg!(windows) { 700 } else { 2000 });
+const QUIET: Duration = Duration::from_millis(if cfg!(windows) { 350 } else { 2000 });
 
 /// When to look again at a video that is not ready: as its quiet time ends, then often for
 /// a moment while something still holds it, then now and then for a long recording.
@@ -360,7 +360,13 @@ fn monitor(
                 *observation = (sig, Instant::now());
             }
             let unchanged = observation.1.elapsed();
-            if unchanged < QUIET || clip_core::exclusive(&p).is_err() {
+            // OBS only names a file once it has finished writing it.
+            let finished = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM captures WHERE path=? COLLATE NOCASE AND captured_at>unixepoch()-600)",
+                [dunce::simplified(&p).to_string_lossy()],
+                |r| r.get::<_, bool>(0),
+            )?;
+            if (!finished && unchanged < QUIET) || clip_core::exclusive(&p).is_err() {
                 let wait = again(unchanged);
                 pending = Some(pending.map_or(wait, |p| p.min(wait)));
                 continue;
@@ -410,18 +416,32 @@ fn monitor(
                 fs::create_dir_all(&d)?;
                 // Moving removes the original, so it always compares every byte first.
                 let full = profile.options.full_hash || profile.options.move_files;
-                let dest = clip_core::copy_named(&mut db, &p, &d, full, &pattern)?;
+                let place = if profile.options.move_files {
+                    clip_core::move_named
+                } else {
+                    clip_core::copy_named
+                };
+                let dest = place(&mut db, &p, &d, full, &pattern)?;
                 if profile.options.move_files {
+                    // A second name for this very file is safe to finish wherever it is.
                     anyhow::ensure!(
-                        dest.parent() == Some(d.canonicalize()?.as_path()),
+                        dest.parent() == Some(d.canonicalize()?.as_path())
+                            || clip_core::journal::second_name(&p, &dest)?,
                         "Sorted earlier as {}. The original was left in place.",
                         dest.display()
                     );
                 }
+                db.execute("INSERT OR IGNORE INTO details(clip,day,game,duration) SELECT id,?,?,? FROM clips WHERE path=?",rusqlite::params![date,game,seconds,dest.to_str()])?;
+                if profile.options.move_files {
+                    let tx =
+                        db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    clip_core::journal::finish_move(&p, &dest, full)?;
+                    tx.execute("INSERT INTO history(clip,kind,original,result) SELECT id,'capture',path,source FROM clips WHERE path=? AND source=?",rusqlite::params![dest.to_str(),p.to_str()])?;
+                    tx.commit()?;
+                }
                 if std::env::var_os("CLIP_MANAGER_SMOKE_DATA").is_none() {
                     super::art::remember(data, &game);
                 }
-                db.execute("INSERT OR IGNORE INTO details(clip,day,game,duration) SELECT id,?,?,? FROM clips WHERE path=?",rusqlite::params![date,game,seconds,dest.to_str()])?;
                 // The library shows it now, before any extra conversion.
                 desktop::refresh_library(app);
                 if profile
@@ -459,13 +479,8 @@ fn monitor(
                 }
                 desktop::record(data, &format!("Verified {}", dest.display()));
                 desktop::sorted(app, &dest);
-                if profile.options.move_files {
-                    let tx =
-                        db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-                    clip_core::journal::finish_move(&p, &dest, full)?;
-                    tx.execute("INSERT INTO history(clip,kind,original,result) SELECT id,'capture',path,source FROM clips WHERE path=? AND source=?",rusqlite::params![dest.to_str(),p.to_str()])?;
-                    tx.commit()?;
-                }
+                // Ready before anyone opens it.
+                super::analyze::warm(app, vec![dest.clone()]);
                 Ok(())
             })();
             match result {
@@ -474,6 +489,11 @@ fn monitor(
                 }
                 Err(e) => {
                     desktop::record(data, &format!("{}: {e:#}", p.display()));
+                    // Something still had hold of a fresh clip: try again shortly.
+                    if unchanged < Duration::from_secs(60) {
+                        let wait = Duration::from_secs(3);
+                        pending = Some(pending.map_or(wait, |p| p.min(wait)));
+                    }
                 }
             }
         }

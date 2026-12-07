@@ -68,10 +68,36 @@ pub fn recover(db: &mut Connection, dir: &Path) -> Result<()> {
     tx.commit()?;
     Ok(())
 }
+/// Whether these are two names of one file, so that removing the first keeps the video.
+pub fn second_name(source: &Path, destination: &Path) -> Result<bool> {
+    let (a, b) = (File::open(source)?, File::open(destination)?);
+    Ok(identity(&a)? == identity(&b)?
+        && links(&a)? > 1
+        && source.canonicalize()? != destination.canonicalize()?)
+}
+#[cfg(unix)]
+fn links(file: &File) -> Result<u64> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(file.metadata()?.nlink())
+}
+#[cfg(windows)]
+fn links(file: &File) -> Result<u64> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
+    };
+    let mut data: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut data) } == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(u64::from(data.nNumberOfLinks))
+}
 /// Delete only the source whose contents still match the published copy. macOS cannot
 /// delete through an open file, so the name must still lead to the file that was checked.
 #[cfg(unix)]
 pub fn finish_move(source: &Path, destination: &Path, full: bool) -> Result<()> {
+    if second_name(source, destination)? {
+        return crate::posix::delete_opened(&exclusive(source)?, source);
+    }
     let mut input = exclusive(source)?;
     let mut output = exclusive(destination)?;
     ensure!(
@@ -85,6 +111,9 @@ pub fn finish_move(source: &Path, destination: &Path, full: bool) -> Result<()> 
 /// Delete only the source handle whose contents still match the published copy.
 #[cfg(windows)]
 pub fn finish_move(source: &Path, destination: &Path, full: bool) -> Result<()> {
+    if second_name(source, destination)? {
+        return Ok(fs::remove_file(source)?);
+    }
     let mut input = File::options()
         .access_mode(0x80000000 | 0x10000)
         .share_mode(0)
