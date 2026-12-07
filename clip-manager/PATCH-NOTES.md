@@ -3,6 +3,11 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.8.1 (2026-12-07)
+
+**Full screen no longer fades to black** or gets stuck between sizes.
+**The grid slides in again** when you close a clip.
+
 ## 2.8.0 (2026-12-07)
 
 **Angular animations** across the app: pages wipe in, cards slide in on a slant and lean when pointed at.

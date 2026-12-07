@@ -707,10 +707,6 @@ button.round, .icon-button, .pill, .link-pill, .computer, .game-tile, .card-box,
   .player:fullscreen .controls, .player.faux-full .controls, .player:fullscreen .idle-line, .player.faux-full .idle-line { transition: opacity 0.18s linear; }
 }
 
-/* Going to and from full screen: dip to black, then fade the new size in. */
-.player > .stage { transition: opacity 0.28s ease; }
-.player.switching > .stage, .player.switching > .controls { opacity: 0 !important; transition: opacity 0.12s ease !important; }
-
 /* The clips around this one: small until pointed at, then all of them grow.
    The row keeps room for that, so nothing around it moves or gets covered. */
 .nearby { height: 66px; padding-top: 4px; align-items: center; flex: none; }
@@ -756,3 +752,6 @@ button.near { width: 60px; height: 34px; border-width: 2px; flex: none; }
   @keyframes wipe { from { opacity: 0; translate: -18px 0; clip-path: polygon(0 0, 55% 0, 35% 100%, 0 100%); } to { clip-path: polygon(0 0, 200% 0, 180% 100%, 0 100%); } }
   @keyframes stripe { from { transform: scaleY(0) skewX(-25deg); } }
 }
+
+/* Behind an open clip the cards stand still, so closing it brings them in again. */
+body:has(.viewer) button.card { animation: none; }

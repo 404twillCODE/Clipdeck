@@ -275,33 +275,17 @@
       }
     });
 
-    await step("own full screen (for web views that ignore the request)", async () => {
-      const real = Element.prototype.requestFullscreen;
-      Element.prototype.requestFullscreen = function () { return Promise.resolve(); };
+    await step("full screen", async () => {
       $(".stage").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-      try {
-        await until(() => !!$(".player.faux-full"), "Own full screen when the browser ignores the request");
-        await until(() => getComputedStyle($(".controls")).opacity === "0", "Controls hide in own full screen");
-        await until(() => { const p = $(".player").getBoundingClientRect(); return Math.abs(p.height - window.innerHeight) < 2 && Math.abs(p.width - window.innerWidth) < 2; }, "Player fills the window");
-        await shot("faux-fullscreen");
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-        await until(() => !$(".player.faux-full"), "Escape leaves own full screen");
-      } finally { Element.prototype.requestFullscreen = real; }
-    });
-
-    const fullScreenCheck = async () => {
-      await $(".player").requestFullscreen();
-      await until(() => document.fullscreenElement?.classList.contains("player"), "Full screen", 8000);
+      await until(() => !!$(".player.faux-full"), "Full screen");
       await until(() => getComputedStyle($(".controls")).opacity === "0", "Controls hide in full screen", 8000);
+      await until(() => { const p = $(".player").getBoundingClientRect(); return Math.abs(p.height - window.innerHeight) < 2 && Math.abs(p.width - window.innerWidth) < 2; }, "Player fills the window");
       await shot("fullscreen");
       $(".player").dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
       await until(() => getComputedStyle($(".controls")).opacity === "1", "Controls return when the mouse moves", 8000);
-      await document.exitFullscreen();
-      await until(() => !document.fullscreenElement, "Left full screen", 8000);
-    };
-    // The web view's own full screen needs a real key press or click (a script has none), so
-    // here it may only warn; Windows' smoke.mjs proves it with the debugging port.
-    await soft("full screen (web view's own)", fullScreenCheck);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await until(() => !$(".player.faux-full"), "Escape leaves full screen");
+    });
 
     await step("next, back, rename, share", async () => {
       const named = () => text(test("rename"));

@@ -165,8 +165,9 @@ pub fn Inspector(
     });
     // Full screen hides the controls once the mouse has been still for a moment.
     let idle = RwSignal::new(false);
-    // Some web views (the Mac's) ignore the browser's full screen request. Then the window itself
-    // goes full screen and the player fills it.
+    // Full screen is the window itself going full screen with the player filling it: one
+    // change of size, the same on every system. (The web view's own full screen resized in
+    // steps and could get out of step with the window.)
     let faux = RwSignal::new(false);
     let latest_move = StoredValue::new(0u32);
     let stir = move || {
@@ -176,8 +177,7 @@ pub fn Inspector(
         set_timeout(
             move || {
                 if latest_move.try_get_value() == Some(mine)
-                    && (document().fullscreen_element().is_some()
-                        || faux.try_get_untracked() == Some(true))
+                    && faux.try_get_untracked() == Some(true)
                 {
                     idle.try_set(true);
                 }
@@ -185,42 +185,15 @@ pub fn Inspector(
             std::time::Duration::from_millis(2500),
         );
     };
-    // The screen goes dark for a moment while full screen changes, so the picture is never
-    // seen jumping between sizes.
-    let switching = RwSignal::new(false);
-    // Only the latest of these reveals the picture again, so an earlier one cannot show
-    // it halfway through a change.
-    let turn = StoredValue::new(0u32);
-    let reveal_in = move |ms: u64| {
-        turn.try_update_value(|n| *n += 1);
-        let mine = turn.try_get_value();
-        set_timeout(
-            move || {
-                if turn.try_get_value() == mine {
-                    switching.try_set(false);
-                }
-            },
-            std::time::Duration::from_millis(ms),
-        );
-    };
     let resized = window_event_listener(leptos::ev::resize, move |_| {
+        // At once, so the picture is never drawn for the old size, then again as it settles.
+        measure();
         remeasure();
-        // Still changing size: wait until it has stopped.
-        if switching.try_get_untracked() == Some(true) {
-            reveal_in(180);
-        }
     });
     on_cleanup(move || resized.remove());
-    // On Windows the web view takes the window full screen by itself. Asking as well makes
-    // the window change twice, which is seen as a jump back and forth.
-    let windows = window()
-        .navigator()
-        .user_agent()
-        .is_ok_and(|agent| agent.contains("Windows"));
     // The last click on the picture, so that a double click can call it off.
     let latest_click = StoredValue::new(0u32);
     let set_faux = move |on: bool| {
-        reveal_in(300);
         faux.set(on);
         if on {
             stir();
@@ -232,34 +205,13 @@ pub fn Inspector(
         });
         remeasure();
     };
-    let full_changed = window_event_listener(
-        leptos::ev::Custom::new("fullscreenchange"),
-        move |_: web_sys::Event| {
-            let on = document().fullscreen_element().is_some();
-            if on {
-                // The real thing arrived late: drop the stand-in.
-                faux.set(false);
-                stir();
-            } else {
-                idle.set(false);
-            }
-            if !windows {
-                spawn_local(async move {
-                    let _ = request("window_fullscreen", serde_json::json!({ "on": on })).await;
-                });
-            }
-            remeasure();
-            reveal_in(300);
-        },
-    );
     on_cleanup(move || {
-        full_changed.remove();
-        if document().fullscreen_element().is_some() {
-            document().exit_fullscreen();
+        // Closed while full screen, such as by deleting the clip.
+        if faux.try_get_untracked() == Some(true) {
+            spawn_local(async move {
+                let _ = request("window_fullscreen", serde_json::json!({ "on": false })).await;
+            });
         }
-        spawn_local(async move {
-            let _ = request("window_fullscreen", serde_json::json!({ "on": false })).await;
-        });
     });
     // Another computer trimming the open clip changes its length: load the new file.
     let seconds = Memo::new(move |_| current.with(|c| c.as_ref().map(|e| (e.id, e.seconds))));
@@ -446,39 +398,7 @@ pub fn Inspector(
             }
         });
     });
-    let switch_now = move || {
-        if document().fullscreen_element().is_some() {
-            document().exit_fullscreen();
-        } else if faux.get_untracked() {
-            set_faux(false);
-        } else if let Some(el) = player.try_get_untracked().flatten() {
-            if el.request_fullscreen().is_err() {
-                set_faux(true);
-                return;
-            }
-            // A web view that ignores the request never says so: if nothing happened, do it ourselves.
-            set_timeout(
-                move || {
-                    if document().fullscreen_element().is_none()
-                        && faux.try_get_untracked() == Some(false)
-                    {
-                        set_faux(true);
-                    }
-                },
-                // Windows answers for certain, if slowly while a game is running.
-                std::time::Duration::from_millis(if windows { 1500 } else { 400 }),
-            );
-        }
-    };
-    let fullscreen = move || {
-        if switching.get_untracked() {
-            return;
-        }
-        switching.set(true);
-        set_timeout(switch_now, std::time::Duration::from_millis(130));
-        // Never left dark, whatever the web view does.
-        reveal_in(if windows { 1900 } else { 1100 });
-    };
+    let fullscreen = move || set_faux(!faux.get_untracked());
     let set_start = move |value: f64| {
         let limit = (end.get_untracked() - MIN_PIECE).max(0.0);
         start.set(value.clamp(0.0, limit));
@@ -742,8 +662,6 @@ pub fn Inspector(
         if e.key() == "Escape" {
             if sharing.get_untracked() {
                 sharing.set(false);
-            } else if document().fullscreen_element().is_some() {
-                document().exit_fullscreen();
             } else if faux.get_untracked() {
                 set_faux(false);
             } else if typing {
@@ -986,7 +904,6 @@ pub fn Inspector(
                     <div
                         class="player"
                         class:idle=move || idle.get()
-                        class:switching=move || switching.get()
                         class:faux-full=move || faux.get()
                         node_ref=player
                         on:mousemove=move |_| stir()

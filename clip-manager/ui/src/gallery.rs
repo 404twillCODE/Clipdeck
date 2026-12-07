@@ -480,15 +480,32 @@ pub fn Gallery(state: State) -> impl IntoView {
 
     // Tiles animate in when the view changes, never while scrolling.
     let entering = RwSignal::new(true);
+    let entrance = StoredValue::new(0u32);
     let enter = move || {
-        entering.set(true);
+        // Off for a frame first, or an animation already on would not start again.
+        entering.set(false);
+        entrance.update_value(|n| *n += 1);
+        let mine = entrance.get_value();
+        leptos::prelude::request_animation_frame(move || {
+            entering.try_set(true);
+        });
         set_timeout(
             move || {
-                entering.try_set(false);
+                if entrance.try_get_value() == Some(mine) {
+                    entering.try_set(false);
+                }
             },
             Duration::from_millis(800),
         );
     };
+    // Closing a clip brings the grid back in.
+    Effect::new(move |was_open: Option<bool>| {
+        let open = current.with(Option::is_some);
+        if was_open == Some(true) && !open && state.screen.get_untracked() == "Library" {
+            enter();
+        }
+        open
+    });
     Effect::new(move |_| {
         filter.track();
         game.set(String::new());

@@ -805,7 +805,7 @@ dependencies = [
 
 [[package]]
 name = "clipdeck"
-version = "2.8.0"
+version = "2.8.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
