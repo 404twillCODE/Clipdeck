@@ -38,6 +38,24 @@ pub fn Review(state: State) -> impl IntoView {
         }
     });
     let url = RwSignal::new(String::new());
+    let full = RwSignal::new(false);
+    let window_full = |on: bool| {
+        spawn_local(async move {
+            let _ = request("window_fullscreen", json!({ "on": on })).await;
+        })
+    };
+    Effect::new(move |was: Option<bool>| {
+        let on = full.get();
+        if was.is_some_and(|was| was != on) {
+            window_full(on);
+        }
+        on
+    });
+    on_cleanup(move || {
+        if full.try_get_untracked() == Some(true) {
+            window_full(false);
+        }
+    });
     let confirming = RwSignal::new(false);
     // `stay` keeps the same clip on screen after it was renamed or trimmed.
     let load = move |stay: Option<i64>| {
@@ -51,6 +69,8 @@ pub fn Review(state: State) -> impl IntoView {
                 Ok(mut found) => {
                     let marked = state.marked.get_untracked();
                     found.retain(|e| !marked.contains(&e.id));
+                    // Gone through in the order they happened.
+                    found.reverse();
                     let at = stay
                         .and_then(|id| found.iter().position(|e| e.id == id))
                         .unwrap_or(0);
@@ -193,6 +213,14 @@ pub fn Review(state: State) -> impl IntoView {
         });
     };
 
+    // Opening a clip, or running out of them, ends full screen.
+    Effect::new(move |_| {
+        let ran_out = loaded.get() && current.with(Option::is_none);
+        if full.get_untracked() && (ran_out || state.open.with(Option::is_some)) {
+            full.set(false);
+        }
+    });
+
     // A clip opened from here may have been deleted or renamed.
     Effect::new(move |was_open: Option<bool>| {
         let open = state.open.with(Option::is_some);
@@ -307,6 +335,8 @@ pub fn Review(state: State) -> impl IntoView {
             "d" | "D" => mark(),
             "z" | "Z" => back(),
             "t" | "T" => open_in("Editor"),
+            "f" | "F" => full.update(|f| *f = !*f),
+            "Escape" if full.get_untracked() => full.set(false),
             "m" | "M" => muted.update(|m| *m = !*m),
             " " => {
                 use wasm_bindgen::JsCast;
@@ -460,14 +490,12 @@ pub fn Review(state: State) -> impl IntoView {
                                                 </span>
                                             </div>
                                         </div>
-                                        <video
-                                            id="review-player"
-                                            autoplay
-                                            loop
-                                            controls
-                                            src=url
-                                            prop:muted=move || muted.get()
-                                        ></video>
+                                        <crate::inspector::ReviewPlayer
+                                            id=entry.id
+                                            url=url
+                                            muted=muted
+                                            full=full
+                                        />
                                     </div>
                                 }
                             })

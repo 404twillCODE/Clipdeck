@@ -217,6 +217,12 @@
       await until(() => $("#review-player").readyState >= 1, "Review plays the video");
       await shot("review");
       assert($("#review-player").muted === false, "Sound on in review");
+      $(".review .stage").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      await until(() => { const p = $(".review .player.faux-full")?.getBoundingClientRect(); return !!p && Math.abs(p.height - window.innerHeight) < 2 && Math.abs(p.width - window.innerWidth) < 2; }, "Review goes full screen");
+      $(".review .player").dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+      await until(() => { const b = $(test("review-keep")), r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }, "Keep can be pressed in full screen");
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await until(() => !$(".review .player.faux-full"), "Escape leaves full screen in review");
       await click("review-sound"); await until(() => $("#review-player").muted, "Mute"); await click("review-sound");
       const reviewing = text(test("review-rename"));
       await click("review-trim");

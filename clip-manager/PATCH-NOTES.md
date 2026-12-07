@@ -3,6 +3,11 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.9.0 (2026-12-07)
+
+**Sorting through clips uses the same player as the viewer:** black bars zoomed away, the same full screen and slim controls. Delete, Vault and Keep stay on screen in full screen.
+**Going through clips runs oldest to newest**, both when sorting and with Next in the viewer.
+
 ## 2.8.1 (2026-12-07)
 
 **Full screen no longer fades to black** or gets stuck between sizes.

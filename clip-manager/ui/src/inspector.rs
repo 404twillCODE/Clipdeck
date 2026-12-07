@@ -65,6 +65,213 @@ fn placement(stage: (f64, f64), video: (f64, f64), area: Option<Area>) -> String
     }
 }
 
+/// The sorting screen's player: the viewer's picture, full screen and slim controls.
+/// `full` lives with the caller, so sorting on to the next clip stays in full screen.
+#[component]
+pub fn ReviewPlayer(
+    id: i64,
+    url: RwSignal<String>,
+    muted: RwSignal<bool>,
+    full: RwSignal<bool>,
+) -> impl IntoView {
+    let video = NodeRef::<leptos::html::Video>::new();
+    let stage = NodeRef::<leptos::html::Div>::new();
+    let room = RwSignal::new((0.0f64, 0.0f64));
+    let natural = RwSignal::new((0.0f64, 0.0f64));
+    let area = RwSignal::new(AREAS.with_borrow(|a| a.get(&id).copied()));
+    let time = RwSignal::new(0.0f64);
+    let length = RwSignal::new(0.0f64);
+    let playing = RwSignal::new(false);
+    spawn_local(async move {
+        if let Some(found) = look_for(id).await {
+            area.try_set(Some(found));
+        }
+    });
+    let measure = move || {
+        if let Some(el) = stage.try_get_untracked().flatten() {
+            let size = (f64::from(el.client_width()), f64::from(el.client_height()));
+            if size.0 > 0.0 {
+                room.try_set(size);
+            }
+        }
+    };
+    let remeasure = move || {
+        leptos::prelude::request_animation_frame(measure);
+        for wait in [60, 250] {
+            set_timeout(measure, std::time::Duration::from_millis(wait));
+        }
+    };
+    let resized = window_event_listener(leptos::ev::resize, move |_| {
+        measure();
+        remeasure();
+    });
+    on_cleanup(move || resized.remove());
+    let idle = RwSignal::new(false);
+    let latest_move = StoredValue::new(0u32);
+    let stir = move || {
+        idle.try_set(false);
+        latest_move.update_value(|n| *n += 1);
+        let mine = latest_move.get_value();
+        set_timeout(
+            move || {
+                if latest_move.try_get_value() == Some(mine)
+                    && full.try_get_untracked() == Some(true)
+                {
+                    idle.try_set(true);
+                }
+            },
+            std::time::Duration::from_millis(2500),
+        );
+    };
+    Effect::new(move |_| {
+        full.track();
+        stir();
+        remeasure();
+    });
+    let toggle = move || {
+        if let Some(v) = video.get_untracked() {
+            if v.paused() {
+                let _ = v.play();
+            } else {
+                let _ = v.pause();
+            }
+        }
+    };
+    // As in the viewer: the first half of a double click must not pause.
+    let latest_click = StoredValue::new(0u32);
+    let played = move || format!("{}%", 100.0 * time.get() / length.get().max(0.001));
+
+    view! {
+        <div
+            class="player"
+            class:faux-full=move || full.get()
+            class:idle=move || idle.get() && full.get()
+            on:mousemove=move |_| stir()
+        >
+            <div
+                class="stage"
+                node_ref=stage
+                on:click=move |e| {
+                    if e.detail() > 1 {
+                        return;
+                    }
+                    latest_click.update_value(|n| *n += 1);
+                    let mine = latest_click.get_value();
+                    set_timeout(
+                        move || {
+                            if latest_click.try_get_value() == Some(mine) {
+                                toggle()
+                            }
+                        },
+                        std::time::Duration::from_millis(230),
+                    );
+                }
+                on:dblclick=move |_| {
+                    latest_click.update_value(|n| *n += 1);
+                    full.update(|f| *f = !*f)
+                }
+            >
+                <video
+                    id="review-player"
+                    node_ref=video
+                    autoplay
+                    loop
+                    src=url
+                    style=move || placement(room.get(), natural.get(), area.get())
+                    prop:muted=move || muted.get()
+                    on:loadedmetadata=move |_| {
+                        if let Some(v) = video.get_untracked() {
+                            length.set(v.duration());
+                            natural.set((f64::from(v.video_width()), f64::from(v.video_height())));
+                            remeasure();
+                        }
+                    }
+                    on:timeupdate=move |_| {
+                        if let Some(v) = video.get_untracked() {
+                            time.set(v.current_time());
+                        }
+                    }
+                    on:play=move |_| playing.set(true)
+                    on:pause=move |_| playing.set(false)
+                ></video>
+            </div>
+            <div class="idle-line" aria-hidden="true">
+                <span style:width=played></span>
+            </div>
+            <div class="controls">
+                <div class="timeline">
+                    <span class="time">{move || clock(time.get())}</span>
+                    <span class="track">
+                        <input
+                            type="range"
+                            class="scrubber"
+                            aria-label="Position"
+                            min="0"
+                            step="0.001"
+                            max=move || length.get().to_string()
+                            style:--played=played
+                            prop:value=move || time.get().to_string()
+                            on:input=move |e| {
+                                if let (Some(v), Ok(to)) = (
+                                    video.get_untracked(),
+                                    event_target_value(&e).parse::<f64>(),
+                                ) {
+                                    v.set_current_time(to);
+                                    time.set(to);
+                                }
+                            }
+                        />
+                    </span>
+                    <span class="time">{move || clock(length.get())}</span>
+                </div>
+                <div class="control-row">
+                    <div class="pill">
+                        <button
+                            class="icon-button"
+                            title="Mute (M)"
+                            aria-label="Mute"
+                            on:click=move |_| muted.update(|m| *m = !*m)
+                        >
+                            <Show when=move || muted.get() fallback=|| view! { <Icon name="volume" /> }>
+                                <Icon name="muted" />
+                            </Show>
+                        </button>
+                    </div>
+                    <div class="transport">
+                        <button
+                            class="play-big"
+                            aria-label=move || if playing.get() { "Pause" } else { "Play" }
+                            title="Play or pause (Space)"
+                            on:click=move |_| toggle()
+                        >
+                            <Show when=move || playing.get() fallback=|| view! { <Icon name="play" /> }>
+                                <Icon name="pause" />
+                            </Show>
+                        </button>
+                    </div>
+                    <div class="pill end">
+                        <button
+                            class="icon-button"
+                            title="Full screen (F)"
+                            aria-label="Full screen"
+                            on:click=move |_| full.update(|f| *f = !*f)
+                        >
+                            <Icon name="full" />
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+fn newest_first(list: &[Entry]) -> bool {
+    match (list.first(), list.last()) {
+        (Some(first), Some(last)) => (&first.day, first.id) > (&last.day, last.id),
+        _ => true,
+    }
+}
+
 #[component]
 pub fn Inspector(
     current: RwSignal<Option<Entry>>,
@@ -124,12 +331,15 @@ pub fn Inspector(
         }
     });
     // Back and next walk through the list the clip was opened from.
-    let neighbour = move |by: isize| {
+    // Going on is toward newer clips and going back toward older ones, however the list
+    // it was opened from is sorted. `1` is on, `-1` is back.
+    let neighbour = move |on: isize| {
         let list = queue.get_untracked();
         let chosen = id.get_untracked();
         let Some(at) = list.iter().position(|e| e.id == chosen) else {
             return;
         };
+        let by = if newest_first(&list) { -on } else { on };
         let next = (at as isize + by).rem_euclid(list.len() as isize) as usize;
         if next != at {
             mode.set("Player");
@@ -720,7 +930,6 @@ pub fn Inspector(
     });
     on_cleanup(move || keys.remove());
     // The side buttons on a mouse go back and next too.
-    // Forward is the newer clip and back the older one, however the list is sorted.
     let side_buttons = window_event_listener(leptos::ev::mouseup, move |e| {
         let forward = match e.button() {
             3 => false,
@@ -729,20 +938,16 @@ pub fn Inspector(
         };
         e.prevent_default();
         let list = queue.get_untracked();
-        let newest_first = match (list.first(), list.last()) {
-            (Some(first), Some(last)) => first.id > last.id,
-            _ => true,
-        };
+        let on = if forward { 1 } else { -1 };
         // Stops at the ends instead of starting over.
-        let by = if forward == newest_first { -1 } else { 1 };
+        let by = if newest_first(&list) { -on } else { on };
         let chosen = id.get_untracked();
-        let at = list.iter().position(|c| c.id == chosen);
-        let edge = match at {
+        let edge = match list.iter().position(|c| c.id == chosen) {
             Some(at) => (by < 0 && at == 0) || (by > 0 && at + 1 == list.len()),
             None => true,
         };
         if !edge {
-            neighbour(by)
+            neighbour(on)
         }
     });
     on_cleanup(move || side_buttons.remove());
@@ -783,7 +988,12 @@ pub fn Inspector(
         let from = at.saturating_sub(NEAR);
         let to = (from + NEAR * 2 + 1).min(list.len());
         let from = to.saturating_sub(NEAR * 2 + 1);
-        list[from..to].to_vec()
+        let mut near = list[from..to].to_vec();
+        // Oldest on the left, so "next" is always to the right.
+        if newest_first(&list) {
+            near.reverse();
+        }
+        near
     };
 
     view! {

@@ -507,14 +507,14 @@ details[open] > summary { margin-bottom: 12px; }
 
 /* Review: the video as large as the window allows, three choices under it. */
 .review { gap: 12px; }
-.progress, .review-card, .review-actions { width: min(1500px, 100%, calc((100vh - 360px) * 16 / 9)); min-width: min(480px, 100%); }
+.progress, .review-card, .review-actions { width: min(1500px, 100%, calc((100vh - 450px) * 16 / 9)); min-width: min(480px, 100%); }
 .progress { height: 4px; border-radius: 4px; background: var(--raised); overflow: hidden; }
 .progress span { display: block; height: 100%; background: var(--accent); }
-.review-card video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 18px; background: #000; object-fit: contain; box-shadow: 0 24px 60px rgb(0 0 0 / 55%); }
+.review-card .player:not(.faux-full) .stage { flex: none; width: 100%; aspect-ratio: 16 / 9; border-radius: 0; }
 .review-title { display: flex; min-height: 56px; padding: 0 240px 10px 0; }
 .review-title > div { display: grid; justify-items: start; min-width: 0; }
 .review-title button.clip-name { font-size: 22px; }
-.review-tools { position: relative; z-index: 1; display: flex; justify-content: flex-end; gap: 8px; width: min(1500px, 100%, calc((100vh - 360px) * 16 / 9)); min-width: min(480px, 100%); height: 44px; margin-bottom: -56px; }
+.review-tools { position: relative; z-index: 1; display: flex; justify-content: flex-end; gap: 8px; width: min(1500px, 100%, calc((100vh - 450px) * 16 / 9)); min-width: min(480px, 100%); height: 44px; margin-bottom: -56px; }
 .review-actions { display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 14px; }
 .review-actions button.big { min-height: 64px; font-size: 17px; border-radius: 16px; }
 .review-foot { display: flex; gap: 12px; }
@@ -555,7 +555,7 @@ button.play-big .icon { width: 24px; height: 24px; fill: currentColor; }
 .split-line { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: var(--amber); pointer-events: none; }
 .zoom-box { position: absolute; box-sizing: border-box; border: 2px dashed var(--amber); box-shadow: 0 0 0 4000px rgb(0 0 0 / 45%); pointer-events: none; }
 /* Room for the "marked to delete" bar without scrolling. */
-.review:has(> .marked:not([hidden])) > :is(.progress, .review-tools, .review-card, .review-actions) { width: min(1500px, 100%, calc((100vh - 440px) * 16 / 9)); }
+.review:has(> .marked:not([hidden])) > :is(.progress, .review-tools, .review-card, .review-actions) { width: min(1500px, 100%, calc((100vh - 530px) * 16 / 9)); }
 
 /* Angular: cut corners, capitals, orange. Cut corners clip outlines, so focus is drawn inside. */
 button:not(.icon-button):not(.card):not(.open):not(.wordmark):not([role="menuitem"]):not(.result):not(.hero) { clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
@@ -621,7 +621,6 @@ button.vault:hover:not(:disabled) { filter: brightness(1.12); }
 .review-actions button.bin:hover:not(:disabled), .review-actions button.bin.chosen { background: #b32828; color: #fff; box-shadow: none; }
 .review-actions button.safe { background: var(--vault); color: #fff; }
 .review-actions button.safe:hover:not(:disabled), .review-actions button.safe.chosen { background: #8d4ff5; color: #fff; box-shadow: none; }
-.review-card video { border-radius: 0; box-shadow: none; }
 .up-next { display: none; }
 @media (min-width: 1150px) {
   .review { padding-right: 300px; }
@@ -755,3 +754,10 @@ button.near { width: 60px; height: 34px; border-width: 2px; flex: none; }
 
 /* Behind an open clip the cards stand still, so closing it brings them in again. */
 body:has(.viewer) button.card { animation: none; }
+
+/* Sorting in full screen: Delete, Vault and Keep float above the control bar, and fade
+   with it. The card holds still, since moving it would drag the full screen along. */
+.review .review-card:has(.faux-full), .review .review-card:has(.faux-full) .review-in { animation: none; }
+.review.page:has(.faux-full) > .review-actions { position: fixed; left: 50%; bottom: 76px; translate: -50% 0; z-index: 61; width: min(620px, calc(100% - 32px)); min-width: 0; gap: 8px; transition: opacity 0.18s linear; }
+.review.page:has(.faux-full) > .review-actions button.big { min-height: 46px; font-size: 15px; }
+.review.page:has(.faux-full.idle) > .review-actions:not(:hover) { opacity: 0; pointer-events: none; }
