@@ -283,7 +283,7 @@ pub fn Layout(raw: RwSignal<String>) -> impl IntoView {
                     "All games together"
                 </option>
                 <option value="each" selected=by_game>
-                    "A folder for each game, then 001, 002, 003"
+                    "A folder for each game"
                 </option>
             </select>
         </label>
@@ -292,7 +292,10 @@ pub fn Layout(raw: RwSignal<String>) -> impl IntoView {
 
 /// File name patterns offered in plain words.
 const NAMES: [(&str, &str); 4] = [
-    ("{n:3}", "Numbered in each day's folder: 001, 002, 003"),
+    (
+        "{n:3}",
+        "Numbered, counting up in each folder: 001, 002, 003",
+    ),
     ("{original}", "Keep the name OBS gave it"),
     ("{date} {time}", "Date and time recorded"),
     ("{game} {date} {time}", "Game, date and time"),

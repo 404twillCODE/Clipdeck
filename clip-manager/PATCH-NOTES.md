@@ -3,6 +3,10 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.4.2 (2026-12-06)
+
+**A folder for each game no longer claims its own numbering.** The file names setting decides the names, and the numbers count up in each folder.
+
 ## 2.4.1 (2026-12-06)
 
 **The timeline no longer slides in** when you go full screen.
