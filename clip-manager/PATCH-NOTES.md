@@ -3,6 +3,14 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.4.0 (2026-12-06)
+
+**Smoother full screen.** The picture no longer glides between sizes, and the controls fade away gently.
+**Mouse side buttons:** forward goes to the newer clip, back to the older one, and they stop at the ends.
+**Tall clips show whole** in previews instead of being cropped.
+**Black bars are found faster and more reliably**, so the picture fills the screen sooner.
+**The link to the other computer holds** while it is busy sending video.
+
 ## 2.3.1 (2026-12-06)
 
 **The player's timeline is a plain bar again.** The row of pictures is gone from watching a clip. The editor keeps its pictures.

@@ -424,14 +424,14 @@ details[open] > summary { margin-bottom: 12px; }
 
 /* Motion. Everything here stops when Windows asks for reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
-  button { transition: background-color 0.18s ease, color 0.18s ease, transform 0.18s var(--ease), box-shadow 0.18s ease, opacity 0.18s ease; }
+  button { transition: background-color 0.22s ease, color 0.22s ease, transform 0.22s var(--ease), box-shadow 0.22s ease, opacity 0.22s ease; }
   button:active:not(:disabled) { transform: scale(0.96); }
-  .screen:not([hidden]) { animation: page 0.36s var(--ease); }
+  .screen:not([hidden]) { animation: page 0.5s var(--ease); }
   .hero > img { animation: drift 16s ease-in-out infinite alternate; }
   .hero { animation: rise 0.5s var(--ease) both; }
   button.card { animation: rise 0.45s var(--ease) both; }
-  .poster { transition: transform 0.25s var(--ease), box-shadow 0.25s ease; }
-  .poster img { transition: transform 0.6s var(--ease); }
+  .poster { transition: transform 0.35s var(--ease), box-shadow 0.35s ease; }
+  .poster img { transition: transform 0.8s var(--ease); }
   .tile:hover .poster, .card:hover .poster { transform: translateY(-4px); box-shadow: 0 16px 32px rgb(0 0 0 / 55%); }
   .tile:hover .poster img, .card:hover .poster img { transform: scale(1.08); }
   .tile:hover .poster::after, .card:hover .poster::after { width: 100%; transition: width 2.4s linear; }
@@ -446,8 +446,7 @@ details[open] > summary { margin-bottom: 12px; }
   .poster.loading { animation: skeleton 0.8s ease-in-out infinite alternate; }
   .bulk { animation: up-center 0.35s var(--spring); }
   .toast { animation: slide-left 0.4s var(--spring); }
-  .viewer { animation: open 0.32s var(--ease); }
-  .stage video { transition: width 0.4s var(--ease), height 0.4s var(--ease), left 0.4s var(--ease), top 0.4s var(--ease); }
+  .viewer { animation: open 0.45s var(--ease); }
   .side { animation: slide-left 0.34s var(--ease); }
   .trim:not([hidden]) { animation: rise 0.34s var(--ease); }
   .filmstrip img { animation: fade 0.35s ease both; }
@@ -476,11 +475,11 @@ details[open] > summary { margin-bottom: 12px; }
   button.near:hover { transform: translateY(-3px); }
   @keyframes breathe { 50% { transform: scale(1.06); } }
   @keyframes slide { from { translate: 0 0; } to { translate: 122% 0; } }
-  @keyframes page { from { opacity: 0; translate: 20px 0; } }
-  @keyframes rise { from { opacity: 0; translate: 0 16px; } }
+  @keyframes page { from { opacity: 0; translate: 12px 0; } }
+  @keyframes rise { from { opacity: 0; translate: 0 12px; } }
   @keyframes up { from { opacity: 0; translate: 0 100%; } }
   @keyframes up-center { from { opacity: 0; translate: -50% 140%; } }
-  @keyframes open { from { opacity: 0; scale: 0.94; } }
+  @keyframes open { from { opacity: 0; scale: 0.97; } }
   @keyframes drop { from { opacity: 0; translate: 0 -14px; scale: 0.97; } }
   @keyframes slide-left { from { opacity: 0; translate: 40px 0; } }
   @keyframes fade { from { opacity: 0; } }
@@ -640,7 +639,8 @@ button.vault:hover:not(:disabled) { filter: brightness(1.12); }
 .controls .scrubber::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -4px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 2px var(--accent); }
 .viewer.editing .controls .timeline { display: none; }
 .idle-line { display: none; }
-.player:fullscreen.idle .idle-line, .player.faux-full.idle .idle-line { display: block; position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; height: 5px; background: rgb(0 0 0 / 55%); }
+.player:fullscreen .idle-line, .player.faux-full .idle-line { display: block; position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; height: 5px; background: rgb(0 0 0 / 55%); opacity: 0; }
+.player:fullscreen.idle .idle-line, .player.faux-full.idle .idle-line { opacity: 1; }
 .idle-line span { display: block; height: 100%; background: var(--accent); }
 .player:fullscreen .controls, .player.faux-full .controls { border-radius: 0; background: rgb(11 12 15 / 90%); width: calc(100% - 48px); }
 .inspector-head button:not(.icon-button):not(.clip-name) { text-transform: uppercase; }
@@ -696,3 +696,16 @@ button.round, .icon-button, .pill, .link-pill, .computer, .game-tile, .card-box,
 @media (min-width: 2200px) { .settings { zoom: 1.2; } }
 /* A group with nothing showing takes no room. */
 .settings .stack:not(:has(> :not([hidden]))) { display: none; }
+
+/* Previews of tall clips show the whole clip, not a slice of it. */
+.poster.tall { background: #000; }
+.poster.tall img, .poster.tall video { object-fit: contain; }
+.tile:hover .poster.tall img, .card:hover .poster.tall img { transform: none; }
+
+/* Full screen: the controls and the thin line trade places slowly. */
+@media (prefers-reduced-motion: no-preference) {
+  .player:fullscreen .controls, .player.faux-full .controls { transition: opacity 0.7s ease, transform 0.7s var(--ease); }
+  .player:fullscreen.idle .controls, .player.faux-full.idle .controls { transform: translateX(-50%) translateY(16px); }
+  .player:fullscreen .idle-line, .player.faux-full .idle-line { transition: opacity 0.7s ease 0.15s; }
+  .player:fullscreen:not(.idle) .idle-line, .player.faux-full:not(.idle) .idle-line { transition-delay: 0s; transition-duration: 0.25s; }
+}

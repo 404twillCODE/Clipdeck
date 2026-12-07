@@ -51,7 +51,7 @@ fn remember<T>(cache: &Cache<T>, video: &Path, value: T) {
 /// Width the frames are shrunk to before looking for bars.
 const PROBE_WIDTH: usize = 320;
 /// Luma at or below this counts as black.
-const BLACK: u8 = 28;
+const BLACK: u8 = 38;
 
 #[derive(Debug, PartialEq, Serialize, Clone, Copy)]
 pub struct Area {
@@ -65,7 +65,7 @@ pub struct Area {
 fn picture(frame: &[u8], width: usize) -> Option<(usize, usize, usize, usize)> {
     let height = frame.len() / width;
     // A line counts when more than a few of its pixels are lit, so noise is ignored.
-    let lit = |count: usize, length: usize| count * 50 > length;
+    let lit = |count: usize, length: usize| count * 25 > length;
     let rows: Vec<usize> = (0..height)
         .filter(|y| {
             let row = &frame[y * width..(y + 1) * width];
@@ -179,13 +179,23 @@ pub async fn crop_detect(
     tauri::async_runtime::spawn_blocking(move || -> Result<Area> {
         let (ffmpeg, width, height, duration) = details(&app, &video)?;
         let filter = format!("scale={PROBE_WIDTH}:-2,format=gray");
-        let frames: Vec<Vec<u8>> = [0.1, 0.3, 0.5, 0.7, 0.9]
-            .iter()
-            .filter_map(|part| {
-                let raw = ["-f", "rawvideo"];
-                frame(&ffmpeg, &video, duration * part, &filter, &raw).ok()
-            })
-            .collect();
+        // All at once: the picture should fill the screen as soon as it opens.
+        let frames: Vec<Vec<u8>> = std::thread::scope(|scope| {
+            let looks: Vec<_> = [0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95]
+                .iter()
+                .map(|part| {
+                    let (ffmpeg, video, filter) = (&ffmpeg, &video, &filter);
+                    scope.spawn(move || {
+                        let raw = ["-f", "rawvideo"];
+                        frame(ffmpeg, video, duration * part, filter, &raw).ok()
+                    })
+                })
+                .collect();
+            looks
+                .into_iter()
+                .filter_map(|look| look.join().ok().flatten())
+                .collect()
+        });
         let found = area(&frames, width, height);
         remember(&AREAS, &video, found);
         Ok(found)
@@ -261,5 +271,16 @@ mod tests {
         assert_eq!(area(&[vec![0; PROBE_WIDTH * 180]], 1920, 1080), full);
         let both = [frame_with(60, 60, 100, 100), frame_with(0, 0, 0, 0)];
         assert_eq!(area(&both, 1920, 1080), full);
+        // Dark grey bars still count as bars, and a small logo sitting in one does not
+        // make it part of the picture.
+        let mut grey = frame_with(21, 21, 0, 0);
+        for pixel in grey.iter_mut().filter(|p| **p == 8) {
+            *pixel = 30;
+        }
+        for x in 10..18 {
+            grey[5 * PROBE_WIDTH + x] = 200;
+        }
+        let found = area(&[grey], 1920, 1080);
+        assert_eq!((found.y, found.h), (126, 828));
     }
 }

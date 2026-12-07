@@ -141,7 +141,11 @@ pub fn Inspector(
     // Layout changes settle a moment after the signal that caused them.
     let remeasure = move || {
         leptos::prelude::request_animation_frame(measure);
-        set_timeout(measure, std::time::Duration::from_millis(250));
+        // Full screen arrives in steps, so look again as it settles: the picture is
+        // never left at an old size.
+        for wait in [40, 120, 250, 500] {
+            set_timeout(measure, std::time::Duration::from_millis(wait));
+        }
     };
     Effect::new(move |_| {
         mode.track();
@@ -720,14 +724,30 @@ pub fn Inspector(
     });
     on_cleanup(move || keys.remove());
     // The side buttons on a mouse go back and next too.
+    // Forward is the newer clip and back the older one, however the list is sorted.
     let side_buttons = window_event_listener(leptos::ev::mouseup, move |e| {
-        let by = match e.button() {
-            3 => -1,
-            4 => 1,
+        let forward = match e.button() {
+            3 => false,
+            4 => true,
             _ => return,
         };
         e.prevent_default();
-        neighbour(by)
+        let list = queue.get_untracked();
+        let newest_first = match (list.first(), list.last()) {
+            (Some(first), Some(last)) => first.id > last.id,
+            _ => true,
+        };
+        // Stops at the ends instead of starting over.
+        let by = if forward == newest_first { -1 } else { 1 };
+        let chosen = id.get_untracked();
+        let at = list.iter().position(|c| c.id == chosen);
+        let edge = match at {
+            Some(at) => (by < 0 && at == 0) || (by > 0 && at + 1 == list.len()),
+            None => true,
+        };
+        if !edge {
+            neighbour(by)
+        }
     });
     on_cleanup(move || side_buttons.remove());
     // Black bars are always left out.

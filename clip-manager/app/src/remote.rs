@@ -15,6 +15,20 @@ use tauri::{
 };
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// When the library computer last answered anything at all.
+static LAST_ANSWER: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn answered() {
+    *LAST_ANSWER.lock().unwrap() = Some(Instant::now());
+}
+
+/// Whether it has answered lately, which means a missed look was only a busy moment.
+fn answering() -> bool {
+    LAST_ANSWER
+        .lock()
+        .unwrap()
+        .is_some_and(|at| at.elapsed() < Duration::from_secs(20))
+}
 /// What the library computer said about itself when it was last reached.
 static LIBRARY: Mutex<Option<Library>> = Mutex::new(None);
 
@@ -86,7 +100,7 @@ pub fn reachable() -> bool {
 }
 
 /// One missed answer is a hiccup; this many in a row is a lost connection.
-const MISSES: u32 = 2;
+const MISSES: u32 = 3;
 
 /// What one look at the library computer means for the screens: whether it counts as
 /// reachable now, and whether they should reload.
@@ -123,6 +137,11 @@ fn watch_for_changes(app: AppHandle) {
         let answer = call(&app, "version", json!({}))
             .ok()
             .and_then(|v| v.as_str().map(str::to_owned));
+        // Video and thumbnails are coming back, so the connection is fine.
+        let answer = match answer {
+            None if answering() => link.seen.clone().into(),
+            other => other,
+        };
         let reload = link.look(answer);
         REACHED.store(link.up, Ordering::Relaxed);
         if reload {
@@ -266,6 +285,7 @@ pub fn call(app: &AppHandle, command: &str, args: Value) -> Result<Value, String
         };
         match exchange(&mut chan, &request) {
             Ok(reply) => {
+                answered();
                 keep(chan);
                 Ok((reply, reused))
             }
@@ -632,6 +652,7 @@ mod tests {
         assert!(link.up);
         assert!(!link.look(at("1")), "a hiccup redraws nothing");
         assert!(!link.look(None));
+        assert!(!link.look(None), "two in a row is still a hiccup");
         assert!(link.look(None), "now it is lost");
         assert!(!link.up);
         assert!(!link.look(None));

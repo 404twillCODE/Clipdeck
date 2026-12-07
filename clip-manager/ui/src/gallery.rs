@@ -183,6 +183,8 @@ fn GameLabel(game: String) -> impl IntoView {
 pub fn Poster(id: i64, seconds: i64, favorite: bool) -> impl IntoView {
     let (src, set_src) = signal(String::new());
     let (failed, set_failed) = signal(false);
+    // A tall clip is shown whole instead of cropped to the tile.
+    let (tall, set_tall) = signal(false);
     spawn_local(async move {
         match request("thumbnail", Id { id }).await {
             Ok(value) => {
@@ -209,6 +211,7 @@ pub fn Poster(id: i64, seconds: i64, favorite: bool) -> impl IntoView {
         <div
             class="poster"
             class:loading=move || src.get().is_empty() && !failed.get()
+            class:tall=move || tall.get()
             on:mouseenter=enter
             on:mouseleave=move |_| set_over.set(false)
         >
@@ -217,7 +220,24 @@ pub fn Poster(id: i64, seconds: i64, favorite: bool) -> impl IntoView {
             </Show>
             {move || {
                 let img = src.get();
-                (!img.is_empty()).then(|| view! { <img alt="" src=img /> })
+                (!img.is_empty())
+                    .then(|| {
+                        view! {
+                            <img
+                                alt=""
+                                src=img
+                                on:load=move |e| {
+                                    use wasm_bindgen::JsCast;
+                                    if let Some(i) = e
+                                        .target()
+                                        .and_then(|t| t.dyn_into::<web_sys::HtmlImageElement>().ok())
+                                    {
+                                        set_tall.try_set(i.natural_height() > i.natural_width());
+                                    }
+                                }
+                            />
+                        }
+                    })
             }}
             <Show when=move || over.get() && !preview.get().is_empty()>
                 <video

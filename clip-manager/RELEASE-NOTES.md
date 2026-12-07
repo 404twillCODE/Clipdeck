@@ -3,6 +3,8 @@
 `Clipdeck_..._aarch64.dmg` for a Mac with Apple silicon (`Clipdeck_..._x64.dmg` for an Intel Mac),
 or `Clipdeck_..._amd64.AppImage` for Linux (`Clipdeck_..._amd64.deb` for Ubuntu and Debian).
 
+**Smoother full screen, mouse side buttons, whole tall previews, better black bars** (2.4.0).
+
 **A plain bar for the player's timeline** (2.3.1).
 
 **Change settings from either computer** (2.3.0).
