@@ -761,3 +761,9 @@ body:has(.viewer) button.card { animation: none; }
 .review.page:has(.faux-full) > .review-actions { position: fixed; left: 50%; bottom: 76px; translate: -50% 0; z-index: 61; width: min(620px, calc(100% - 32px)); min-width: 0; gap: 8px; transition: opacity 0.18s linear; }
 .review.page:has(.faux-full) > .review-actions button.big { min-height: 46px; font-size: 15px; }
 .review.page:has(.faux-full.idle) > .review-actions:not(:hover) { opacity: 0; pointer-events: none; }
+
+/* The round buttons' row lies over the clip's name: only the buttons may take clicks. */
+.review-tools { pointer-events: none; }
+.review-tools > * { pointer-events: auto; }
+.review-title button.clip-name::after { content: "¸E"; margin-left: 10px; font-size: 0.8em; color: var(--muted); }
+.review-title button.clip-name:hover::after { color: var(--accent); }

@@ -224,6 +224,8 @@
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       await until(() => !$(".review .player.faux-full"), "Escape leaves full screen in review");
       await click("review-sound"); await until(() => $("#review-player").muted, "Mute"); await click("review-sound");
+      { const b = $(test("review-rename")), r = b.getBoundingClientRect();
+        assert(b.contains(document.elementFromPoint(r.x + 12, r.y + r.height / 2)), "The name can be clicked to rename"); }
       const reviewing = text(test("review-rename"));
       await click("review-trim");
       await until(() => !!$(".inspector.editing .trim"), "Trim from review");

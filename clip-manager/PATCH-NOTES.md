@@ -3,6 +3,10 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.9.1 (2026-12-07)
+
+**Rename a clip while sorting:** click its name. Something invisible was covering it before.
+
 ## 2.9.0 (2026-12-07)
 
 **Sorting through clips uses the same player as the viewer:** black bars zoomed away, the same full screen and slim controls. Delete, Vault and Keep stay on screen in full screen.
