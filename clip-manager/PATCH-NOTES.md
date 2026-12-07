@@ -3,6 +3,11 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.6.0 (2026-12-07)
+
+**A slim one-line control bar in full screen.** Point at the speaker to open the volume slider.
+**Black bars are zoomed away much sooner** after a clip opens.
+
 ## 2.5.0 (2026-12-07)
 
 **Full screen fades** instead of jumping, and a double click no longer pauses the clip.

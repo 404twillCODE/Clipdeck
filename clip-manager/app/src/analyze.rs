@@ -122,10 +122,26 @@ fn area(frames: &[Vec<u8>], width: u32, height: u32) -> Area {
     }
 }
 
-fn frame(ffmpeg: &Path, video: &Path, at: f64, filter: &str, format: &[&str]) -> Result<Vec<u8>> {
+/// One frame. With `keyframe`, only the next keyframe after `at` is decoded, which is far
+/// quicker than decoding up to the exact moment.
+fn frame(
+    ffmpeg: &Path,
+    video: &Path,
+    at: f64,
+    filter: &str,
+    format: &[&str],
+    keyframe: bool,
+) -> Result<Vec<u8>> {
     let _open = reading();
-    let out = std::process::Command::new(ffmpeg)
-        .gently()
+    let mut cmd = std::process::Command::new(ffmpeg);
+    // A quick look is something being waited for; the rest can stand back for the game.
+    if keyframe {
+        cmd.quiet()
+            .args(["-skip_frame", "nokey", "-noaccurate_seek"]);
+    } else {
+        cmd.gently();
+    }
+    let out = cmd
         .args(["-threads", "1"])
         .args([
             "-v",
@@ -180,22 +196,29 @@ pub async fn crop_detect(
         let (ffmpeg, width, height, duration) = details(&app, &video)?;
         let filter = format!("scale={PROBE_WIDTH}:-2,format=gray");
         // All at once: the picture should fill the screen as soon as it opens.
-        let frames: Vec<Vec<u8>> = std::thread::scope(|scope| {
-            let looks: Vec<_> = [0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95]
-                .iter()
-                .map(|part| {
-                    let (ffmpeg, video, filter) = (&ffmpeg, &video, &filter);
-                    scope.spawn(move || {
-                        let raw = ["-f", "rawvideo"];
-                        frame(ffmpeg, video, duration * part, filter, &raw).ok()
+        let look = |keyframe: bool| -> Vec<Vec<u8>> {
+            std::thread::scope(|scope| {
+                let looks: Vec<_> = [0.0, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9]
+                    .iter()
+                    .map(|part| {
+                        let (ffmpeg, video, filter) = (&ffmpeg, &video, &filter);
+                        scope.spawn(move || {
+                            let raw = ["-f", "rawvideo"];
+                            frame(ffmpeg, video, duration * part, filter, &raw, keyframe).ok()
+                        })
                     })
-                })
-                .collect();
-            looks
-                .into_iter()
-                .filter_map(|look| look.join().ok().flatten())
-                .collect()
-        });
+                    .collect();
+                looks
+                    .into_iter()
+                    .filter_map(|look| look.join().ok().flatten())
+                    .collect()
+            })
+        };
+        let mut frames = look(true);
+        // A clip with hardly any keyframes has to be looked at the slow way.
+        if frames.len() < 3 {
+            frames = look(false);
+        }
         let found = area(&frames, width, height);
         remember(&AREAS, &video, found);
         Ok(found)
@@ -223,7 +246,7 @@ pub async fn filmstrip(
         let strip: Vec<String> = (0..12)
             .filter_map(|n| {
                 let at = duration * (f64::from(n) + 0.5) / 12.0;
-                frame(&ffmpeg, &video, at, "scale=160:-2", &jpeg).ok()
+                frame(&ffmpeg, &video, at, "scale=160:-2", &jpeg, false).ok()
             })
             .map(|bytes| {
                 let data = base64::engine::general_purpose::STANDARD.encode(bytes);

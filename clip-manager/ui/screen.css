@@ -723,3 +723,19 @@ button.near { width: 60px; height: 34px; border-width: 2px; flex: none; }
 @media (prefers-reduced-motion: no-preference) {
   button.near { transition: width 0.28s var(--ease), height 0.28s var(--ease), transform 0.2s var(--spring), border-color 0.2s ease; }
 }
+
+/* Full screen: everything on one slim line. */
+.player:fullscreen .controls, .player.faux-full .controls { display: flex; align-items: center; gap: 10px; left: 16px; right: auto; bottom: 14px; width: calc(100% - 32px); transform: none; padding: 5px 10px; border-radius: 0; background: rgb(11 12 15 / 90%); box-shadow: none; }
+.player:fullscreen .control-row, .player.faux-full .control-row { display: contents; }
+.player:fullscreen .transport, .player.faux-full .transport { order: 1; gap: 2px; }
+.player:fullscreen .controls .timeline, .player.faux-full .controls .timeline { order: 2; flex: 1; min-width: 0; }
+.player:fullscreen .control-row > .pill, .player.faux-full .control-row > .pill { order: 3; gap: 0; }
+.player:fullscreen .control-row > .pill.end, .player.faux-full .control-row > .pill.end { order: 4; }
+.player:fullscreen button.play-big, .player.faux-full button.play-big { order: -1; width: 36px; height: 36px; min-height: 0; margin-right: 6px; }
+.player:fullscreen button.play-big .icon, .player.faux-full button.play-big .icon { width: 18px; height: 18px; }
+.player:fullscreen .controls .icon-button, .player.faux-full .controls .icon-button { width: 32px; height: 32px; min-height: 0; }
+.player:fullscreen .transport .icon, .player.faux-full .transport .icon { width: 17px; height: 17px; }
+.player:fullscreen .controls button.speed, .player.faux-full .controls button.speed { min-width: 40px; min-height: 32px; padding: 0 6px; }
+/* The volume slider opens when the speaker is pointed at. */
+.player:fullscreen .pill .volume, .player.faux-full .pill .volume { width: 0; opacity: 0; transition: width 0.25s ease, opacity 0.2s ease; }
+.player:fullscreen .pill:hover .volume, .player.faux-full .pill:hover .volume, .player:fullscreen .pill:focus-within .volume, .player.faux-full .pill:focus-within .volume { width: 90px; opacity: 1; }
