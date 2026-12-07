@@ -735,3 +735,24 @@ button.near { width: 60px; height: 34px; border-width: 2px; flex: none; }
 /* The volume slider opens when the speaker is pointed at. */
 .player:fullscreen .pill .volume, .player.faux-full .pill .volume { width: 0; opacity: 0; transition: width 0.25s ease, opacity 0.2s ease; }
 .player:fullscreen .pill:hover .volume, .player.faux-full .pill:hover .volume, .player:fullscreen .pill:focus-within .volume, .player.faux-full .pill:focus-within .volume { width: 90px; opacity: 1; }
+
+/* Angular motion: things arrive on a slant, like the cut corners. Fills are "backwards"
+   so a finished entrance never holds on to the transform that hovering needs. */
+@media (prefers-reduced-motion: no-preference) {
+  .screen:not([hidden]) { animation: wipe 0.38s cubic-bezier(0.2, 0.9, 0.2, 1) backwards; }
+  .hero, button.card, .scroll-grid.entering .tile, .computer, .roles button, .wizard > *, .panel:not([hidden]), .action-list { animation: slant 0.4s cubic-bezier(0.2, 0.9, 0.2, 1) backwards; }
+  button.card:nth-child(4n + 2) { animation-delay: 50ms; }
+  button.card:nth-child(4n + 3) { animation-delay: 100ms; }
+  button.card:nth-child(4n + 4) { animation-delay: 150ms; }
+  .viewer, .dialog, .review-in, .empty.done { animation: wipe 0.34s cubic-bezier(0.2, 0.9, 0.2, 1) backwards; }
+  .toast, .side, .search-results, .clip-menu, .update-ask { animation: slant 0.28s cubic-bezier(0.2, 0.9, 0.2, 1) backwards; }
+  .shelf-head h3::before { animation: stripe 0.45s cubic-bezier(0.2, 0.9, 0.2, 1) 0.1s backwards; }
+  .tile .poster, button.card .poster { transition: transform 0.16s ease, filter 0.16s ease, box-shadow 0.2s ease; }
+  .tile:hover .poster, button.card:hover .poster { transform: skewX(-3deg) scale(1.03); }
+  button:not(.card, .tile, .near, .switch, .scrubber):hover:not(:disabled) .icon { translate: 2px 0; }
+  button .icon { transition: translate 0.16s ease; }
+  button:active:not(:disabled, .card) { scale: 0.96; }
+  @keyframes slant { from { opacity: 0; transform: translateX(-30px) skewX(-10deg); } }
+  @keyframes wipe { from { opacity: 0; translate: -18px 0; clip-path: polygon(0 0, 55% 0, 35% 100%, 0 100%); } to { clip-path: polygon(0 0, 200% 0, 180% 100%, 0 100%); } }
+  @keyframes stripe { from { transform: scaleY(0) skewX(-25deg); } }
+}

@@ -3,6 +3,10 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.8.0 (2026-12-07)
+
+**Angular animations** across the app: pages wipe in, cards slide in on a slant and lean when pointed at.
+
 ## 2.7.0 (2026-12-07)
 
 **Clips are sorted the moment they are saved.** Moving on the same drive no longer copies the video first.

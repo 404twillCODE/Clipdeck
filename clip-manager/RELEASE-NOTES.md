@@ -3,6 +3,8 @@
 `Clipdeck_..._aarch64.dmg` for a Mac with Apple silicon (`Clipdeck_..._x64.dmg` for an Intel Mac),
 or `Clipdeck_..._amd64.AppImage` for Linux (`Clipdeck_..._amd64.deb` for Ubuntu and Debian).
 
+**Angular animations across the app** (2.8.0).
+
 **Instant sorting, a scrolling Home and smoother full screen** (2.7.0).
 
 **A slim control bar in full screen, and a quicker black bar zoom** (2.6.0).
