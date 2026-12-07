@@ -298,10 +298,9 @@ pub fn Inspector(
                 }
             });
         };
+        // The player's bar is plain, so only the editor needs the pictures.
         if editing {
             ask();
-        } else {
-            set_timeout(ask, std::time::Duration::from_millis(700));
         }
     });
 
@@ -975,18 +974,9 @@ pub fn Inspector(
                             }></span>
                         </div>
                         <div class="controls">
-                            <div class="timeline" class:pictured=move || !strip.with(Vec::is_empty)>
+                            <div class="timeline">
                                 <span class="time">{move || clock(time.get())}</span>
                                 <span class="track">
-                                    <span class="frames" aria-hidden="true">
-                                        {move || {
-                                            strip
-                                                .get()
-                                                .into_iter()
-                                                .map(|src| view! { <img alt="" src=src /> })
-                                                .collect_view()
-                                        }}
-                                    </span>
                                     <input
                                     type="range"
                                     class="scrubber"
@@ -994,6 +984,9 @@ pub fn Inspector(
                                     min="0"
                                     step="0.001"
                                     max=move || length.get().to_string()
+                                    style:--played=move || {
+                                        format!("{}%", 100.0 * time.get() / length.get().max(0.001))
+                                    }
                                     prop:value=move || time.get().to_string()
                                     on:input=move |e| {
                                         if let Ok(v) = event_target_value(&e).parse() {

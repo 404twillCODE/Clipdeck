@@ -632,17 +632,12 @@ button.vault:hover:not(:disabled) { filter: brightness(1.12); }
   .up-next .poster video { display: none; }
 }
 
-/* Player: the timeline is the clip's own pictures. */
+/* Player: a plain bar. The part already played is filled. */
 .stage { border-radius: 0; }
 .controls .timeline .track { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; height: 24px; }
-.controls .timeline .frames { display: none; }
-.controls .timeline .track .scrubber { position: relative; width: 100%; }
-.controls .timeline.pictured .track { height: 48px; }
-.controls .timeline.pictured .frames { display: flex; position: absolute; inset: 0; overflow: hidden; }
-.controls .timeline.pictured .frames img { flex: 1; min-width: 0; height: 100%; object-fit: cover; pointer-events: none; }
-.controls .timeline.pictured .scrubber { height: 48px; margin: 0; appearance: none; background: transparent; }
-.controls .timeline.pictured .scrubber::-webkit-slider-runnable-track { height: 48px; background: transparent; }
-.controls .timeline.pictured .scrubber::-webkit-slider-thumb { appearance: none; width: 5px; height: 56px; margin-top: -4px; background: var(--accent); box-shadow: 0 0 0 1px #000; cursor: ew-resize; }
+.controls .timeline .track .scrubber { position: relative; width: 100%; height: 24px; margin: 0; appearance: none; background: transparent; cursor: pointer; }
+.controls .scrubber::-webkit-slider-runnable-track { height: 6px; background: linear-gradient(to right, var(--accent) var(--played, 0%), rgb(255 255 255 / 22%) var(--played, 0%)); }
+.controls .scrubber::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -4px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 2px var(--accent); }
 .viewer.editing .controls .timeline { display: none; }
 .idle-line { display: none; }
 .player:fullscreen.idle .idle-line, .player.faux-full.idle .idle-line { display: block; position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; height: 5px; background: rgb(0 0 0 / 55%); }
@@ -678,9 +673,6 @@ input:not([type="checkbox"]):not([type="range"]), select, textarea { border-radi
 .inspector.editing .inspector-head [data-test="mode-Details"] { margin-left: auto; }
 
 .clip-menu .menu-icons { flex-wrap: wrap; }
-/* Room for the pictures from the start, so the video does not resize when they arrive. */
-.controls .timeline .track { height: 48px; }
-
 /* Right-click D: the five main actions in one row. Only an armed Delete takes its own. */
 .clip-menu .menu-icons button { flex: 1 1 0; min-width: 42px; padding: 0; }
 .clip-menu .menu-icons button.danger.sure { flex: 1 0 100%; padding: 0 8px; }

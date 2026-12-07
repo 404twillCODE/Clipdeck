@@ -3,6 +3,10 @@
 Newest first. The app shows the part for a new version after it updates, and keeps all of them
 under Settings, Updates.
 
+## 2.3.1 (2026-12-06)
+
+**The player's timeline is a plain bar again.** The row of pictures is gone from watching a clip. The editor keeps its pictures.
+
 ## 2.3.0 (2026-12-05)
 
 **Change settings from either computer.** A computer that watches clips can now change how the other
